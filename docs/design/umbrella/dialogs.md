@@ -38,3 +38,9 @@ The same *Open a workspace* dialog, titled *Open a folder on the server*. No *Br
 - Theme: segmented Light · Dark · System.
 - Palette: cards in a grid, each showing its ground, panel and ink; the chosen one gets the inset ink ring. Umbrella is first and default.
 - Density, text size and reading width: segmented controls with a live preview line under them.
+
+## Keyboard and stacking (2026-11-28)
+
+- Tab and Shift+Tab go round the dialog's own controls; they never reach the page behind it. The page behind does not scroll while a dialog is open.
+- Dialogs stack: only the top one answers Esc and keeps Tab. A dialog opened inside another in the same moment keeps the focus it took.
+- On a phone a dialog is a sheet from the bottom: full width, radius 28 on top, the safe area below, footer buttons sharing the width.

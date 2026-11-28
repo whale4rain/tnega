@@ -41,13 +41,16 @@ export function useTheme(): [ThemePreference, (value: ThemePreference) => void] 
 }
 
 /** Close a popover when clicking outside `ref` or pressing Escape. */
-export function useDismiss(open: boolean, ref: React.RefObject<HTMLElement | null>, onDismiss: () => void): void {
+export function useDismiss(open: boolean, ref: React.RefObject<HTMLElement | null>, onDismiss: () => void, also?: React.RefObject<HTMLElement | null>): void {
   const latest = useRef(onDismiss)
   latest.current = onDismiss
   useEffect(() => {
     if (!open) return
     const onPointer = (event: PointerEvent) => {
-      if (ref.current && !ref.current.contains(event.target as Node)) latest.current()
+      const target = event.target as Node
+      // `also`: a part of the same control rendered elsewhere (a menu portalled into a phone sheet).
+      if (also?.current?.contains(target)) return
+      if (ref.current && !ref.current.contains(target)) latest.current()
     }
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -61,7 +64,7 @@ export function useDismiss(open: boolean, ref: React.RefObject<HTMLElement | nul
       document.removeEventListener('pointerdown', onPointer, true)
       document.removeEventListener('keydown', onKey, true)
     }
-  }, [open, ref])
+  }, [open, ref, also])
 }
 
 export function useCopy(): [boolean, (text: string) => void] {

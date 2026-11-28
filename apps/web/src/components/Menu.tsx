@@ -1,7 +1,87 @@
 import { ChevronDown } from 'lucide-react'
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
 import { useDismiss } from '../lib/hooks'
+import { useMediaQuery } from '../lib/panels'
 import { PenMark } from './PenMark'
+
+/** At or below this width every menu opens as a sheet from the bottom edge (phone.md). */
+export const SHEET_QUERY = '(max-width: 860px)'
+
+/** Keep a free-floating popover this far from the window's edges. */
+const EDGE = 8
+
+/**
+ * Where a popover goes once it is on screen: it flips to the other side of its trigger when the
+ * chosen side has no room, and slides along it to stay inside the window. Measured before paint,
+ * so it never flashes in the wrong place.
+ */
+function usePlacement(open: boolean, popover: RefObject<HTMLDivElement | null>, side: 'top' | 'bottom', sheet: boolean): 'top' | 'bottom' {
+  const [placed, setPlaced] = useState(side)
+  useLayoutEffect(() => {
+    const element = popover.current
+    if (!open || sheet || !element) {
+      setPlaced(side)
+      return
+    }
+    element.style.translate = ''
+    const anchor = element.parentElement?.getBoundingClientRect()
+    const box = element.getBoundingClientRect()
+    if (anchor) {
+      const above = anchor.top - EDGE
+      const below = window.innerHeight - anchor.bottom - EDGE
+      const want = side === 'top' ? above : below
+      if (box.height > want && (side === 'top' ? below : above) > want) setPlaced(side === 'top' ? 'bottom' : 'top')
+      else setPlaced(side)
+    }
+    const shift = box.left < EDGE ? EDGE - box.left : box.right > window.innerWidth - EDGE ? window.innerWidth - EDGE - box.right : 0
+    if (shift) element.style.translate = `${Math.round(shift)}px 0`
+  }, [open, side, sheet, popover])
+  return placed
+}
+
+/**
+ * The floating part of every menu and choice. On a desktop it hangs from its trigger and stays in
+ * the window; on a phone it becomes a sheet from the bottom over a scrim, titled with the menu's
+ * name, with rows tall enough for a thumb. Either way it is the same list with the same keys.
+ */
+function Popover({ open, popover, side, align, className, role, label, onKeyDown, onClose, children }: {
+  open: boolean
+  popover: RefObject<HTMLDivElement | null>
+  side: 'top' | 'bottom'
+  align: 'start' | 'end'
+  className?: string
+  role: 'menu' | 'listbox'
+  label: string
+  onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void
+  onClose: () => void
+  children: ReactNode
+}) {
+  const sheet = useMediaQuery(SHEET_QUERY)
+  const placed = usePlacement(open, popover, side, sheet)
+  if (!open) return null
+  const list = (
+    <div
+      ref={popover}
+      className={`menu-popover align-${align} side-${placed}${className ? ` ${className}` : ''}${sheet ? ' is-sheet' : ''}`}
+      role={role}
+      aria-label={label}
+      onKeyDown={onKeyDown}
+    >
+      {/* A list of choices already names itself in its first heading; a menu of actions gets its name here. */}
+      {sheet && role === 'menu' && <div className="menu-sheet-title" aria-hidden>{label}</div>}
+      {children}
+    </div>
+  )
+  if (!sheet) return list
+  return createPortal(
+    <div className="menu-sheet-layer">
+      <div className="menu-sheet-scrim" onPointerDown={event => { event.preventDefault(); onClose() }} />
+      {list}
+    </div>,
+    document.body,
+  )
+}
 
 const ITEM_SELECTOR = '[role="menuitem"]:not(:disabled), [role="option"]:not(:disabled)'
 
@@ -10,7 +90,7 @@ const ITEM_SELECTOR = '[role="menuitem"]:not(:disabled), [role="option"]:not(:di
  * arrows and Home / End move, Enter picks (a native button), and closing returns focus to
  * the trigger.
  */
-function useMenuKeys(open: boolean, popover: RefObject<HTMLDivElement | null>, trigger: RefObject<HTMLButtonElement | null>) {
+function useMenuKeys(open: boolean, popover: RefObject<HTMLDivElement | null>, trigger: RefObject<HTMLButtonElement | null>, close: () => void) {
   const wasOpen = useRef(false)
   useEffect(() => {
     if (open) {
@@ -24,9 +104,27 @@ function useMenuKeys(open: boolean, popover: RefObject<HTMLDivElement | null>, t
     wasOpen.current = open
   }, [open])
   return (event: KeyboardEvent<HTMLDivElement>) => {
+    // Tab leaves the list: it closes, and focus goes back to the trigger to move on from there.
+    if (event.key === 'Tab') {
+      event.preventDefault()
+      close()
+      trigger.current?.focus({ preventScroll: true })
+      return
+    }
     const items = [...event.currentTarget.querySelectorAll<HTMLElement>(ITEM_SELECTOR)]
     if (items.length === 0) return
     const index = items.findIndex(item => item === document.activeElement)
+    // Typing a letter jumps to the next item that starts with it.
+    if (event.key.length === 1 && /\S/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const letter = event.key.toLowerCase()
+      const label = (item: HTMLElement) => (item.querySelector('.menu-item-label')?.textContent ?? item.textContent ?? '').trim().toLowerCase()
+      const match = [...items.slice(index + 1), ...items.slice(0, index + 1)].find(item => label(item).startsWith(letter))
+      if (match) {
+        event.preventDefault()
+        match.focus()
+      }
+      return
+    }
     const next = event.key === 'ArrowDown' ? (index + 1) % items.length
       : event.key === 'ArrowUp' ? (index <= 0 ? items.length - 1 : index - 1)
         : event.key === 'Home' ? 0
@@ -73,8 +171,8 @@ export function Menu({
   const root = useRef<HTMLDivElement>(null)
   const popover = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
-  useDismiss(open, root, () => setOpen(false))
-  const onKeyDown = useMenuKeys(open, popover, button)
+  useDismiss(open, root, () => setOpen(false), popover)
+  const onKeyDown = useMenuKeys(open, popover, button, () => setOpen(false))
   return (
     <div className="menu-root" ref={root}>
       <button
@@ -92,8 +190,7 @@ export function Menu({
       >
         {trigger}
       </button>
-      {open && (
-        <div ref={popover} className={`menu-popover align-${align} side-${side}`} role="menu" aria-label={label} onKeyDown={onKeyDown}>
+      <Popover open={open} popover={popover} side={side} align={align} role="menu" label={label} onKeyDown={onKeyDown} onClose={() => setOpen(false)}>
           {items.map((item, index) => item === 'separator'
             ? <div key={`sep-${index}`} className="menu-separator" role="separator" />
             : (
@@ -114,8 +211,7 @@ export function Menu({
                 {item.hint && <span className="menu-item-hint">{item.hint}</span>}
               </button>
             ))}
-        </div>
-      )}
+      </Popover>
     </div>
   )
 }
@@ -123,6 +219,8 @@ export function Menu({
 export interface ChoiceOption<T extends string> {
   value: T
   label: string
+  /** What the trigger shows when the full label is too long for it ("Effort" for "Default effort"). */
+  short?: string
   description?: string
   icon?: ReactNode
   tone?: 'danger'
@@ -155,12 +253,13 @@ export function Choice<T extends string>({
   const root = useRef<HTMLDivElement>(null)
   const popover = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
-  useDismiss(open, root, () => setOpen(false))
-  const onKeyDown = useMenuKeys(open, popover, button)
+  useDismiss(open, root, () => setOpen(false), popover)
+  const onKeyDown = useMenuKeys(open, popover, button, () => setOpen(false))
   const current = options.find(option => option.value === value) ?? options[0]
   return (
     <div className="menu-root" ref={root}>
       <button
+        ref={button}
         type="button"
         className={`${plain ? 'word-choice' : 'chip'}${current?.tone === 'danger' ? ' chip-danger' : ''}`}
         aria-label={`${label}: ${current?.label ?? ''}`}
@@ -171,11 +270,10 @@ export function Choice<T extends string>({
         onClick={() => setOpen(v => !v)}
       >
         {!plain && (current?.icon ?? icon)}
-        <span>{current?.label}</span>
+        <span>{current?.short ?? current?.label}</span>
         <ChevronDown size={12} className="chip-caret" />
       </button>
-      {open && (
-        <div ref={popover} className={`menu-popover align-${align} side-${side} menu-wide menu-scroll`} role="listbox" aria-label={label} onKeyDown={onKeyDown}>
+      <Popover open={open} popover={popover} side={side} align={align} className="menu-wide menu-scroll" role="listbox" label={label} onKeyDown={onKeyDown} onClose={() => setOpen(false)}>
           <div className="menu-heading">{label}</div>
           {options.map(option => (
             <button
@@ -197,8 +295,7 @@ export function Choice<T extends string>({
               <ChosenMark chosen={option.value === value} />
             </button>
           ))}
-        </div>
-      )}
+      </Popover>
     </div>
   )
 }
@@ -274,11 +371,12 @@ export function SectionChoice({
   const root = useRef<HTMLDivElement>(null)
   const popover = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
-  useDismiss(open, root, () => setOpen(false))
-  const onKeyDown = useMenuKeys(open, popover, button)
+  useDismiss(open, root, () => setOpen(false), popover)
+  const onKeyDown = useMenuKeys(open, popover, button, () => setOpen(false))
   return (
     <div className="menu-root" ref={root}>
       <button
+        ref={button}
         type="button"
         className={`${plain ? 'word-choice' : 'chip'}${tone === 'danger' ? ' chip-danger' : ''}`}
         aria-label={`${label}: ${summary}`}
@@ -292,8 +390,7 @@ export function SectionChoice({
         <span>{summary}</span>
         <ChevronDown size={12} className="chip-caret" />
       </button>
-      {open && (
-        <div ref={popover} className={`menu-popover align-${align} side-${side} menu-wide menu-scroll`} role="listbox" aria-label={label} onKeyDown={onKeyDown}>
+      <Popover open={open} popover={popover} side={side} align={align} className="menu-wide menu-scroll" role="listbox" label={label} onKeyDown={onKeyDown} onClose={() => setOpen(false)}>
           {sections.map((section, index) => (
             <div key={section.key} className="menu-section" role="group" aria-label={section.label}>
               {index > 0 && <div className="menu-separator" role="separator" />}
@@ -321,8 +418,7 @@ export function SectionChoice({
             </div>
           ))}
           {action && <><div className="menu-separator" role="separator" /><button type="button" className="menu-item" onClick={() => { setOpen(false); action.onSelect() }}>{action.label}</button></>}
-        </div>
-      )}
+      </Popover>
     </div>
   )
 }

@@ -626,7 +626,7 @@ function RoleModelFields({
     <div className="form-grid">
       <div className="field">
         <span className="field-label">{label} model</span>
-        <ModelPicker model={value.model} onChange={patch => onChange({ ...value, model: patch.model })} models={models} defaultModelId={defaultModel} config={config} onConfigChanged={onConfigChanged} label={`${label} model`} showEffort={false} />
+        <ModelPicker model={value.model} onChange={patch => onChange({ ...value, model: patch.model })} models={models} defaultModelId={defaultModel} config={config} onConfigChanged={onConfigChanged} label={`${label} model`} />
       </div>
       <label className="field">
         <span className="field-label">{label} effort</span>
