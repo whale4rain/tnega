@@ -7,10 +7,13 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/whale4rain/tnega/packages/daemon/daemon-go/internal/rpc"
 )
 
 // The HTTP the runtime's web tools make from this machine, as
@@ -38,31 +41,52 @@ func isAllowedHost(host string) bool {
 	return false
 }
 
-func isFakeIPAddress(address string) bool {
-	ip := net.ParseIP(address).To4()
-	return ip != nil && ip[0] == 198 && (ip[1] == 18 || ip[1] == 19)
+// parseAddress reads an IP literal in any spelling (`::1`, `0:0:0:0:0:0:0:1`,
+// `::ffff:127.0.0.1`, a zone suffix) into one canonical form: an IPv4 address
+// carried in IPv6 is checked as the IPv4 address it is.
+func parseAddress(address string) (netip.Addr, bool) {
+	addr, err := netip.ParseAddr(address)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	return addr.WithZone("").Unmap(), true
 }
 
-// isPublicAddress follows network.ts's list of private and reserved ranges.
-func isPublicAddress(address string) bool {
-	if strings.Contains(address, ":") {
-		value := strings.ToLower(address)
-		for _, prefix := range []string{"::ffff:", "2002:", "64:ff9b:", "fc", "fd", "fe8", "fe9", "fea", "feb", "ff", "2001:db8:"} {
-			if strings.HasPrefix(value, prefix) {
-				return false
-			}
-		}
-		return value != "::1" && value != "::"
+var fakeIPRange = netip.MustParsePrefix("198.18.0.0/15")
+
+// isFakeIPAddress is the range proxies in fake-IP mode answer from (RFC 2544).
+func isFakeIPAddress(address string) bool {
+	addr, ok := parseAddress(address)
+	return ok && fakeIPRange.Contains(addr)
+}
+
+// reservedRanges are refused on top of what netip calls loopback, private,
+// link-local, multicast or unspecified: network.ts's list.
+var reservedRanges = func() []netip.Prefix {
+	var prefixes []netip.Prefix
+	for _, cidr := range []string{
+		"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", fakeIPRange.String(), "224.0.0.0/3",
+		"::/96", "64:ff9b::/96", "2001:db8::/32", "2002::/16", "fec0::/10",
+	} {
+		prefixes = append(prefixes, netip.MustParsePrefix(cidr))
 	}
-	ip := net.ParseIP(address).To4()
-	if ip == nil {
+	return prefixes
+}()
+
+// isPublicAddress says whether an address is outside every private and
+// reserved range; anything that does not parse as an address is not public.
+func isPublicAddress(address string) bool {
+	addr, ok := parseAddress(address)
+	if !ok || !addr.IsGlobalUnicast() || addr.IsPrivate() || addr.IsLoopback() ||
+		addr.IsLinkLocalUnicast() || addr.IsMulticast() || addr.IsUnspecified() {
 		return false
 	}
-	a, b := ip[0], ip[1]
-	return a != 0 && a != 10 && a != 127 && a < 224 &&
-		!(a == 169 && b == 254) && !(a == 192 && (b == 168 || b == 0)) &&
-		!(a == 100 && b >= 64 && b <= 127) &&
-		!(a == 172 && b >= 16 && b <= 31) && !(a == 198 && (b == 18 || b == 19))
+	for _, prefix := range reservedRanges {
+		if prefix.Contains(addr) {
+			return false
+		}
+	}
+	return true
 }
 
 func assertPublicHTTPURL(ctx context.Context, target *url.URL) error {
@@ -80,35 +104,43 @@ func assertPublicHTTPURL(ctx context.Context, target *url.URL) error {
 		}
 		return fmt.Errorf("HTTP destination must be public: %s is a local name", name)
 	}
-	literal := net.ParseIP(host) != nil
-	if !literal && isAllowedHost(host) {
+	refuse := func(address string) error {
+		return fmt.Errorf("HTTP destination must be public: %s resolves to %s, a private or reserved address. If you trust %s, add it to Allowed hosts in Settings → Tools & shell → Network.", host, address, host)
+	}
+	if _, literal := parseAddress(host); literal {
+		// An address typed in the URL is about the destination itself: no fake-IP pass.
+		if !isPublicAddress(host) {
+			return refuse(host)
+		}
 		return nil
 	}
-	addresses := []string{host}
-	if !literal {
-		found, err := net.DefaultResolver.LookupHost(ctx, host)
-		if err != nil {
-			return fmt.Errorf("DNS lookup for %s failed (ENOTFOUND). Check the network connection, DNS or proxy settings.", host)
-		}
-		addresses = found
-	}
-	blocked := ""
-	for _, address := range addresses {
-		if !isPublicAddress(address) {
-			blocked = address
-			break
-		}
-	}
-	if blocked != "" && isFakeIPAddress(blocked) {
+	if isAllowedHost(host) {
 		return nil
 	}
-	if len(addresses) == 0 || blocked != "" {
-		if blocked == "" {
-			blocked = "no address"
-		}
-		return fmt.Errorf("HTTP destination must be public: %s resolves to %s, a private or reserved address. If you trust %s, add it to Allowed hosts in Settings → Tools & shell → Network.", host, blocked, host)
+	addresses, err := net.DefaultResolver.LookupHost(ctx, host)
+	if err != nil {
+		return fmt.Errorf("DNS lookup for %s failed (ENOTFOUND). Check the network connection, DNS or proxy settings.", host)
+	}
+	if len(addresses) == 0 {
+		return refuse("no address")
+	}
+	if address := refusedAnswer(addresses); address != "" {
+		return refuse(address)
 	}
 	return nil
+}
+
+// refusedAnswer is the first DNS answer that refuses a name. A fake-IP answer
+// means a proxy's resolver answered for it and the proxy resolves the name for
+// real, so it passes; any other private or reserved answer refuses the name,
+// wherever it is in the list.
+func refusedAnswer(addresses []string) string {
+	for _, address := range addresses {
+		if !isPublicAddress(address) && !isFakeIPAddress(address) {
+			return address
+		}
+	}
+	return ""
 }
 
 // HTTPFetchParams is `HttpFetchParams`.
@@ -184,7 +216,8 @@ func fetchHTTP(ctx context.Context, params HTTPFetchParams) (*HTTPFetchResult, e
 	defer response.Body.Close()
 	maxBytes := 256 * 1024
 	if params.MaxBytes != nil {
-		maxBytes = *params.MaxBytes
+		// One answer carries at most MaxPayloadBytes; more would only be refused later.
+		maxBytes = min(max(*params.MaxBytes, 0), rpc.MaxPayloadBytes)
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, int64(maxBytes)+1))
 	if err != nil {

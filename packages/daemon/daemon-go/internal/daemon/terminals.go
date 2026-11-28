@@ -67,9 +67,12 @@ type TerminalManager struct {
 	mu      sync.Mutex
 	entries map[string]*terminalEntry
 	next    int
-	spawn   PtySpawn
-	shell   string
-	args    []string
+	// starting counts terminals being spawned, so the limit holds while the lock is let go.
+	starting int
+	disposed bool
+	spawn    PtySpawn
+	shell    string
+	args     []string
 }
 
 // NewTerminalManager uses the platform PTY unless spawn is given.
@@ -120,19 +123,31 @@ func (m *TerminalManager) List(workspace string) []TerminalInfo {
 
 func (m *TerminalManager) Create(cwd string, cols, rows *float64) (TerminalInfo, error) {
 	m.mu.Lock()
-	if len(m.entries) >= maxTerminals {
+	if m.disposed {
+		m.mu.Unlock()
+		return TerminalInfo{}, terminalError("terminals are closed", 503)
+	}
+	if len(m.entries)+m.starting >= maxTerminals {
 		m.mu.Unlock()
 		return TerminalInfo{}, terminalError(fmt.Sprintf("at most %d terminals can be open", maxTerminals), 429)
 	}
+	m.starting++
 	m.mu.Unlock()
 	width := clamp(cols, 20, 500, 100)
 	height := clamp(rows, 5, 200, 30)
 	env := environ(map[string]string{"TERM": "xterm-256color", "COLORTERM": "truecolor"})
 	pty, err := m.spawn(m.shell, m.args, width, height, cwd, env)
+	m.mu.Lock()
+	m.starting--
 	if err != nil {
+		m.mu.Unlock()
 		return TerminalInfo{}, terminalError("terminal is unavailable on this host: "+err.Error(), 501)
 	}
-	m.mu.Lock()
+	if m.disposed {
+		m.mu.Unlock()
+		pty.Kill()
+		return TerminalInfo{}, terminalError("terminals are closed", 503)
+	}
 	id := strconv.Itoa(m.next)
 	m.next++
 	entry := &terminalEntry{
@@ -300,6 +315,7 @@ func (m *TerminalManager) Close(id string) error {
 // Dispose closes every terminal.
 func (m *TerminalManager) Dispose() {
 	m.mu.Lock()
+	m.disposed = true
 	ids := make([]string, 0, len(m.entries))
 	for id := range m.entries {
 		ids = append(ids, id)

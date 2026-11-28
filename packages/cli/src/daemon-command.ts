@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { homedir, hostname } from 'node:os'
+import { constants, homedir, hostname } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { assertSecureServerUrl, connectWebSocket, startDaemon, type Daemon } from '@tnega/daemon'
 import type { PlaywrightBrowserHost } from '@tnega/browser-playwright'
@@ -70,11 +70,27 @@ export function goDaemonLaunch(args: readonly string[], env: NodeJS.ProcessEnv =
 }
 
 /** Run the Go daemon in this process's place: its output is ours, signals go to it, its exit code is ours. */
+/**
+ * The exit code for the Go daemon's end: its own code, or 0 when it died of
+ * the SIGINT / SIGTERM we passed on, or 128 + the signal number (as a shell
+ * reports it) when something else killed it.
+ */
+export function goDaemonExitCode(code: number | null, signal: NodeJS.Signals | null, forwarded: ReadonlySet<NodeJS.Signals>): number {
+  if (code !== null) return code
+  if (!signal) return 1
+  if (forwarded.has(signal)) return 0
+  return 128 + (constants.signals[signal] ?? 0)
+}
+
 async function runGoDaemon(launch: GoDaemonLaunch): Promise<number> {
   const env = { ...process.env }
   delete env[DAEMON_IMPL_ENV]
   const child = spawn(launch.binary, launch.args, { stdio: 'inherit', env })
-  const forward = (signal: NodeJS.Signals) => () => { child.kill(signal) }
+  const forwarded = new Set<NodeJS.Signals>()
+  const forward = (signal: NodeJS.Signals) => () => {
+    forwarded.add(signal)
+    child.kill(signal)
+  }
   const onInt = forward('SIGINT')
   const onTerm = forward('SIGTERM')
   process.on('SIGINT', onInt)
@@ -82,7 +98,7 @@ async function runGoDaemon(launch: GoDaemonLaunch): Promise<number> {
   try {
     return await new Promise<number>((done, fail) => {
       child.once('error', fail)
-      child.once('close', (code, signal) => done(code ?? (signal ? 0 : 1)))
+      child.once('close', (code, signal) => done(goDaemonExitCode(code, signal, forwarded)))
     })
   } finally {
     process.off('SIGINT', onInt)

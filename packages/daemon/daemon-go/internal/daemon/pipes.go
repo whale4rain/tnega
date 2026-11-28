@@ -29,9 +29,12 @@ type pipeEvent struct {
 }
 
 type piped struct {
-	mu         sync.Mutex
-	cmd        *exec.Cmd
-	stdin      io.WriteCloser
+	mu    sync.Mutex
+	cmd   *exec.Cmd
+	stdin io.WriteCloser
+	// writeMu keeps each write whole: calls run on their own goroutines, and a
+	// write over PIPE_BUF could interleave with another and break the framing.
+	writeMu    sync.Mutex
 	early      []pipeEvent
 	earlyBytes int
 	follower   func(any)
@@ -245,7 +248,9 @@ func ExposePipes(workspaces []rpc.Workspace, grace time.Duration) *Pipes {
 				entry.mu.Unlock()
 				if alive {
 					// A write after the process died is reported by its exit, not as a failure here.
+					entry.writeMu.Lock()
 					_, _ = io.WriteString(entry.stdin, data)
+					entry.writeMu.Unlock()
 				}
 				return nil, nil
 			},

@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -230,11 +231,11 @@ func run(argv []string) int {
 	os.Unsetenv(tokenEnv)
 	os.Unsetenv(allowWSEnv)
 
-	var connect func() (rpc.Transport, error)
+	var connect func(context.Context) (rpc.Transport, error)
 	if parsed.stdio {
 		// One connection on stdin and stdout, for tests and for a runtime that spawns the daemon itself.
 		used := false
-		connect = func() (rpc.Transport, error) {
+		connect = func(context.Context) (rpc.Transport, error) {
 			if used {
 				return nil, errors.New("stdin is closed")
 			}
@@ -253,8 +254,8 @@ func run(argv []string) int {
 			fmt.Fprintf(os.Stderr, "tnega daemon: %s\n", err)
 			return 2
 		}
-		connect = func() (rpc.Transport, error) {
-			return rpc.DialWebSocket(parsed.server, token, parsed.allowPlain, 15*time.Second)
+		connect = func(ctx context.Context) (rpc.Transport, error) {
+			return rpc.DialWebSocket(ctx, parsed.server, token, parsed.allowPlain, 15*time.Second)
 		}
 	}
 

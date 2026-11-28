@@ -13,6 +13,9 @@ import (
 	"github.com/whale4rain/tnega/packages/daemon/daemon-go/internal/rpc"
 )
 
+// handshakeTimeout bounds how long a fresh connection waits for the runtime to accept it.
+const handshakeTimeout = 30 * time.Second
+
 // WorkspaceID stays the same for one path on one machine (as `workspaceId` in index.ts).
 func WorkspaceID(path string) string {
 	absolute, err := filepath.Abs(path)
@@ -33,7 +36,8 @@ func DefaultDeviceID() string {
 // Options configures a daemon.
 type Options struct {
 	// Connect opens a fresh connection; called again for every reconnect.
-	Connect    func() (rpc.Transport, error)
+	// ctx is cancelled when the daemon closes, abandoning a dial in flight.
+	Connect    func(ctx context.Context) (rpc.Transport, error)
 	Workspaces []string
 	DeviceID   string
 	// Reconnect with exponential backoff between MinDelay and MaxDelay; NoReconnect stops after one connection.
@@ -61,12 +65,14 @@ type Daemon struct {
 	ready    chan struct{}
 	readyErr error
 	stopped  chan struct{}
+	// ctx is cancelled by Close: it ends a dial or a handshake in flight.
+	ctx    context.Context
+	cancel context.CancelFunc
 
 	mu       sync.Mutex
 	state    string
 	stopping bool
 	peer     *rpc.Peer
-	wake     chan struct{}
 	first    bool
 }
 
@@ -124,7 +130,10 @@ func Start(options Options) *Daemon {
 	if options.MaxDelay <= 0 {
 		options.MaxDelay = 30 * time.Second
 	}
+	ctx, cancel := context.WithCancel(context.Background())
 	d := &Daemon{
+		ctx:        ctx,
+		cancel:     cancel,
 		DeviceID:   deviceID,
 		Workspaces: workspaces,
 		options:    options,
@@ -186,7 +195,7 @@ func (d *Daemon) isStopping() bool {
 
 // session runs one connection: "closed" when it ended, "refused" when the runtime refused the handshake.
 func (d *Daemon) session() (string, error) {
-	transport, err := d.options.Connect()
+	transport, err := d.options.Connect(d.ctx)
 	if err != nil {
 		return "", err
 	}
@@ -204,19 +213,28 @@ func (d *Daemon) session() (string, error) {
 	if version == 0 {
 		version = rpc.ProtocolVersion
 	}
-	_, err = peer.Request(context.Background(), "initialize", rpc.InitializeParams{
+	handshake, cancelHandshake := context.WithTimeout(d.ctx, handshakeTimeout)
+	_, err = peer.Request(handshake, "initialize", rpc.InitializeParams{
 		ProtocolVersion: version,
 		DeviceID:        d.DeviceID,
 		Capabilities:    d.Capabilities(),
 		Workspaces:      d.Workspaces,
 	})
+	timedOut := errors.Is(handshake.Err(), context.DeadlineExceeded)
+	cancelHandshake()
 	if err != nil {
+		// Whatever went wrong, this connection is done: closing it stops its reader and heartbeat.
 		var rpcErr *rpc.Error
-		if errors.As(err, &rpcErr) && rpcErr.RPCCode != rpc.ConnectionLost {
+		if errors.As(err, &rpcErr) && rpcErr.RPCCode != rpc.ConnectionLost && rpcErr.RPCCode != rpc.RequestCancelled {
 			peer.Close("refused")
 			d.markReady(err)
 			return "refused", err
 		}
+		if timedOut {
+			peer.Close("handshake timed out")
+			return "", errors.New("the runtime did not answer the handshake in time")
+		}
+		peer.Close("handshake failed")
 		return "", err
 	}
 	d.setState("ready", "")
@@ -225,7 +243,10 @@ func (d *Daemon) session() (string, error) {
 	return "closed", nil
 }
 
+// loop is the one owner of d.stopped: it closes it once, when it returns,
+// whether the daemon gave up by itself or Close asked it to stop.
 func (d *Daemon) loop() {
+	defer close(d.stopped)
 	delay := d.options.MinDelay
 	for !d.isStopping() {
 		outcome, err := d.session()
@@ -248,13 +269,9 @@ func (d *Daemon) loop() {
 			detail = err.Error()
 		}
 		d.setState("reconnecting", detail)
-		wake := make(chan struct{})
-		d.mu.Lock()
-		d.wake = wake
-		d.mu.Unlock()
 		select {
 		case <-time.After(delay):
-		case <-wake:
+		case <-d.ctx.Done():
 		}
 		delay *= 2
 		if delay > d.options.MaxDelay {
@@ -264,40 +281,32 @@ func (d *Daemon) loop() {
 			delay = d.options.MinDelay
 		}
 	}
-	if !d.isStopping() {
-		if d.State() != "stopped" {
-			d.setState("stopped", "")
-		}
-		d.service.Close()
-		d.markReady(errors.New("daemon stopped before it connected"))
-		close(d.stopped)
-	}
-}
-
-// Close stops: no more reconnects, cancel in-flight calls, kill the
-// background processes this daemon started, close the connection.
-func (d *Daemon) Close() {
 	d.mu.Lock()
-	if d.stopping {
-		d.mu.Unlock()
-		return
-	}
 	d.stopping = true
 	peer := d.peer
-	wake := d.wake
 	d.mu.Unlock()
-	if wake != nil {
-		select {
-		case <-wake:
-		default:
-			close(wake)
-		}
-	}
+	d.cancel()
 	if peer != nil {
 		peer.Close("daemon stopped")
 	}
 	d.service.Close()
 	d.markReady(errors.New("daemon stopped before it connected"))
-	d.setState("stopped", "")
-	close(d.stopped)
+	if d.State() != "stopped" {
+		d.setState("stopped", "")
+	}
+}
+
+// Close stops: no more reconnects, cancel in-flight calls, kill the
+// background processes this daemon started, close the connection. It
+// returns once the daemon has stopped.
+func (d *Daemon) Close() {
+	d.mu.Lock()
+	d.stopping = true
+	peer := d.peer
+	d.mu.Unlock()
+	d.cancel()
+	if peer != nil {
+		peer.Close("daemon stopped")
+	}
+	<-d.stopped
 }

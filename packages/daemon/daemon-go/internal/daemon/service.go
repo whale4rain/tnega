@@ -136,6 +136,14 @@ func (s *Service) Handle(ctx context.Context, id int64, method string, params js
 		s.mu.Lock()
 		if s.calls[callID] == entry {
 			delete(s.calls, callID)
+			// Keep the order in step with the map, so it stays bounded and a
+			// later retry with this callId is not evicted early.
+			for index, id := range s.callOrder {
+				if id == callID {
+					s.callOrder = append(s.callOrder[:index], s.callOrder[index+1:]...)
+					break
+				}
+			}
 		}
 		s.mu.Unlock()
 	}
@@ -157,6 +165,7 @@ func (s *Service) Close() {
 	}
 	s.background = map[string]*backgroundEntry{}
 	s.calls = map[string]*rememberedCall{}
+	s.callOrder = nil
 	s.mu.Unlock()
 	var wait sync.WaitGroup
 	for _, entry := range entries {

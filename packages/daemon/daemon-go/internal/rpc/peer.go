@@ -268,7 +268,7 @@ func (p *Peer) receive(text []byte) {
 	}
 	if message.Method != "" {
 		if id != nil {
-			go p.answer(*id, message.Method, message.Params)
+			p.dispatch(*id, message.Method, message.Params)
 		} else {
 			p.notified(message.Method, message.Params)
 		}
@@ -329,7 +329,9 @@ func toWireError(err error) *wireError {
 	return &wireError{Code: CallFailed, Message: err.Error(), Data: &ErrorData{Name: "Error"}}
 }
 
-func (p *Peer) answer(id int64, method string, params json.RawMessage) {
+// dispatch registers the call before its handler goroutine starts, so a
+// `$/cancel` read right after the request always finds it.
+func (p *Peer) dispatch(id int64, method string, params json.RawMessage) {
 	if p.options.Handle == nil {
 		_ = p.send(outError{JSONRPC: "2.0", ID: &id, Error: &wireError{Code: MethodNotFound, Message: "no handler for " + method}})
 		return
@@ -343,6 +345,10 @@ func (p *Peer) answer(id int64, method string, params json.RawMessage) {
 	}
 	p.running[id] = cancel
 	p.mu.Unlock()
+	go p.answer(ctx, cancel, id, method, params)
+}
+
+func (p *Peer) answer(ctx context.Context, cancel context.CancelFunc, id int64, method string, params json.RawMessage) {
 	defer func() {
 		p.mu.Lock()
 		delete(p.running, id)

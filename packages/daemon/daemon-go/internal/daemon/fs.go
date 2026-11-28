@@ -252,25 +252,35 @@ func (w *WorkspaceFS) ReadFile(path string, start, end *int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if start == nil || end == nil {
-		data, err := os.ReadFile(target)
-		if err != nil {
-			syscallName := "open"
-			if errnoIs(err, syscall.EISDIR) {
-				syscallName = "read"
-			}
-			return nil, systemError(err, syscallName, target)
-		}
-		return data, nil
-	}
 	file, err := os.Open(target)
 	if err != nil {
 		return nil, systemError(err, "open", target)
 	}
 	defer file.Close()
+	if start == nil || end == nil {
+		// Never hold more than one answer can carry: a bigger file is refused
+		// with its size, before it is read into memory.
+		if info, err := file.Stat(); err == nil && info.Mode().IsRegular() && info.Size() > rpc.MaxPayloadBytes {
+			return nil, payloadTooLarge(info.Size())
+		}
+		data, err := io.ReadAll(io.LimitReader(file, rpc.MaxPayloadBytes+1))
+		if err != nil {
+			return nil, systemError(err, "read", target)
+		}
+		if len(data) > rpc.MaxPayloadBytes {
+			return nil, payloadTooLarge(int64(len(data)))
+		}
+		return data, nil
+	}
+	if *start < 0 || *end < 0 {
+		return nil, invalid("fs/read range must not be negative")
+	}
 	length := *end - *start
 	if length < 0 {
 		length = 0
+	}
+	if length > rpc.MaxPayloadBytes {
+		return nil, payloadTooLarge(length)
 	}
 	buffer := make([]byte, length)
 	read, err := file.ReadAt(buffer, *start)
@@ -278,6 +288,10 @@ func (w *WorkspaceFS) ReadFile(path string, start, end *int64) ([]byte, error) {
 		return nil, systemError(err, "read", target)
 	}
 	return buffer[:read], nil
+}
+
+func payloadTooLarge(size int64) error {
+	return invalid("payload of %d bytes exceeds the protocol limit of %d", size, rpc.MaxPayloadBytes)
 }
 
 func (w *WorkspaceFS) WriteFile(ctx context.Context, path string, data []byte, mode string) error {

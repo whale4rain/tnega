@@ -43,8 +43,9 @@ type webSocketTransport struct {
 	reason    string
 }
 
-// DialWebSocket dials a runtime. The token goes as a bearer header on the upgrade request.
-func DialWebSocket(serverURL, token string, allowPlain bool, timeout time.Duration) (Transport, error) {
+// DialWebSocket dials a runtime. The token goes as a bearer header on the
+// upgrade request. Cancelling ctx abandons the dial.
+func DialWebSocket(ctx context.Context, serverURL, token string, allowPlain bool, timeout time.Duration) (Transport, error) {
 	parsed, err := CheckServerURL(serverURL, allowPlain)
 	if err != nil {
 		return nil, err
@@ -52,7 +53,7 @@ func DialWebSocket(serverURL, token string, allowPlain bool, timeout time.Durati
 	if timeout <= 0 {
 		timeout = 15 * time.Second
 	}
-	dialCtx, cancelDial := context.WithTimeout(context.Background(), timeout)
+	dialCtx, cancelDial := context.WithTimeout(ctx, timeout)
 	defer cancelDial()
 	header := http.Header{}
 	if token != "" {
@@ -69,8 +70,8 @@ func DialWebSocket(serverURL, token string, allowPlain bool, timeout time.Durati
 		return nil, fmt.Errorf("could not connect to %s: %v", parsed.Host, err)
 	}
 	conn.SetReadLimit(MaxMessageBytes + 1024)
-	ctx, cancel := context.WithCancel(context.Background())
-	return &webSocketTransport{conn: conn, ctx: ctx, cancel: cancel}, nil
+	connCtx, cancel := context.WithCancel(context.Background())
+	return &webSocketTransport{conn: conn, ctx: connCtx, cancel: cancel}, nil
 }
 
 // The daemon's own link to the server never goes through HTTPS_PROXY: in a box
@@ -154,19 +155,39 @@ func (t *streamTransport) Send(message []byte) error {
 
 func (t *streamTransport) Receive() ([]byte, error) {
 	for {
-		line, err := t.reader.ReadBytes('\n')
+		line, err := t.readLine()
 		if err != nil {
 			t.mu.Lock()
 			reason := t.reason
 			t.mu.Unlock()
 			if reason == "" {
-				reason = "closed"
+				reason = err.Error()
 			}
 			return nil, &CloseError{Reason: reason}
 		}
 		line = []byte(strings.TrimRight(string(line), "\r\n"))
 		if len(line) > 0 {
 			return line, nil
+		}
+	}
+}
+
+// readLine reads one line of at most MaxMessageBytes; a longer one ends the
+// stream, since there is no way to find where the next message starts.
+func (t *streamTransport) readLine() ([]byte, error) {
+	var line []byte
+	for {
+		chunk, err := t.reader.ReadSlice('\n')
+		if len(line)+len(chunk) > MaxMessageBytes+2 {
+			t.Close("message exceeds the protocol limit")
+			return nil, errors.New("message exceeds the protocol limit")
+		}
+		line = append(line, chunk...)
+		if err == nil {
+			return line, nil
+		}
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return nil, errors.New("closed")
 		}
 	}
 }
