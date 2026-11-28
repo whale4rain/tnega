@@ -861,6 +861,39 @@ importers:
         specifier: workspace:*
         version: link:../daemon
 
+  packages/daemon/daemon-go:
+    devDependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/daemon-protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@tnega/fs':
+        specifier: workspace:*
+        version: link:../../fs/fs
+      '@tnega/fs-local':
+        specifier: workspace:*
+        version: link:../../fs/fs-local
+      '@tnega/fs-remote':
+        specifier: workspace:*
+        version: link:../fs-remote
+      '@tnega/process':
+        specifier: workspace:*
+        version: link:../../process/process
+      '@tnega/process-local':
+        specifier: workspace:*
+        version: link:../../process/process-local
+      '@tnega/process-remote':
+        specifier: workspace:*
+        version: link:../process-remote
+      '@tnega/terminal':
+        specifier: workspace:*
+        version: link:../../terminal/terminal
+      '@tnega/terminal-remote':
+        specifier: workspace:*
+        version: link:../terminal-remote
+
   packages/daemon/daemon-routes:
     dependencies:
       '@tnega/browser-playwright':
