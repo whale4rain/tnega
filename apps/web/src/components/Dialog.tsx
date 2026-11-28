@@ -2,6 +2,43 @@ import { X } from 'lucide-react'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
+/** Open dialogs, outermost first: only the last answers Escape and keeps Tab inside it. */
+const open: Array<{ panel: HTMLElement; tick: number }> = []
+/**
+ * Dialogs that mount in the same commit share a tick. React runs a child's effect before its
+ * parent's, so a dialog that finds others from its own tick is their parent and goes under them.
+ */
+let tick = 0
+let ticking = false
+function currentTick(): number {
+  if (!ticking) {
+    ticking = true
+    queueMicrotask(() => { tick++; ticking = false })
+  }
+  return tick
+}
+
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+
+/** Tab and Shift+Tab go round the dialog's own controls instead of leaving it for the page behind. */
+function trapTab(event: KeyboardEvent, panel: HTMLElement) {
+  const items = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(item => !item.closest('[inert], [hidden]'))
+  if (items.length === 0) {
+    event.preventDefault()
+    return
+  }
+  const first = items[0]!
+  const last = items[items.length - 1]!
+  const active = document.activeElement
+  if (event.shiftKey && (active === first || !panel.contains(active))) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && (active === last || !panel.contains(active))) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
 export function Dialog({
   title,
   description,
@@ -34,14 +71,26 @@ export function Dialog({
   closeRef.current = onClose
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
-    const first = panel.current?.querySelector<HTMLElement>('input, textarea, select, button:not(.dialog-close)')
-    first?.focus()
+    const self = panel.current
+    const now = currentTick()
+    const children = open.findIndex(entry => entry.tick === now)
+    if (self) open.splice(children < 0 ? open.length : children, 0, { panel: self, tick: now })
+    // A dialog opened inside this one in the same commit keeps the focus it took.
+    if (children < 0) self?.querySelector<HTMLElement>('input, textarea, select, button:not(.dialog-close)')?.focus()
+    // The page behind does not scroll under a dialog (a phone would otherwise drag it along).
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     const onKey = (event: KeyboardEvent) => {
+      if (!self || open[open.length - 1]?.panel !== self) return
       if (event.key === 'Escape') closeRef.current()
+      else if (event.key === 'Tab') trapTab(event, self)
     }
     document.addEventListener('keydown', onKey)
     return () => {
       document.removeEventListener('keydown', onKey)
+      const at = open.findIndex(entry => entry.panel === self)
+      if (at >= 0) open.splice(at, 1)
+      if (open.length === 0) document.body.style.overflow = overflow
       previous?.focus?.()
     }
   }, [])
