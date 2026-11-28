@@ -1,12 +1,13 @@
 import type { Context } from '@tnega/core'
 import { browserRoutes, type PlaywrightBrowserHost } from '@tnega/browser-playwright'
 import { computerSetupRoutes } from '@tnega/computer-cua'
-import { folderPickerRoutes } from '@tnega/directory-picker'
+import { folderListRoutes, folderPickerRoutes } from '@tnega/directory-picker'
 import { fsLocal } from '@tnega/fs-local'
 import { sandboxSetupRoutes } from '@tnega/sandbox-local'
 import { terminalLocal } from '@tnega/terminal-local'
 import { terminalRoutes } from '@tnega/terminal-routes'
 import { fileRoutes, type FileRoutesConfig } from '@tnega/workspace-files'
+import type { FeatureCheck } from '@tnega/web-kit'
 
 export interface DaemonRoutesConfig {
   /**
@@ -18,6 +19,12 @@ export interface DaemonRoutesConfig {
   computerDriverPath?: string
   /** Workspaces whose files are on another machine (a box with its own volume). */
   files?: FileRoutesConfig
+  /**
+   * Who may open a terminal or watch the browser on this machine. By default
+   * anyone the guards let through. A server whose work runs in boxes says no:
+   * a shell or a page on the server is not where the agent works.
+   */
+  machineTools?: FeatureCheck
 }
 
 /**
@@ -35,15 +42,17 @@ export const daemonRoutes = {
     // Workbench files are this machine's, unless `files` says a workspace's are on another one.
     await ctx.plugin(fsLocal)
     await ctx.plugin(fileRoutes, config.files ?? {})
-    await ctx.plugin(browserRoutes, { browser: config.browser ?? (() => undefined) })
+    await ctx.plugin(browserRoutes, { browser: config.browser ?? (() => undefined), ...(config.machineTools ? { allow: config.machineTools } : {}) })
     await ctx.plugin(folderPickerRoutes)
+    // Where no folder dialog can open (a server, another device), folders are browsed instead.
+    await ctx.plugin(folderListRoutes)
     await ctx.plugin(sandboxSetupRoutes)
     // Registered whether or not computer use is on: the hint's job is to explain
     // the missing driver before someone wonders why the tools are absent.
     await ctx.plugin(computerSetupRoutes, config.computerDriverPath ? { driverPath: config.computerDriverPath } : {})
     // Terminals die with this plugin, after their routes are gone.
     await ctx.plugin(terminalLocal)
-    await ctx.plugin(terminalRoutes)
+    await ctx.plugin(terminalRoutes, config.machineTools ? { allow: config.machineTools } : {})
   },
 }
 

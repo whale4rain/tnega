@@ -165,3 +165,21 @@ describe('terminal over the web server', () => {
     }
   }, 40_000)
 })
+
+describe('what a local host offers', () => {
+  it('answers /api/info with its version and the features someone at this computer gets', async () => {
+    const dir = await tempDir('tnega-info-')
+    const server = await startWebServer({ port: 0, browser: false, configFile: join(dir, 'config.json'), version: '9.9.9' })
+    try {
+      const response = await fetch(`${server.url}/api/info`, { headers: { 'x-tnega-client': '1' } })
+      expect(await response.json()).toEqual({
+        name: 'tnega',
+        protocol: 1,
+        version: '9.9.9',
+        features: { folderPicker: true, folderList: true, terminal: true, browser: false },
+      })
+    } finally {
+      await server.close()
+    }
+  }, 40_000)
+})

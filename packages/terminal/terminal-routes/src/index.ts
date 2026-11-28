@@ -1,21 +1,37 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@tnega/core'
-import { readJsonBody, sendError, sendJson, workspaceParam, writeSse } from '@tnega/web-kit'
+import { readJsonBody, sendError, sendJson, workspaceParam, writeSse, type FeatureCheck } from '@tnega/web-kit'
 import { TerminalError, type TerminalEvent, type Terminals } from '@tnega/terminal'
+
+export interface TerminalRoutesConfig {
+  /**
+   * Whether this request's sender may have a terminal here. By default anyone
+   * the guards let through; a server whose work runs elsewhere (a box) says no,
+   * because a shell on the server is not where the work is.
+   */
+  allow?: FeatureCheck
+}
 
 /**
  * The Workbench terminal endpoints over `ctx.terminals`, wherever the
  * terminals live; the URLs and the stream shape do not change with the Provider.
+ * Announces the `terminal` feature (`GET /api/info`).
  */
 export const terminalRoutes = {
   name: 'terminal-routes',
   inject: ['webServer', 'terminals'],
-  apply(ctx: Context): void {
+  apply(ctx: Context, config: TerminalRoutesConfig = {}): void {
+    const allow: FeatureCheck = config.allow ?? (() => true)
+    ctx.fiber.effect(() => ctx.webServer.registerFeature('terminal', allow))
     ctx.fiber.effect(() => ctx.webServer.register({
       kind: 'prefix',
       method: '*',
       path: '/api/terminals',
       handler: async (req, res, url) => {
+        if (!await allow(req)) {
+          sendError(res, 403, 'terminals are not available here')
+          return
+        }
         const match = url.pathname.match(/^\/api\/terminals(?:\/([^/]+)(?:\/(stream|input|resize))?)?$/)
         if (!match) {
           sendError(res, 404, 'not found')

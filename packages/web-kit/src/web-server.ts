@@ -32,6 +32,8 @@ export interface RequestPrincipal {
  */
 export interface RequestAttributes {
   principal?: RequestPrincipal
+  /** The host asks people to sign in (a tnega server), whether or not this sender has. */
+  signInRequired?: boolean
   /** The sender may not turn the sandbox off (`bypass`) for a Session. */
   sandboxRequired?: boolean
 }
@@ -41,6 +43,13 @@ export interface RequestAttributes {
  * (a sign-in check refusing it, say); resolve `false` to let routing go on.
  */
 export type RequestGuard = (req: IncomingMessage, res: ServerResponse, url: URL) => boolean | Promise<boolean>
+
+/**
+ * Whether one host feature (a terminal, a native folder picker…) serves the
+ * sender of this request. Runs after the guards, so it can read the request's
+ * attributes; it must not answer the request.
+ */
+export type FeatureCheck = (req: IncomingMessage) => boolean | Promise<boolean>
 
 export interface Route {
   /** `exact` compares the whole pathname; `prefix` claims everything below it. */
@@ -77,6 +86,7 @@ export class WebServerService extends Service {
   private readonly prefixes = new Map<string, Route>()
   private readonly upgrades = new Map<string, UpgradeHandler>()
   private readonly guards: RequestGuard[] = []
+  private readonly featureChecks = new Map<string, FeatureCheck>()
   private readonly requestAttributes = new WeakMap<IncomingMessage, RequestAttributes>()
   private readonly registered: Array<() => void> = []
   private fallback: RouteHandler | undefined
@@ -153,6 +163,31 @@ export class WebServerService extends Service {
       if (await guard(req, res, url)) return true
     }
     return false
+  }
+
+  /**
+   * Announce a feature this host offers, so a client can show or hide what
+   * depends on it (`GET /api/info`) instead of finding out from a failing call.
+   * The feature's own routes still refuse requests the check says no to.
+   */
+  registerFeature(name: string, check: FeatureCheck): () => void {
+    if (this.featureChecks.has(name)) throw new Error(`feature already registered: ${name}`)
+    this.featureChecks.set(name, check)
+    return this.track(() => {
+      if (this.featureChecks.get(name) === check) this.featureChecks.delete(name)
+    })
+  }
+
+  /** Every announced feature and whether it serves this request's sender; one failing check reads as off. */
+  async features(req: IncomingMessage): Promise<Record<string, boolean>> {
+    const entries = await Promise.all([...this.featureChecks].map(async ([name, check]) => {
+      try {
+        return [name, await check(req)] as const
+      } catch {
+        return [name, false] as const
+      }
+    }))
+    return Object.fromEntries(entries)
   }
 
   /** This request's attributes; guards write them, routes read them. */

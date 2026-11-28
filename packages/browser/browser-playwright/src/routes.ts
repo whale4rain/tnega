@@ -1,12 +1,18 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@tnega/core'
-import { readJsonBody, sendError, sendJson, writeSse } from '@tnega/web-kit'
+import { readJsonBody, sendError, sendJson, writeSse, type FeatureCheck } from '@tnega/web-kit'
 import type { PlaywrightBrowserHost } from './host.js'
 import { parseLiveInput } from './live.js'
 
 export interface BrowserRoutesConfig {
   /** The host owns the browser lifecycle; the route layer only reads it. */
   browser(): PlaywrightBrowserHost | undefined
+  /**
+   * Whether this request's sender may watch and drive this browser. By default
+   * anyone the guards let through; a server whose agents browse elsewhere (in a
+   * box) says no, because this page is not the one the agent uses.
+   */
+  allow?: FeatureCheck
 }
 
 /** The agent-browser endpoints the Workbench drives. */
@@ -14,11 +20,21 @@ export const browserRoutes = {
   name: 'browser-routes',
   inject: ['webServer'],
   apply(ctx: Context, config: BrowserRoutesConfig): void {
+    const allow: FeatureCheck = config.allow ?? (() => true)
+    ctx.fiber.effect(() => ctx.webServer.registerFeature('browser', async req => Boolean(config.browser()) && await allow(req)))
     ctx.fiber.effect(() => ctx.webServer.register({
       kind: 'prefix',
       method: '*',
       path: '/api/browser',
-      handler: (req, res, url) => handleBrowser(req, res, url, config.browser()),
+      handler: async (req, res, url) => {
+        if (await allow(req)) {
+          await handleBrowser(req, res, url, config.browser())
+          return
+        }
+        // Asked whether there is a browser: there is none for this sender.
+        if (url.pathname === '/api/browser' && req.method === 'GET') sendJson(res, 200, { available: false, tabs: [] })
+        else sendError(res, 403, 'the agent browser is not available here')
+      },
     }))
   },
 }

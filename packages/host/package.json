@@ -12,6 +12,7 @@
     "@tnega/auth-chatgpt": "workspace:*",
     "@tnega/blobs-local": "workspace:*",
     "@tnega/browser-playwright": "workspace:*",
+    "@tnega/client": "workspace:*",
     "@tnega/coding-agent": "workspace:*",
     "@tnega/compaction": "workspace:*",
     "@tnega/config": "workspace:*",

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { api } from '../lib/api'
 import { deviceName } from '../lib/account'
 import { errorText } from '../lib/hooks'
+import { desktopConnections } from '../lib/desktop-connections'
 
 /**
  * The page a tnega server shows before anyone is signed in: a login and a
@@ -15,6 +16,20 @@ export function SignIn({ invite, onSignedIn }: { invite?: string | undefined; on
   const [again, setAgain] = useState('')
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
+  // In the desktop app on a server's page: the only way out of a server you cannot sign in to.
+  const [connections] = useState(desktopConnections)
+  const backToComputer = connections?.page === 'server' ? connections : undefined
+
+  const leave = async () => {
+    if (!backToComputer) return
+    setError(undefined)
+    try {
+      const answer = await backToComputer.use('local')
+      if ('error' in answer) setError(answer.error)
+    } catch (reason) {
+      setError(errorText(reason))
+    }
+  }
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -60,6 +75,7 @@ export function SignIn({ invite, onSignedIn }: { invite?: string | undefined; on
         {invite && <p className="muted small">At least 10 characters.</p>}
         <button type="submit" className="button primary" disabled={busy}>{busy ? 'One moment…' : invite ? 'Create account' : 'Sign in'}</button>
       </form>
+      {backToComputer && <button type="button" className="button ghost" onClick={() => void leave()}>Back to this computer</button>}
     </div>
   )
 }
