@@ -1062,6 +1062,9 @@ importers:
       '@tnega/browser-playwright':
         specifier: workspace:*
         version: link:../browser/browser-playwright
+      '@tnega/client':
+        specifier: workspace:*
+        version: link:../client
       '@tnega/coding-agent':
         specifier: workspace:*
         version: link:../coding-agent

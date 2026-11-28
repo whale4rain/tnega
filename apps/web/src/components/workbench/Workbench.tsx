@@ -1,5 +1,6 @@
 import { BookOpen, Bot, CalendarClock, FileText, FolderTree, Gauge, GitCompareArrows, Globe, KanbanSquare, MessageCircleDashed, MessagesSquare, Settings2, SquareTerminal, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useHost } from '../../lib/host'
 import { fileName } from '../../lib/office'
 import { revealInRail } from '../../lib/rail'
 import { BOARD_KEY, closeDoc, isProjectKey, isTool, openDoc, openTool, projectTabKey, select, type DocTab, type ProjectTabId, type ToolId, type WorkbenchState } from '../../lib/workbench'
@@ -87,13 +88,18 @@ export function Workbench({
 }) {
   const [visited, setVisited] = useState<ReadonlySet<ToolId>>(() => new Set(isTool(state.active) ? [state.active] : []))
   // Outside a project its tabs do not exist; show the first tool instead.
-  const active = !project && isProjectKey(state.active) ? 'files' : project && state.active === 'context' ? BOARD_KEY : state.active
+  // A terminal only where the host offers one to this person: not to a member on a server, nor where the work runs in a box.
+  const terminal = useHost().features.terminal !== false
+  const active = !project && isProjectKey(state.active) ? 'files'
+    : project && state.active === 'context' ? BOARD_KEY
+    : !terminal && state.active === 'terminal' ? (project ? BOARD_KEY : 'files')
+    : state.active
   const projectDocs = project ? state.docs.filter(doc => doc.kind === 'artifact' || doc.kind === 'thread' || doc.kind === 'exchange' || doc.kind === 'settings') : []
   const otherDocs = state.docs.filter(doc => doc.kind === 'preview' || doc.kind === 'subagent' || doc.kind === 'sidechat')
   const sideChat = state.docs.find(item => item.kind === 'sidechat')
   if (isTool(active) && !visited.has(active)) setVisited(new Set([...visited, active]))
   // Context belongs to a session; a project screen has its own panels instead.
-  const tools = (['files', 'changes', 'terminal', 'browser', 'context'] as const).filter(tool => (tool !== 'browser' || browser) && (tool !== 'context' || !project))
+  const tools = (['files', 'changes', 'terminal', 'browser', 'context'] as const).filter(tool => (tool !== 'browser' || browser) && (tool !== 'context' || !project) && (tool !== 'terminal' || terminal))
   const keep = (tool: ToolId, view: ReactNode) => (visited.has(tool) || active === tool) && (
     <div className="wb-pane" hidden={active !== tool} key={tool}>{view}</div>
   )
@@ -167,7 +173,7 @@ export function Workbench({
         {project && <div className="wb-pane" ref={project.slot} hidden={!isProjectKey(active)} />}
         {keep('files', <FilesView workspace={workspace} focus={state.focus} onPreview={path => onChange(current => openDoc(current, { kind: 'preview', path }))} />)}
         {keep('changes', <ChangesView workspace={workspace} visible={open && active === 'changes'} focus={state.focus} onCount={onChangeCount} onOpenInFiles={path => onChange(current => openTool(current, 'files', path))} onPreview={path => onChange(current => openDoc(current, { kind: 'preview', path }))} />)}
-        {keep('terminal', <TerminalView workspace={workspace} visible={open && active === 'terminal'} />)}
+        {terminal && keep('terminal', <TerminalView workspace={workspace} visible={open && active === 'terminal'} />)}
         {open && active === 'browser' && browser && <div className="wb-pane"><BrowserView width={width} /></div>}
         {active === 'context' && !project && <div className="wb-pane"><ContextView workspace={workspace} sessionId={sessionId} visible={open} /></div>}
         {/* Mounted while its tab exists, so the chat survives switching tabs; closing the tab ends it. */}

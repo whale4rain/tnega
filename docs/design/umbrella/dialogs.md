@@ -25,6 +25,14 @@ A dialog with two columns.
 
 This replaces the old long page of label + bordered field pairs: a section now reads as a few decisions.
 
+## Connection section (desktop app only)
+
+Where the app works: **This computer** or a tnega server. One card holds the choice as sunken rows (48, radius 14) in a `radiogroup`: each row is a `role="radio"` button with its lucide icon (`Laptop` for this computer, `Cloud` for a server), the name in 600, the address in 13 `--text-3`, and "Connected" in words on the chosen row, which also gets the inset ink ring. A server row has a plain *Forget* beside it (asks once with `confirmDialog`). A second card adds a server: Address, then an optional Name, and one ink *Add and connect*. Choosing a row reloads the window on that host; this computer's tnega keeps running underneath, so nothing is lost by switching. A server page never gets this computer's folder dialog, files or browser view.
+
+## Opening a workspace on a server
+
+The same *Open a workspace* dialog, titled *Open a folder on the server*. No *Browse…* (no dialog can open on the person's screen for a folder on the server): above the path field, a folder browser instead. Its bar has an *Up one folder* icon button, the path in mono 13 `--text-2`, and a plain *New folder*. Below, the folders as rows (36) in one sunken well (radius 14, at most 260 tall, scrolls). Clicking a folder steps into it and puts its path in the field; *Open* opens the folder shown. A member never goes above their own folder. What the host offers comes from `GET /api/info`: a tool the host does not offer this person (the terminal for a member, or anywhere the work runs in a box) has no Workbench tab, rather than a tab that fails.
+
 ## Appearance section
 
 - Theme: segmented Light · Dark · System.

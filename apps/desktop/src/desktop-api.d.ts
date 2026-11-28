@@ -1,6 +1,14 @@
 export interface TnegaDesktopApi {
-  pickFolder(): Promise<string | undefined>
-  revealWorkspace(path: string): Promise<void>
+  /**
+   * Which page has this bridge: this computer's own (`local`, everything below)
+   * or a tnega server the window shows (`server`: no folder dialog, files or
+   * browser view, which would reach this computer for a page from another).
+   */
+  connection: 'local' | 'server'
+  /** Servers the window can show instead of this computer (Settings → Connection). */
+  connections: TnegaDesktopConnectionsApi
+  pickFolder?(): Promise<string | undefined>
+  revealWorkspace?(path: string): Promise<void>
   version(): string
   /** Open a workspace file with the system's app for it, or show it in the file manager. */
   files?: TnegaDesktopFilesApi
@@ -12,6 +20,30 @@ export interface TnegaDesktopApi {
   browser?: TnegaDesktopBrowserApi
   /** Self-update from GitHub releases (installed builds only). */
   updates?: TnegaDesktopUpdatesApi
+}
+
+export interface TnegaDesktopServer {
+  id: string
+  label: string
+  /** The server's origin. */
+  url: string
+}
+
+export interface TnegaDesktopConnectionState {
+  /** `local` is this computer. */
+  active: string
+  servers: TnegaDesktopServer[]
+  /** Why the chosen server could not be shown, when it could not. */
+  error?: string
+}
+
+export interface TnegaDesktopConnectionsApi {
+  state(): Promise<TnegaDesktopConnectionState | undefined>
+  /** Checks that the address answers as a tnega server before saving it. */
+  add(label: string, url: string): Promise<{ state: TnegaDesktopConnectionState; id: string } | { error: string } | undefined>
+  remove(id: string): Promise<TnegaDesktopConnectionState | undefined>
+  /** Show this server (or `local`) in the window; this computer's own host keeps running. */
+  use(id: string): Promise<{ state: TnegaDesktopConnectionState } | { error: string } | undefined>
 }
 
 export type TnegaDesktopUpdateState = { channel: 'stable' | 'preview' } & (

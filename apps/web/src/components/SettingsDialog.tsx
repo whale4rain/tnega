@@ -1,4 +1,4 @@
-import { ChartColumn, Cpu, Eye, EyeOff, Info, KeyRound, Monitor, Moon, Palette, Server, ShieldCheck, SquareTerminal, Sun, UserRound } from 'lucide-react'
+import { ChartColumn, Cloud, Cpu, Eye, EyeOff, Info, KeyRound, Monitor, Moon, Palette, Server, ShieldCheck, SquareTerminal, Sun, UserRound } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api, type ConfigPatch } from '../lib/api'
 import { errorText, useStoredState, type ThemePreference } from '../lib/hooks'
@@ -18,6 +18,8 @@ import { runsServer, useAccount } from '../lib/account'
 import type { AuthSession } from '../lib/types'
 import { UpdateSettings } from './UpdateButton'
 import type { DesktopUpdates } from '../lib/desktop-updates'
+import { desktopConnections, type ConnectionsBridge } from '../lib/desktop-connections'
+import { ConnectionSettings } from './ConnectionSettings'
 
 /**
  * Settings are grouped into sections listed in the left rail. A new option
@@ -25,12 +27,14 @@ import type { DesktopUpdates } from '../lib/desktop-updates'
  * entry in `SECTIONS` plus its panel below. Form fields are saved together
  * with "Save changes"; appearance and updates apply immediately.
  */
-type SectionId = 'account' | 'server' | 'model' | 'usage' | 'instructions' | 'secrets' | 'approvals' | 'tools' | 'appearance' | 'about'
+type SectionId = 'connection' | 'account' | 'server' | 'model' | 'usage' | 'instructions' | 'secrets' | 'approvals' | 'tools' | 'appearance' | 'about'
 
 const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; description: string; icon: typeof Cpu }> = [
   // On a server, who you are comes first; the server's own page right after it.
   { id: 'account', label: 'Account', description: 'Who is signed in to this server, and your password.', icon: UserRound },
   { id: 'server', label: 'Server', description: 'Look after this server: the people who can sign in, their devices, and the boxes their agents work in.', icon: Server },
+  // The desktop app only: which tnega the window shows, this computer's or a server's.
+  { id: 'connection', label: 'Connection', description: 'Use tnega on this computer, or on a tnega server.', icon: Cloud },
   { id: 'model', label: 'Models', description: 'Chat models that run sessions, projects and threads. Register several, choose the default, and switch per session from the composer. Approval reviewers such as TypeSafe Jev are not chat models; set them under Approvals.', icon: Cpu },
   { id: 'usage', label: 'Context insights', description: 'How the sessions in this workspace spend their context: tokens, cost, time and what each prompt held. Set prices on each model under Models to see cost.', icon: ChartColumn },
   { id: 'instructions', label: 'Instructions', description: 'Your instructions for every session in the open workspace.', icon: SquareTerminal },
@@ -46,9 +50,13 @@ const SECTION_IDS = SECTIONS.map(section => section.id)
 /** Server settings only owners and admins change; a member sees the rest. */
 const HOST_SECTIONS: ReadonlySet<SectionId> = new Set(['model', 'approvals', 'tools'])
 
-/** The sections this person sees: Account only on a server, Server and host settings only for those who run it. */
-function visibleSections(session: AuthSession | undefined) {
+/**
+ * The sections this person sees: Connection only in the desktop app, Account only on a server,
+ * Server and host settings only for those who run it.
+ */
+function visibleSections(session: AuthSession | undefined, connections: ConnectionsBridge | undefined) {
   return SECTIONS.filter(entry => {
+    if (entry.id === 'connection') return connections !== undefined
     if (entry.id === 'account') return session !== undefined
     if (entry.id === 'server') return session !== undefined && runsServer(session)
     return runsServer(session) || !HOST_SECTIONS.has(entry.id)
@@ -85,7 +93,8 @@ export function SettingsDialog({
 }) {
   const stored = config?.config
   const session = useAccount()
-  const sections = visibleSections(session)
+  const [connections] = useState(desktopConnections)
+  const sections = visibleSections(session, connections)
   const [storedSection, setSection] = useStoredState<SectionId>('tnega.settingsSection', 'account', SECTION_IDS)
   // A section this person cannot see (a member, a local host) falls back to the first they can.
   const section = sections.some(entry => entry.id === storedSection) ? storedSection : sections[0]!.id
@@ -399,6 +408,7 @@ export function SettingsDialog({
             {panel('usage', section === 'usage' ? <ContextInsights workspace={workspace} onOpenSession={onOpenSession} /> : null)}
             {panel('instructions', section === 'instructions' ? <SettingsCard title="Workspace instructions" description="Every session in the open workspace reads these first."><WorkspacePrompt key={workspace} workspace={workspace} /></SettingsCard> : null)}
             {panel('secrets', section === 'secrets' ? <SecretsSettings workspace={workspace} sessionId={sessionId} /> : null)}
+            {connections && panel('connection', section === 'connection' ? <ConnectionSettings connections={connections} /> : null)}
             {session && panel('account', section === 'account' ? <AccountSettings session={session} onSignedOut={() => location.assign('/')} /> : null)}
             {session && runsServer(session) && panel('server', section === 'server' ? <ServerAdmin me={session.account} /> : null)}
 

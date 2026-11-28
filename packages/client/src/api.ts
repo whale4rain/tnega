@@ -46,7 +46,10 @@ import type {
   ComputerSetup,
   InsightsRange,
   ChatGptLoginState,
+  FolderListing,
+  HostInfo,
 } from './types.js'
+import { TNEGA_PROTOCOL } from './types.js'
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
@@ -198,7 +201,7 @@ export function createClient(options: ClientOptions = {}) {
     (options.fetch ?? globalThis.fetch)(`${base}${input}`, init)
 
   async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
-    const headers: Record<string, string> = { 'x-tnega-client': '1' }
+    const headers: Record<string, string> = { 'x-tnega-client': '1', 'x-tnega-protocol': String(TNEGA_PROTOCOL) }
     if (init.body !== undefined) headers['content-type'] = 'application/json'
     const response = await doFetch(path, {
       method: init.method ?? 'GET',
@@ -265,6 +268,14 @@ export function createClient(options: ClientOptions = {}) {
       call<{ path: string; workspaces: string[] }>('/api/workspaces', { method: 'POST', body: { path } }),
     removeWorkspace: (path: string) =>
       call<{ workspaces: string[] }>('/api/workspaces', { method: 'DELETE', body: { path } }),
+    /** What the host is and which features serve this client (a folder dialog, a terminal, the browser). */
+    info: (signal?: AbortSignal) => call<HostInfo>('/api/info', { signal }),
+    /** Child folders on the host's machine; with no `path`, a host nobody signs in to starts at home. */
+    folders: (path?: string, signal?: AbortSignal) =>
+      call<FolderListing>(path ? scoped('/api/folders', path) : '/api/folders', { signal }),
+    /** Make a folder inside `parent` on the host's machine. */
+    createFolder: (parent: string, name: string) =>
+      call<{ path: string }>(scoped('/api/folders', parent), { method: 'POST', body: { name } }),
     /** Ask the server to show a native folder picker; `path` is absent when cancelled. */
     folderPicker: () => call<{ path?: string }>('/api/folder-picker', { method: 'POST', body: {} }),
 

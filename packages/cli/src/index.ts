@@ -4,6 +4,7 @@ import {
   runAgentCommand,
 } from './commands.js'
 import { startWebServer } from '@tnega/host'
+import { tnegaVersion } from './help.js'
 import { defaultHotProfile } from '@tnega/plugin-host'
 import { resolveProfileFile } from '@tnega/profile'
 export * from '@tnega/profile'
@@ -74,6 +75,7 @@ export function main(argv: readonly string[]): Promise<number> {
         ...(parsed.configFile ? { configFile: parsed.configFile } : {}),
         ...(parsed.profile !== false ? { profile: parsed.profile ?? defaultHotProfile() } : {}),
         ...(parsed.pluginDev ? { pluginDev: true } : {}),
+        version: tnegaVersion(),
       })
       process.stdout.write(`tnega web listening on ${server.url}\n`)
       return new Promise<number>(() => {})

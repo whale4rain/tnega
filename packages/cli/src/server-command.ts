@@ -251,6 +251,7 @@ async function start(args: readonly string[], io: ServerIo, env: NodeJS.ProcessE
     state: { sessions: { kind: 'postgres', url: settings.databaseUrl }, masterKey, membersRoot: settings.membersRoot },
     accounts: { url: settings.databaseUrl, membersRoot: settings.membersRoot, trustProxy: settings.trustProxy },
     ...(machines ? { machines } : {}),
+    version: tnegaVersion(),
   })
   io.out(`tnega server listening on ${server.url}; open ${settings.publicUrl}\n`)
   if (machines) io.out(`Sessions run in ${machines.provider.kind} boxes (template ${machines.pool.template}); boxes dial ${machines.pool.serverUrl}\n`)

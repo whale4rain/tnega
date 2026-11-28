@@ -1,4 +1,4 @@
-import { mkdir, realpath } from 'node:fs/promises'
+import { mkdir, readdir, realpath } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import type { Context } from '@tnega/core'
@@ -63,9 +63,24 @@ const MEMBER_WORKSPACE_ROUTES = [
   '/api/workspace-prompt',
   '/api/secrets',
   '/api/context',
+  // Browsing and making folders, for opening a workspace inside their own folder.
+  '/api/folders',
 ]
 
-const PUBLIC_ROUTES = new Set(['POST /api/auth/session', 'POST /api/auth/pair', 'POST /api/auth/invite', 'GET /api/health'])
+const PUBLIC_ROUTES = new Set(['POST /api/auth/session', 'POST /api/auth/pair', 'POST /api/auth/invite', 'GET /api/health', 'GET /api/info'])
+
+/** The folders directly inside `folder`, hidden ones left out, by name. */
+async function childFolders(folder: string): Promise<string[]> {
+  try {
+    const entries = await readdir(folder, { withFileTypes: true })
+    return entries
+      .filter(entry => entry.isDirectory() && !entry.name.startsWith('.'))
+      .map(entry => join(folder, entry.name))
+      .sort()
+  } catch {
+    return []
+  }
+}
 
 function matchesRoute(pathname: string, route: string): boolean {
   return route.endsWith('/') ? pathname.startsWith(route) : pathname === route || pathname.startsWith(`${route}/`)
@@ -234,6 +249,8 @@ export const accountsRoutes = {
       return principal
     }
 
+    // Clients ask before they show a sign-in page (desktop: before adding the server).
+    ctx.fiber.effect(() => web.registerFeature('signIn', () => true))
     ctx.fiber.effect(() => web.registerGuard(async (req, res, url) => {
       if (!url.pathname.startsWith('/api/')) return false
       const method = (req.method ?? 'GET').toUpperCase()
@@ -260,7 +277,8 @@ export const accountsRoutes = {
       if (url.pathname.startsWith('/api/auth/')) return false
       if (url.pathname === '/api/workspaces' && method === 'GET') {
         const home = await homeOf(principal.account)
-        sendJson(res, 200, { workspaces: [home], defaultWorkspace: home })
+        // Their folder and each folder in it: a folder they make there is a workspace they can open.
+        sendJson(res, 200, { workspaces: [home, ...await childFolders(home)], defaultWorkspace: home })
         return true
       }
       if (url.pathname === '/api/config' && method === 'GET') return false

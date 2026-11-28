@@ -22,6 +22,7 @@ import { sessionLink } from '@tnega/client/session-link'
 import { ComputerHint } from './ComputerHint'
 
 import { MxcHint } from './MxcHint'
+import { useHost } from '../lib/host'
 import { WelcomeHero, WelcomeRecent, WelcomeStarters } from './Welcome'
 import { copyToClipboard, errorText, folderName, useScrollPinning, useStableCallback } from '../lib/hooks'
 import { inTitleBar } from '../lib/desktop-chrome'
@@ -138,6 +139,7 @@ export function Conversation({
   /** The desktop title-bar row over the open Workbench: the header actions move there. */
   titleSlot?: HTMLElement | null | undefined
 }) {
+  const onServer = useHost().server
   const [summary, setSummary] = useState<SessionSummary | undefined>()
   const [entries, setEntries] = useState<readonly Entry[]>([])
   const [context, setContext] = useState<ContextUsage | undefined>()
@@ -1038,9 +1040,10 @@ export function Conversation({
 
       <div className="conv-scroll" ref={scroller} onScroll={onScrollWithPaging}>
         <div className="conv-column">
-          <ComputerHint enabled={config?.config.computerUse === true} />
+          {/* Install hints are about the machine the host runs on: on a server that is not the person's. */}
+          {!onServer && <ComputerHint enabled={config?.config.computerUse === true} />}
 
-          <MxcHint />
+          {!onServer && <MxcHint />}
           {loading && entries.length === 0 && <TimelineSkeleton />}
           {busy === 'Compacting context…' && <div className="notice notice-info" role="status">Compacting context…</div>}
           {empty && <WelcomeHero agentType={settings.agentType} />}

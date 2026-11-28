@@ -138,6 +138,11 @@ export class DesktopBrowser {
     await Promise.race([shown, new Promise(resolve => setTimeout(resolve, REVEAL_TIMEOUT_MS))])
   }
 
+  /** Take the view off the window: the window is about to show a page that does not place it (a server's). */
+  hide(): void {
+    this._place(null)
+  }
+
   async dispose(): Promise<void> {
     for (const dispose of this._disposers.splice(0)) dispose()
     await this.host.close()
