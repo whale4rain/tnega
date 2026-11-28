@@ -13,6 +13,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.12",
-    "@tnega/accounts-pg": "workspace:*"
+    "@tnega/accounts-pg": "workspace:*",
+    "@tnega/directory-picker": "workspace:*"
   }
 }

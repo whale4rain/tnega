@@ -32,6 +32,8 @@ export interface RequestPrincipal {
  */
 export interface RequestAttributes {
   principal?: RequestPrincipal
+  /** The host asks people to sign in (a tnega server), whether or not this sender has. */
+  signInRequired?: boolean
   /** The sender may not turn the sandbox off (`bypass`) for a Session. */
   sandboxRequired?: boolean
 }

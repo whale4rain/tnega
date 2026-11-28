@@ -69,7 +69,14 @@ describe('checking a server', () => {
     const answer = (status: number, body: unknown) => vi.fn<typeof fetch>(async () => new Response(JSON.stringify(body), { status }))
     const ok = answer(200, { name: 'tnega', protocol: 1, version: '0.6.0', features: {} })
     await expect(checkServer('https://tnega.example.com', ok)).resolves.toEqual({ version: '0.6.0' })
-    expect(ok).toHaveBeenCalledWith('https://tnega.example.com/api/info', expect.objectContaining({ headers: { 'x-tnega-client': '1' } }))
+    expect(ok).toHaveBeenCalledWith('https://tnega.example.com/api/info', expect.objectContaining({ headers: { 'x-tnega-client': '1' }, redirect: 'error' }))
+    // A server whose answer came from somewhere else is not the server that was checked.
+    const moved = vi.fn<typeof fetch>(async () => {
+      const response = new Response(JSON.stringify({ name: 'tnega' }), { status: 200 })
+      Object.defineProperty(response, 'url', { value: 'http://127.0.0.1:3080/api/info' })
+      return response
+    })
+    await expect(checkServer('https://evil.example.com', moved)).rejects.toThrow(/another address/)
     await expect(checkServer('https://x.example.com', answer(200, { name: 'other' }))).rejects.toThrow(/not a tnega server/)
     await expect(checkServer('https://x.example.com', answer(404, {}))).rejects.toThrow(/too old/)
     await expect(checkServer('https://x.example.com', vi.fn<typeof fetch>(async () => { throw new Error('ENOTFOUND') }))).rejects.toThrow(/Could not reach/)

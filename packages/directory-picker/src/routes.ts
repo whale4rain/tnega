@@ -7,10 +7,12 @@ import { pickSystemFolder } from './index.js'
  * The native folder picker opens a dialog on the machine the host runs on, so
  * it only serves someone sitting at that machine: a loopback client of a host
  * nobody signs in to. Behind a sign-in (a tnega server) the request may come
- * through a reverse proxy on the same machine and still look loopback.
+ * through a reverse proxy on the same machine and still look loopback, so a
+ * host with sign-in never offers it, even to someone not signed in yet.
  */
 export function servesFolderPicker(ctx: Context, req: IncomingMessage): boolean {
-  return isLoopbackAddress(req.socket.remoteAddress) && ctx.webServer.attributes(req).principal === undefined
+  const attributes = ctx.webServer.attributes(req)
+  return isLoopbackAddress(req.socket.remoteAddress) && attributes.principal === undefined && attributes.signInRequired !== true
 }
 
 /** The native folder picker, available to loopback clients only. */

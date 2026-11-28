@@ -127,10 +127,12 @@ export function activeServer(connections: Connections): ServerConnection | undef
 export async function checkServer(origin: string, fetcher: typeof fetch): Promise<{ version?: string }> {
   let response: Response
   try {
-    response = await fetcher(`${origin}/api/info`, { headers: { 'x-tnega-client': '1' }, signal: AbortSignal.timeout(10_000) })
+    // No redirects: the address checked must be the one saved and trusted, not wherever it points.
+    response = await fetcher(`${origin}/api/info`, { headers: { 'x-tnega-client': '1' }, redirect: 'error', signal: AbortSignal.timeout(10_000) })
   } catch (error) {
     throw new ConnectionError(`Could not reach ${origin}: ${error instanceof Error ? error.message : String(error)}`)
   }
+  if (response.url && new URL(response.url).origin !== origin) throw new ConnectionError(`${origin} sent the app to another address; add that address instead`)
   if (response.status === 404) throw new ConnectionError(`${origin} is not a tnega server, or its version is too old to connect to`)
   if (!response.ok) throw new ConnectionError(`${origin} answered ${response.status}`)
   let body: unknown

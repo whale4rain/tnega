@@ -24,8 +24,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
   // What the host offers this person; asked once they are through (a member gets less than an owner).
   const [host, setHost] = useState<Host>()
   const through = gate.kind === 'local' || gate.kind === 'signed-in'
+  // Asked again for each person: an invite can sign in someone else without leaving this page.
+  const asker = gate.kind === 'signed-in' ? `account:${gate.session.account.id}` : gate.kind === 'local' ? 'local' : undefined
   useEffect(() => {
-    if (!through) {
+    if (!asker) {
       setHost(undefined)
       return
     }
@@ -34,7 +36,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       if (!controller.signal.aborted) setHost(LEGACY_LOCAL_HOST)
     })
     return () => controller.abort()
-  }, [through])
+  }, [asker])
 
   const check = () => {
     api.authSession().then(

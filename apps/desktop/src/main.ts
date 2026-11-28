@@ -14,7 +14,7 @@ import { readUpdateChannel, saveUpdateChannel } from './update-preferences.js'
 import { desktopPtcAssets } from './ptc-assets.js'
 import { desktopProcessLauncher } from './process-launcher.js'
 import { openWorkspaceFile, revealWorkspaceFile } from './open-file.js'
-import { activeServer, addServer, checkServer, ConnectionError, readConnections, removeServer, saveConnections, useConnection, type Connections } from './connections.js'
+import { activeServer, addServer, checkServer, ConnectionError, readConnections, removeServer, saveConnections, serverOrigin, useConnection, type Connections } from './connections.js'
 import { pageTrust, type PageTrust } from './page-trust.js'
 import electronUpdater from 'electron-updater'
 
@@ -115,8 +115,12 @@ async function showConnection(window: BrowserWindow): Promise<void> {
     await window.loadURL(server.url)
     connectionError = undefined
   } catch (error) {
-    // Unreachable: show this computer instead, and say why in the Connection setting.
+    // Unreachable: go back to this computer, and say why in the Connection setting. The choice goes
+    // back too, so Connection shows what the window shows, the server can be picked again to retry,
+    // and the next launch does not start on a server that may stay down.
     connectionError = `Could not open ${server.label}: ${error instanceof Error ? error.message : String(error)}`
+    connections = useConnection(connections, 'local')
+    saveConnections(connectionsFile(), connections)
     if (allowedOrigin && !window.isDestroyed()) await window.loadURL(allowedOrigin)
   }
 }
@@ -173,8 +177,9 @@ function installDesktopHandlers(): void {
     if (!isAppPage(event.senderFrame?.url ?? '')) return undefined
     if (typeof label !== 'string' || typeof url !== 'string') return { error: 'Enter a name and an address' }
     try {
+      await checkServer(serverOrigin(url), systemProxyFetch)
+      // Added to the list as it is now: a remove or switch made during the check is kept.
       const added = addServer(connections, label, url)
-      await checkServer(added.server.url, systemProxyFetch)
       connections = added.connections
       saveConnections(connectionsFile(), connections)
       return { state: connectionState(), id: added.server.id }
@@ -263,11 +268,14 @@ async function createWindow(): Promise<void> {
     return { action: 'deny' }
   })
   // The window only shows this computer's page or the chosen server's; any other link opens in the system browser.
-  window.webContents.on('will-navigate', (event, url) => {
+  const keepOnAppPages = (event: { preventDefault(): void }, url: string) => {
     if (senderTrust(url) !== 'none') return
     event.preventDefault()
     if (/^https?:/u.test(url)) void shell.openExternal(url)
-  })
+  }
+  window.webContents.on('will-navigate', keepOnAppPages)
+  // A server answering with a redirect elsewhere does not get that page into the window either.
+  window.webContents.on('will-redirect', keepOnAppPages)
   const iconDirectory = join(dirname(fileURLToPath(import.meta.url)), '../build')
   completion = installCompletionNotice(window, {
     completed: nativeImage.createFromPath(join(iconDirectory, 'completion-rain.png')),

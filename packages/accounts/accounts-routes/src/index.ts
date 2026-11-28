@@ -256,8 +256,15 @@ export const accountsRoutes = {
       const method = (req.method ?? 'GET').toUpperCase()
       const token = requestToken(req)
       const principal = token ? await accounts.authenticate(token) : undefined
+      const attributes = web.attributes(req)
+      // Every request here reaches a host people sign in to, signed in or not (a folder dialog never opens for it).
+      attributes.signInRequired = true
       if (PUBLIC_ROUTES.has(`${method} ${url.pathname}`)) {
-        if (principal) principals.set(req, principal)
+        if (principal) {
+          principals.set(req, principal)
+          // `GET /api/info` answers per person: an owner's terminal, a member's folders.
+          if (principal.device.kind === 'client') attributes.principal = { accountId: principal.account.id, login: principal.account.login, role: principal.account.role }
+        }
         return false
       }
       if (!principal) {
@@ -269,7 +276,6 @@ export const accountsRoutes = {
         return true
       }
       principals.set(req, principal)
-      const attributes = web.attributes(req)
       attributes.principal = { accountId: principal.account.id, login: principal.account.login, role: principal.account.role }
       if (runsHost(principal.account.role)) return false
       // A member from here on.

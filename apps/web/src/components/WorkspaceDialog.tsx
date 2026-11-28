@@ -30,7 +30,7 @@ export function WorkspaceDialog({ onClose, onAdded }: { onClose: () => void; onA
     try {
       if (member) {
         const { workspaces } = await api.workspaces()
-        const wanted = value.trim()
+        const wanted = withoutTrailingSlash(value.trim())
         if (!workspaces.includes(wanted)) throw new Error('Open your own folder or a folder directly inside it.')
         onAdded(wanted, workspaces)
       } else {
@@ -75,7 +75,7 @@ export function WorkspaceDialog({ onClose, onAdded }: { onClose: () => void; onA
         </>
       }
     >
-      {choice === 'browse' && <FolderBrowser root={member ? account?.workspace : undefined} onSelect={setPath} />}
+      {choice === 'browse' && <FolderBrowser root={member ? account?.workspace : undefined} maxDepth={member ? 1 : undefined} onSelect={setPath} />}
       <label className="field">
         <span className="field-label">Folder path</span>
         <span className="input-row">
@@ -103,8 +103,13 @@ export function WorkspaceDialog({ onClose, onAdded }: { onClose: () => void; onA
  * the person types another. `root` is as far up as the person may go (a
  * member's own folder); without it, the top of the file system.
  */
-export function FolderBrowser({ root, onSelect }: {
+export function FolderBrowser({ root, maxDepth, onSelect }: {
   root?: string | undefined
+  /**
+   * How many folders below `root` can be opened (a member: their folder and the
+   * folders directly in it). At that depth there is nothing further to step into.
+   */
+  maxDepth?: number | undefined
   /** The folder shown, which Open uses. */
   onSelect: (path: string) => void
 }) {
@@ -155,6 +160,7 @@ export function FolderBrowser({ root, onSelect }: {
   }
 
   const canGoUp = listing?.parent !== undefined && (root === undefined || listing.path !== root)
+  const atLimit = listing !== undefined && root !== undefined && maxDepth !== undefined && depthBelow(root, listing.path) >= maxDepth
   return (
     <div className="folder-browser">
       <div className="folder-browser-bar">
@@ -162,7 +168,7 @@ export function FolderBrowser({ root, onSelect }: {
           <ArrowUp size={14} aria-hidden />
         </button>
         <span className="folder-browser-path" title={listing?.path}>{listing?.path ?? 'Loading…'}</span>
-        <button type="button" className="button ghost small" aria-label="New folder" disabled={!listing} onClick={() => setNaming(true)}>
+        <button type="button" className="button ghost small" aria-label="New folder" disabled={!listing || atLimit} onClick={() => setNaming(true)}>
           <FolderPlus size={14} aria-hidden /> New folder
         </button>
       </div>
@@ -175,8 +181,9 @@ export function FolderBrowser({ root, onSelect }: {
       )}
       {error && <div className="notice notice-error" role="alert">{error}</div>}
       <ul className="folder-list" aria-label="Folders">
-        {listing && listing.folders.length === 0 && <li className="folder-empty">No folders here. Open this one, or make a new folder.</li>}
-        {listing?.folders.map(folder => (
+        {atLimit && <li className="folder-empty">Open this folder; the folders inside it are part of it.</li>}
+        {!atLimit && listing && listing.folders.length === 0 && <li className="folder-empty">No folders here. Open this one, or make a new folder.</li>}
+        {!atLimit && listing?.folders.map(folder => (
           <li key={folder.path}>
             <button
               type="button"
@@ -192,4 +199,19 @@ export function FolderBrowser({ root, onSelect }: {
       </ul>
     </div>
   )
+}
+
+/** `/a/b/` reads as `/a/b`; the top of the file system stays as it is. */
+export function withoutTrailingSlash(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/u, '')
+  return trimmed || path
+}
+
+/** How many folders `path` is below `root`; 0 for `root` itself. Separators of either kind count. */
+export function depthBelow(root: string, path: string): number {
+  const base = withoutTrailingSlash(root)
+  const target = withoutTrailingSlash(path)
+  if (target === base) return 0
+  const rest = target.startsWith(base) ? target.slice(base.length) : target
+  return rest.split(/[\\/]/u).filter(Boolean).length
 }

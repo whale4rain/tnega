@@ -9,6 +9,7 @@ import { Context } from '@tnega/core'
 import type { AccountService } from '@tnega/accounts'
 import { accountsPg } from '@tnega/accounts-pg'
 import { sendJson, webServer } from '@tnega/web-kit'
+import { folderPickerRoutes } from '@tnega/directory-picker'
 import { accountsRoutes } from '../src/index.js'
 
 const PASSWORD = 'correct horse battery'
@@ -28,6 +29,10 @@ beforeAll(async () => {
   await ctx.plugin(accountsRoutes, { membersRoot: join(root, 'members'), rateLimit: { failures: 3, windowMs: 60_000, lockMs: 60_000 }, trustProxy: true })
   accounts = ctx.get('accounts')
   const web = ctx.get('webServer')
+  // What `GET /api/info` reports: the real folder dialog feature, and who the host thinks is asking.
+  await ctx.plugin(folderPickerRoutes)
+  web.registerFeature('owner', req => web.attributes(req).principal?.role === 'owner')
+  web.register({ kind: 'exact', method: 'GET', path: '/api/info', handler: async (req, res) => sendJson(res, 200, { features: await web.features(req) }) })
   // Stands in for the host's API: echoes what reached it.
   web.register({
     kind: 'prefix',
@@ -134,8 +139,11 @@ describe('what a member may reach', () => {
     expect((await call('POST', '/api/folder-picker', { token: mia, body: {} })).status).toBe(403)
   })
 
-  it('answers what the host offers before anyone signs in, and says people sign in here', async () => {
-    expect((await call('GET', '/api/info')).body).toMatchObject({ reached: '/api/info' })
+  it('answers what the host offers per person, and never offers a folder dialog, even over loopback (a proxy on the server)', async () => {
+    expect((await call('GET', '/api/info')).body).toEqual({ features: { folderPicker: false, owner: false, signIn: true } })
+    expect((await call('GET', '/api/info', { token: await tokenFor('mia') })).body).toEqual({ features: { folderPicker: false, owner: false, signIn: true } })
+    expect((await call('GET', '/api/info', { token: await tokenFor('owner') })).body).toEqual({ features: { folderPicker: false, owner: true, signIn: true } })
+    expect((await call('POST', '/api/folder-picker', { token: await tokenFor('owner'), body: {} })).status).toBe(403)
     const web = ctx.get('webServer')
     expect(await web.features(new IncomingMessage(new Socket()))).toMatchObject({ signIn: true })
   })

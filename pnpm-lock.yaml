@@ -261,6 +261,9 @@ importers:
       '@tnega/accounts-pg':
         specifier: workspace:*
         version: link:../accounts-pg
+      '@tnega/directory-picker':
+        specifier: workspace:*
+        version: link:../../directory-picker
 
   packages/agent:
     dependencies:

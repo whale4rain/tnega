@@ -6,7 +6,7 @@ import { api } from '../lib/api'
 import { AccountContext } from '../lib/account'
 import { HostContext, LEGACY_LOCAL_HOST, type Host } from '../lib/host'
 import type { AuthSession } from '../lib/types'
-import { WorkspaceDialog } from './WorkspaceDialog'
+import { depthBelow, withoutTrailingSlash, WorkspaceDialog } from './WorkspaceDialog'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
@@ -43,6 +43,11 @@ it('on a server, browses the server’s folders instead of opening a folder dial
   await waitFor(() => expect(create).toHaveBeenCalledWith('/srv/members/mia', 'app'))
   await waitFor(() => expect(folders).toHaveBeenLastCalledWith('/srv/members/mia/app', undefined))
   await waitFor(() => expect(view.getByRole('textbox', { name: 'Folder path' })).toHaveProperty('value', '/srv/members/mia/app'))
+  // A folder inside their own is as deep as a member's workspaces go: nothing further to step into or make.
+  expect(await view.findByText(/the folders inside it are part of it/)).toBeTruthy()
+  expect(view.getByRole('button', { name: 'New folder' })).toHaveProperty('disabled', true)
+  // A trailing slash is the same folder.
+  fireEvent.change(view.getByRole('textbox', { name: 'Folder path' }), { target: { value: '/srv/members/mia/app/' } })
 
   fireEvent.click(view.getByRole('button', { name: 'Open' }))
   // A member's folders come from the server's list; the app's own list is the owner's.
@@ -62,4 +67,12 @@ it('on this computer, keeps the folder dialog and adds the folder to the app', a
   await waitFor(() => expect(onAdded).toHaveBeenCalledWith('/home/me/code', ['/home/me/code']))
   expect(add).toHaveBeenCalledWith('/home/me/code')
   expect(folders).not.toHaveBeenCalled()
+})
+
+it('counts folders below a root and drops trailing slashes', () => {
+  expect(withoutTrailingSlash('/a/b/')).toBe('/a/b')
+  expect(withoutTrailingSlash('/')).toBe('/')
+  expect(depthBelow('/srv/mia', '/srv/mia/')).toBe(0)
+  expect(depthBelow('/srv/mia', '/srv/mia/app')).toBe(1)
+  expect(depthBelow('C:\\work\\mia', 'C:\\work\\mia\\app\\src')).toBe(2)
 })
