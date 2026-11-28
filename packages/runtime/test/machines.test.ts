@@ -49,6 +49,14 @@ describe('boxes from the server settings', () => {
     expect(viaBoxd?.provider).toEqual({ kind: 'gvisor', config: { socket: '/run/tnega/boxd.sock' } })
   })
 
+  it('starts the Go daemon in boxes only when TNEGA_BOX_DAEMON asks for it', async () => {
+    const dir = await tempDir()
+    const base = { TNEGA_MACHINE: 'gvisor', TNEGA_BOX_ADDRESS: '172.16.0.4' }
+    expect((await machinesSpecFromEnv(base, host(dir)))?.pool).not.toHaveProperty('daemon')
+    expect((await machinesSpecFromEnv({ ...base, TNEGA_BOX_DAEMON: 'go' }, host(dir)))?.pool).toMatchObject({ daemon: 'go' })
+    await expect(machinesSpecFromEnv({ ...base, TNEGA_BOX_DAEMON: 'rust' }, host(dir))).rejects.toThrow(/TNEGA_BOX_DAEMON must be node or go/)
+  })
+
   it('keeps one egress CA in the server folder, readable by its owner only', async () => {
     const dir = await tempDir()
     const first = await loadEgressRoot(dir)

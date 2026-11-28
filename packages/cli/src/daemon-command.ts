@@ -1,6 +1,8 @@
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { homedir, hostname } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { constants, homedir, hostname } from 'node:os'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { assertSecureServerUrl, connectWebSocket, startDaemon, type Daemon } from '@tnega/daemon'
 import type { PlaywrightBrowserHost } from '@tnega/browser-playwright'
 import { CliError } from './commands.js'
@@ -28,6 +30,81 @@ export interface DaemonArgs {
 export const DAEMON_TOKEN_ENV = 'TNEGA_DAEMON_TOKEN'
 /** `1`: dial `ws://` to a host other than localhost. Set by the server for boxes on its own host. */
 export const DAEMON_ALLOW_WS_ENV = 'TNEGA_DAEMON_ALLOW_WS'
+
+/** `go`: run the Go daemon (`tnega-daemon`) instead of this one, as `--go` does. */
+export const DAEMON_IMPL_ENV = 'TNEGA_DAEMON_IMPL'
+/** Where the Go daemon is, when it is not `tnega-daemon` on PATH. */
+export const DAEMON_GO_BIN_ENV = 'TNEGA_DAEMON_GO_BIN'
+
+export interface GoDaemonLaunch {
+  binary: string
+  /** The same flags, without `--go`: both daemons take them. */
+  args: string[]
+}
+
+function onPath(name: string, env: NodeJS.ProcessEnv, exists: (path: string) => boolean): string | undefined {
+  const names = process.platform === 'win32' ? [`${name}.exe`, name] : [name]
+  for (const dir of (env.PATH ?? env.Path ?? '').split(delimiter)) {
+    if (!dir) continue
+    for (const file of names) {
+      const candidate = join(dir, file)
+      if (exists(candidate)) return candidate
+    }
+  }
+  return undefined
+}
+
+/**
+ * Whether to hand over to the Go daemon: `--go` or `TNEGA_DAEMON_IMPL=go`.
+ * It speaks the same protocol and takes the same flags; it is found at
+ * `TNEGA_DAEMON_GO_BIN` or as `tnega-daemon` on PATH.
+ */
+export function goDaemonLaunch(args: readonly string[], env: NodeJS.ProcessEnv = process.env, exists: (path: string) => boolean = existsSync): GoDaemonLaunch | undefined {
+  const flagged = args.includes('--go')
+  if (!flagged && env[DAEMON_IMPL_ENV]?.trim().toLowerCase() !== 'go') return undefined
+  const binary = env[DAEMON_GO_BIN_ENV]?.trim() || onPath('tnega-daemon', env, exists)
+  if (!binary || !exists(binary)) {
+    throw new CliError(`the Go daemon (tnega-daemon) is not here: build it with \`node packages/daemon/daemon-go/scripts/build.mjs\` and put it on PATH, or set ${DAEMON_GO_BIN_ENV}`)
+  }
+  return { binary, args: args.filter(arg => arg !== '--go') }
+}
+
+/** Run the Go daemon in this process's place: its output is ours, signals go to it, its exit code is ours. */
+/**
+ * The exit code for the Go daemon's end: its own code, or 0 when it died of
+ * the SIGINT / SIGTERM we passed on, or 128 + the signal number (as a shell
+ * reports it) when something else killed it.
+ */
+export function goDaemonExitCode(code: number | null, signal: NodeJS.Signals | null, forwarded: ReadonlySet<NodeJS.Signals>): number {
+  if (code !== null) return code
+  if (!signal) return 1
+  if (forwarded.has(signal)) return 0
+  return 128 + (constants.signals[signal] ?? 0)
+}
+
+async function runGoDaemon(launch: GoDaemonLaunch): Promise<number> {
+  const env = { ...process.env }
+  delete env[DAEMON_IMPL_ENV]
+  const child = spawn(launch.binary, launch.args, { stdio: 'inherit', env })
+  const forwarded = new Set<NodeJS.Signals>()
+  const forward = (signal: NodeJS.Signals) => () => {
+    forwarded.add(signal)
+    child.kill(signal)
+  }
+  const onInt = forward('SIGINT')
+  const onTerm = forward('SIGTERM')
+  process.on('SIGINT', onInt)
+  process.on('SIGTERM', onTerm)
+  try {
+    return await new Promise<number>((done, fail) => {
+      child.once('error', fail)
+      child.once('close', (code, signal) => done(goDaemonExitCode(code, signal, forwarded)))
+    })
+  } finally {
+    process.off('SIGINT', onInt)
+    process.off('SIGTERM', onTerm)
+  }
+}
 
 /** Where `--pair` keeps the token it was given, so later starts need no flag. */
 export function daemonTokenFile(env: NodeJS.ProcessEnv = process.env): string {
@@ -144,6 +221,8 @@ async function daemonToken(parsed: DaemonArgs, server: URL): Promise<string> {
  * Runs until interrupted; a dropped connection is dialled again.
  */
 export async function runDaemonCommand(args: readonly string[]): Promise<number> {
+  const go = goDaemonLaunch(args)
+  if (go) return await runGoDaemon(go)
   const parsed = parseDaemonArgs(args)
   // Commands the daemon runs inherit its environment; the token is not theirs.
   delete process.env[DAEMON_TOKEN_ENV]

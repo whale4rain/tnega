@@ -7,11 +7,12 @@
  *   pnpm try:v2                       everything; needs DEEPSEEK_API_KEY (or a proxy that adds it)
  *   pnpm try:v2 --no-browser          skip the daemon's browser
  *   pnpm try:v2 --sandbox <mode>      the agent's command sandbox (default workspace-write)
+ *   pnpm try:v2 --go                  the Go daemon (`tnega daemon --go`, built here; no browser yet)
  *
  * Each check prints ok or FAIL; the script exits 1 when any check failed.
  * See docs/test/try-v2.md for what each check covers.
  */
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -31,7 +32,9 @@ import { SessionLog, type ImageAttachment, type SessionEvent } from '../packages
 import { sessionFile, sessionStoreJsonl } from '../packages/session-store/session-store-jsonl/src/index.js'
 
 const args = process.argv.slice(2)
-const withBrowser = !args.includes('--no-browser')
+const withGo = args.includes('--go')
+// The Go daemon serves no browser yet.
+const withBrowser = !args.includes('--no-browser') && !withGo
 const sandboxIndex = args.indexOf('--sandbox')
 const sandbox = (sandboxIndex >= 0 ? args[sandboxIndex + 1] : 'workspace-write') as PermissionMode
 const TOKEN = randomBytes(12).toString('hex')
@@ -215,9 +218,15 @@ async function main(): Promise<void> {
       http.close(() => done())
     }))
     const repo = resolve(import.meta.dirname, '..')
-    daemon = spawn('pnpm', ['--silent', 'tnega', 'daemon', '--server', `ws://localhost:${port}`, '--workspace', workspace, ...(withBrowser ? ['--browser'] : [])], {
+    const goEnv: Record<string, string> = {}
+    if (withGo) {
+      const binary = join(home, process.platform === 'win32' ? 'tnega-daemon.exe' : 'tnega-daemon')
+      execFileSync(process.execPath, [join(repo, 'packages/daemon/daemon-go/scripts/build.mjs'), '--out', binary], { stdio: 'inherit' })
+      goEnv.TNEGA_DAEMON_GO_BIN = binary
+    }
+    daemon = spawn('pnpm', ['--silent', 'tnega', 'daemon', '--server', `ws://localhost:${port}`, '--workspace', workspace, ...(withBrowser ? ['--browser'] : []), ...(withGo ? ['--go'] : [])], {
       cwd: repo,
-      env: { ...process.env, TNEGA_DAEMON_TOKEN: TOKEN, NO_PROXY: 'localhost,127.0.0.1', no_proxy: 'localhost,127.0.0.1' },
+      env: { ...process.env, ...goEnv, TNEGA_DAEMON_TOKEN: TOKEN, NO_PROXY: 'localhost,127.0.0.1', no_proxy: 'localhost,127.0.0.1' },
       stdio: ['ignore', 'inherit', 'pipe'],
     })
     let daemonLog = ''

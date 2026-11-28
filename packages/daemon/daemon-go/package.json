@@ -1,0 +1,22 @@
+{
+  "name": "@tnega/daemon-go",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The tnega daemon in Go (tnega-daemon); the TypeScript side here only builds and tests it.",
+  "scripts": {
+    "build": "node scripts/build.mjs"
+  },
+  "devDependencies": {
+    "@tnega/core": "workspace:*",
+    "@tnega/daemon-protocol": "workspace:*",
+    "@tnega/fs": "workspace:*",
+    "@tnega/fs-local": "workspace:*",
+    "@tnega/fs-remote": "workspace:*",
+    "@tnega/process": "workspace:*",
+    "@tnega/process-local": "workspace:*",
+    "@tnega/process-remote": "workspace:*",
+    "@tnega/terminal": "workspace:*",
+    "@tnega/terminal-remote": "workspace:*"
+  }
+}

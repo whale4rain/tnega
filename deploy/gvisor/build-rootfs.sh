@@ -16,6 +16,10 @@
 #   NODE_MIRROR    default https://nodejs.org/dist
 #                  e.g. https://npmmirror.com/mirrors/node
 #   NODE_VERSION   default 22.23.0
+#
+# TNEGA_DAEMON_GO=<path to a linux tnega-daemon> also installs the Go daemon
+# (node packages/daemon/daemon-go/scripts/build.mjs); boxes start it when the
+# server sets TNEGA_BOX_DAEMON=go.
 set -eu
 
 package="${1:?usage: build-rootfs.sh <tnega-*.tgz> [template-name]}"
@@ -54,6 +58,9 @@ chroot "$work/rootfs" /usr/local/bin/npm install -g /tmp/tnega.tgz
 rm "$work/rootfs/tmp/tnega.tgz"
 
 install -m 0755 "$here/../e2b/template/start.sh" "$work/rootfs/usr/local/bin/tnega-box-start"
+if [ -n "${TNEGA_DAEMON_GO:-}" ]; then
+  install -m 0755 "$TNEGA_DAEMON_GO" "$work/rootfs/usr/local/bin/tnega-daemon"
+fi
 mkdir -p "$work/rootfs/workspace"
 # No DNS in a box: the start script maps the server's name, the proxy resolves the rest.
 : > "$work/rootfs/etc/resolv.conf"

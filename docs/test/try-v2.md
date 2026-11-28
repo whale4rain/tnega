@@ -16,6 +16,7 @@ Each check prints `ok`, `FAIL` or `skip` (with the reason). The script exits 1 w
 pnpm try:v2                        # all of it
 pnpm try:v2 --no-browser           # no browser on the daemon
 pnpm try:v2 --sandbox read-only    # the agent's command sandbox (default workspace-write)
+pnpm try:v2 --go                   # the Go daemon (`tnega daemon --go`, built here; needs Go; no browser yet)
 ```
 
 It needs `DEEPSEEK_API_KEY`, or a proxy that adds the key. Node's `fetch`
@@ -36,6 +37,16 @@ included, and removes them at the end.
 | snapshot, summary, search | `ctx.sessionStore` reads that clients and the sidebar use |
 | terminal | `terminal-remote`: a PTY on the daemon runs a command |
 | reconnect | a dropped socket: the daemon dials again and answers calls |
+
+## Result with the Go daemon, 2026-11-28 (Linux cloud container, Node 22, Go 1.24, DeepSeek)
+
+`pnpm try:v2 --go --sandbox bypass`: every check passed. The agent wrote the
+file, ran `shell` and listed the folder through `tnega-daemon`; a terminal ran
+`echo term-$((40+2))` on its PTY; after the socket was dropped it dialled again
+and answered. `pnpm try:v2 --go` (workspace-write): the shell check was
+skipped because the container has no working bubblewrap and the Go daemon
+refused the command (`SANDBOX_UNAVAILABLE`, fails closed), as the TypeScript
+one does.
 
 ## Result, 2026-11-09 (Linux cloud container, Node 22, DeepSeek)
 

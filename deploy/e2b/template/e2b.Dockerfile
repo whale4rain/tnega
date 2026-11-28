@@ -12,7 +12,11 @@ RUN apt-get update \
 COPY tnega-*.tgz /tmp/
 RUN npm install -g /tmp/tnega-*.tgz && rm /tmp/tnega-*.tgz
 
-COPY start.sh /usr/local/bin/tnega-box-start
-RUN chmod 0755 /usr/local/bin/tnega-box-start && mkdir -p /workspace
+# The Go daemon, when `pnpm try:boxes template` could build it (the wildcard
+# lets the template build without it); start.sh runs it for TNEGA_DAEMON_IMPL=go.
+COPY start.sh tnega-daemon* /tmp/tnega-box/
+RUN install -m 0755 /tmp/tnega-box/start.sh /usr/local/bin/tnega-box-start \
+  && if [ -f /tmp/tnega-box/tnega-daemon ]; then install -m 0755 /tmp/tnega-box/tnega-daemon /usr/local/bin/tnega-daemon; fi \
+  && rm -rf /tmp/tnega-box && mkdir -p /workspace
 
 WORKDIR /workspace

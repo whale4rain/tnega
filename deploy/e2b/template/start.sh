@@ -8,6 +8,8 @@
 #   TNEGA_WORKSPACE     the workspace inside the box
 #   HTTPS_PROXY ...     the egress proxy with the box's proxy token (egress boxes)
 #   TNEGA_EGRESS_CA     the CA the egress proxy signs key-carrying hosts with
+#   TNEGA_DAEMON_IMPL   `go` starts tnega-daemon (the Go build) instead of
+#                       tnega daemon, when the template has it
 #   TNEGA_HOSTS         "address name" lines for the server: the box firewall
 #                       allows addresses only and no DNS, so its name is mapped here
 #                       (gVisor boxes get a ready /etc/hosts from the host instead)
@@ -54,4 +56,12 @@ if [ -n "${TNEGA_EGRESS_CA:-}" ]; then
 fi
 
 # --pipes: the box is the sandbox, so a coding session's MCP servers run here over stdin/stdout.
+# Both daemons take the same flags and speak the same protocol.
+if [ "${TNEGA_DAEMON_IMPL:-}" = go ]; then
+  unset TNEGA_DAEMON_IMPL
+  if command -v tnega-daemon >/dev/null 2>&1; then
+    exec tnega-daemon --server "$TNEGA_SERVER" --workspace "$workspace" --pipes
+  fi
+  echo "tnega-box-start: this template has no tnega-daemon; starting tnega daemon instead" >&2
+fi
 exec tnega daemon --server "$TNEGA_SERVER" --workspace "$workspace" --pipes
