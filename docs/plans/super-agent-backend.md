@@ -161,11 +161,11 @@ colour.
 ```
                     ┌──────────────── gateway (docs/plans/v2-gateway-and-box-scheduling.md, PR #107)
  webhooks ─────────►│ any instance: verify signature → insert signal → NOTIFY
- clients (HTTP/SSE)►│ routed to the instance holding the Desk session lease
+ clients (HTTP/SSE)►│ routed to the node owning the Desk's project:<id> key (gateway §2.2)
                     └───────┬────────────────────────────────────────────
                             ▼
    tnega server instances (N)                                Postgres
-   ├─ desk engine: commands under pg_try_advisory_xact_lock(desk)   signal, topic, work, …
+   ├─ desk engine: commands under pg_advisory_xact_lock(desk)       signal, topic, work, …
    ├─ listeners: one lease per Source instance (Slack socket,       effect, schedule (exist)
    │  Feishu ws, IMAP IDLE), failover when the lease lapses         session events (exist)
    ├─ control loop (exists): effects, schedules, idle boxes
@@ -180,18 +180,34 @@ colour.
   `TNEGA_SESSION_STORE=postgres` and sign-in, like Projects on the server.
   Local mode keeps today's Projects and is untouched. A local Desk (PGlite,
   polling only while the app is open) is possible later with the same code.
-- **Stateless ingress.** A webhook can land on any instance. It verifies the
-  signature, inserts the Signal (idempotent), commits, and `NOTIFY desk_<id>`.
-  It never calls a model or a box.
+- **Stateless ingress.** A webhook can land on any instance. Each Source
+  instance gets its own opaque hook URL, `/hooks/<hook_id>`, and its own
+  signing secret when it is created, so the URL alone names one Source on one
+  Desk. Two accounts that watch the same repository register two webhooks
+  with two URLs and two secrets; nothing fans out by repository name. The
+  route looks the Source up by `hook_id`, verifies the signature with that
+  Source's secret, inserts the Signal (idempotent per Desk), commits, and
+  `NOTIFY desk_<id>`. It never calls a model or a box.
 - **Multi-instance safe.** dsh's Engine is single-threaded and synchronous.
-  Ours runs each command in one Postgres transaction that first takes
-  `pg_try_advisory_xact_lock(hash(desk_id))`, so commands for one Desk are
-  serial across instances and different Desks run in parallel. Due work is
+  Ours runs each command in one Postgres transaction that first runs
+  `set local lock_timeout = '5s'` and then takes the blocking
+  `pg_advisory_xact_lock(hashtextextended(desk_id::text, 0))` (64-bit, so
+  two Desks practically never share a lock). Commands for one Desk wait for
+  each other and run in order across instances; different Desks run in
+  parallel. A command that hits the timeout fails with a retryable error: an
+  HTTP caller gets 503 with `Retry-After`, an effect handler is retried by
+  the effects backoff, and webhook intake answers 503 so the platform
+  redelivers (the Signal is idempotent, so a late duplicate is harmless). Due work is
   claimed with `for update skip locked`, as the effects queue already does.
 - **Outside actions are effects.** A command writes its outside actions to a
   `desk_effect` outbox table in the same transaction. A relay forwards each row
-  to `ctx.effects.enqueue` with the same kind + key; `enqueue` keeps the first,
-  so a relay that runs twice is harmless. This keeps the store and the effects
+  to `ctx.effects.enqueue` with the same kind + key (the key always starts with
+  the `desk_id`) and deletes the row once `enqueue` returns; `enqueue` keeps
+  the first, so a relay that runs twice, or a crash between `enqueue` and the
+  delete, is harmless. The relay runs right after each commit (on the
+  `NOTIFY`), once at start, and on every control-loop pass, taking rows oldest
+  first with `for update skip locked`, so a row committed just before a node
+  died is picked up by another node. This keeps the store and the effects
   Provider independent (ADR 0006) while giving dsh's "store first, act after".
 - **Work slots are logical.** Each Desk runs at most N Works at once (default
   4) plus one slot kept for a person's message or a status request, so new
@@ -228,15 +244,23 @@ working sets (only active rows are scanned by a pass). Migrations live in the
 store Provider and only go forward.
 
 ```sql
+-- Every table carries desk_id. Ids are opaque ULIDs; the platform's own names
+-- (a repo, a PR number, a Slack ts) are unique only within one Desk, so two
+-- accounts that watch the same repository never share a row.
+
 -- Sources -------------------------------------------------------------
 create table desk_source (
-  id text primary key,                 -- 'github:whale4rain/tnega'
+  id text primary key,                 -- ulid
   desk_id uuid not null,
   kind text not null,                  -- github | slack | feishu | mail | schedule | app
+  name text not null,                  -- 'whale4rain/tnega', '#infra': unique per Desk and kind
+  hook_id text unique,                 -- opaque, in /hooks/<hook_id>; null for kinds without webhooks
   config jsonb not null,               -- validated by the kind; invalid disables
   enabled boolean not null default true,
   state jsonb not null default '{}',   -- read positions, fingerprints (kind-owned)
-  health jsonb not null default '{}'   -- last error, consecutive failures
+  health jsonb not null default '{}',  -- last error, consecutive failures
+  unique (desk_id, kind, name)
+  -- the signing secret lives in the secret store under source:<id>
   -- long-lived listeners hold ctx.leases key 'source:<id>' (gateway plan §2.3)
 );
 
@@ -250,13 +274,14 @@ create table desk_signal (
   addressed text,                      -- mention | direct | null: trusted
   body jsonb not null,                 -- text, quotes, attachments as blob refs: UNTRUSTED
   meta jsonb not null default '{}',
-  unique (source_id, external_id)      -- the second webhook delivery is a no-op
+  unique (desk_id, source_id, external_id) -- the second webhook delivery is a no-op
 );
 
 create table desk_topic (
-  id text primary key,                 -- 'github:whale4rain/tnega#212'
+  id text primary key,                 -- ulid
   desk_id uuid not null,
-  source_id text not null,
+  source_id text not null references desk_source,
+  external_key text not null,          -- 'issue/212', 'pr/214', Slack channel + thread ts
   title text,
   url text,
   reply_paths jsonb not null default '[]',
@@ -264,13 +289,19 @@ create table desk_topic (
   assessment jsonb,                    -- the Assessment in progress, its deadline
   closed jsonb,                        -- { at, outcome: merged | closed }
   meta jsonb not null default '{}',    -- Source-owned
-  active boolean generated always as (cardinality(queued) > 0 or assessment is not null) stored
+  active boolean generated always as (cardinality(queued) > 0 or assessment is not null) stored,
+  unique (desk_id, source_id, external_key)
 );
-create table desk_signal_topic (signal_id text, topic_id text, at timestamptz, human boolean,
-  primary key (topic_id, at, signal_id));
+create index on desk_topic (desk_id) where active;
+
+create table desk_signal_topic (
+  desk_id uuid not null, topic_id text not null, at timestamptz not null,
+  signal_id text not null, human boolean not null,
+  primary key (desk_id, topic_id, at, signal_id)
+);
 
 create table desk_disposition (        -- where each Signal went: filtered, gated, fanned out, decided
-  signal_id text primary key, record jsonb not null);
+  signal_id text primary key references desk_signal, desk_id uuid not null, record jsonb not null);
 
 -- Policy ---------------------------------------------------------------
 create table desk_policy (
@@ -298,18 +329,32 @@ create table desk_work (
   origin jsonb not null,               -- { signalId, signalIds, topicId }
   place jsonb,                         -- { repoUrl, branch } | { daemonPath }: where it works
   reply_paths jsonb not null default '[]',
-  follows jsonb not null default '[]', -- [{ topicId, own, context, closed? }]
   inputs jsonb not null default '[]',  -- [{ id, kind, signalId?, text?, delivered?, read? }]
   ask jsonb,                           -- the open question for you, structured
   latest_report jsonb,
   ended jsonb,                         -- { at, by, outcome, reason }
+  stopped boolean generated always as (ended->>'outcome' = 'stopped') stored,
   spent jsonb not null default '{}',   -- tokens, minutes, against mandate.budget
   created_at timestamptz not null,
   open boolean generated always as (ended is null) stored
 );
+create index on desk_work (desk_id) where open;
+
+create table desk_follow (             -- the only router: intake looks up a Topic's Works here
+  desk_id uuid not null,
+  topic_id text not null references desk_topic,
+  work_id text not null references desk_work,
+  own boolean not null,                -- the Work opened it (its PR)
+  context boolean not null,            -- followed for context only: no follow-up ownership, no resume
+  closed jsonb,                        -- { at, outcome } once the Topic closed
+  primary key (desk_id, topic_id, work_id)
+);
+create index on desk_follow (desk_id, work_id);
+-- intake: select f.*, w.open, w.stopped from desk_follow f join desk_work w on w.id = f.work_id
+--         where f.desk_id = $1 and f.topic_id = any($2)   -- live Works, and ended unstopped ones a person can resume
 
 create table desk_assignment (
-  id text primary key, work_id text not null references desk_work,
+  id text primary key, desk_id uuid not null, work_id text not null references desk_work,
   thread_id text,                      -- the Project Thread that runs it
   status text not null,                -- pending | running | ended
   started_at timestamptz, ended_at timestamptz, end_reason text
@@ -317,7 +362,14 @@ create table desk_assignment (
 
 -- Outside actions and replies ---------------------------------------------
 create table desk_effect (             -- written in the command's transaction, relayed to ctx.effects
-  kind text, key text, payload jsonb not null, primary key (kind, key));
+  desk_id uuid not null,
+  kind text not null,
+  key text not null,                   -- '<desk_id>:<...>', the same key ctx.effects gets
+  payload jsonb not null,
+  created_at timestamptz not null default now(),
+  primary key (desk_id, kind, key)
+);
+create index on desk_effect (created_at);  -- the relay takes the oldest first, then deletes
 
 create table desk_outbox (             -- receipt per outgoing message, never queued twice
   id text primary key, desk_id uuid not null, work_id text, topic_id text not null,
@@ -405,7 +457,9 @@ Under `/api/desk`, behind the accounts guard, SSE for changes:
 - `GET/PUT /api/desk/policy` (versioned save with `expectedVersion`),
   `GET /api/desk/forecast`, `POST /api/desk/forecast/:id/review`
 - `GET /api/desk/sources`, `PUT /api/desk/sources/:id`, health and problems.
-- `POST /hooks/:sourceId` – webhooks (not under `/api`, signature checked).
+- `POST /hooks/:hookId` – webhooks (not under `/api`). `hookId` is the Source's
+  opaque id, so the URL names exactly one Source on one Desk; the signature is
+  checked with that Source's own secret.
 
 `@tnega/client` gets the wire types and a `DeskView` model; Web and TUI render
 it with existing Umbrella components (work row, thread card, ask card,
@@ -443,7 +497,7 @@ on a server with Postgres and sign-in.
 | `desk/desk-threads` | Consumer (executor adapter) | Assignment → Project Thread: launch, deliver via Box, map Thread reports and Box acks back | 700 |
 | `desk/tool-desk-route` | Consumer | Coordinator tools | 500 |
 | `desk/tool-work` | Consumer | Work Thread tools | 350 |
-| `desk/desk-routes` | Consumer | `/api/desk/*` and `/hooks/:sourceId` | 600 |
+| `desk/desk-routes` | Consumer | `/api/desk/*` and `/hooks/:hookId` | 600 |
 
 The engine is the one piece over the 1,500-line line. It splits along dsh's
 own parts, each a module set with a one-way dependency, and stays one package
@@ -574,7 +628,7 @@ rule, and you were pinged once.
 Mail (drafts only by default), calendar, months of memory per contact and per
 rule (dreaming writes, coordinator reads), several people sharing one Desk.
 
-### Order with the other work tonight
+### Order with adjacent v2 work
 
 ```
 gateway + box scheduling (own thread) ─┐
