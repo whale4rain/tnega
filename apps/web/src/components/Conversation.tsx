@@ -51,7 +51,8 @@ import { CLIENT_COMMANDS, asideQuestion, mergeCommands, parseCommand } from '../
 import { useProcessView } from '../lib/process-view'
 import { Composer, SessionControls, type RunSettings } from './Composer'
 import type { ArgumentSuggestion } from './PromptBox'
-import { Menu } from './Menu'
+import { Menu, SHEET_QUERY } from './Menu'
+import { useMediaQuery } from '../lib/panels'
 import { Timeline, type TimelineActions, type TimelineAgent, type TimelineSky } from './Timeline'
 import { QuestionPanel } from './QuestionPanel'
 import { PenMark } from './PenMark'
@@ -156,6 +157,8 @@ export function Conversation({
   const [approvals, setApprovals] = useState<Approval[]>([])
   const [resumeVersion, setResumeVersion] = useState(0)
   const [processView, setProcessView] = useProcessView()
+  // Phones and narrow windows: the run settings fold into one button (umbrella/phone.md).
+  const narrow = useMediaQuery(SHEET_QUERY)
   const pendingResume = useRef<string | undefined>(undefined)
   const [recovery, setRecovery] = useState<SessionRecovery | undefined>()
   /** The newest transcript page: how much older history is left behind it. */
@@ -1003,7 +1006,7 @@ export function Conversation({
         </div>
         {inTitleBar(titleSlot, <div className="conv-header-actions">
           <div className="header-group">
-            <SessionControls settings={settings} onSettingsChange={patch => void changeSettings(patch)} locked={live || Boolean(busy)} accessLocked={Boolean(busy)} />
+            <SessionControls settings={settings} onSettingsChange={patch => void changeSettings(patch)} locked={live || Boolean(busy)} accessLocked={Boolean(busy)} sheet={narrow} />
           </div>
           <div className="header-group header-tools">
           {sessionId && <BackgroundJobs key={`${workspace}:${sessionId}`} workspace={workspace} sessionId={sessionId} onOpenBrowser={onBrowserActivity} />}

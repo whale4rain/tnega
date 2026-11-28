@@ -1,10 +1,12 @@
-import { Briefcase, Code2, MessageSquare, ShieldAlert, ShieldCheck, ShieldHalf, Sparkles, Target, ListChecks, X, Zap } from 'lucide-react'
-import { memo, type ReactNode } from 'react'
+import { Briefcase, Code2, MessageSquare, ShieldAlert, ShieldCheck, ShieldHalf, SlidersHorizontal, Sparkles, Target, ListChecks, Zap } from 'lucide-react'
+import { memo, useState, type ReactNode } from 'react'
 import type { CommandSpec } from '../lib/completion'
 import type { AgentType, ApprovalMode, ConfigSnapshot, ImageAttachment, ModelOption, Permission, SessionEffort, SessionMode } from '../lib/types'
-import { Choice, SectionChoice, choiceSection, type ChoiceOption, type ChoiceSection } from './Menu'
+import { Choice, type ChoiceOption } from './Menu'
+import { Dialog } from './Dialog'
+import { PenMark } from './PenMark'
 import { PromptBox, type ArgumentSuggestion } from './PromptBox'
-import { ModelPicker } from './ModelPicker'
+import { EffortChoice, ModelPicker } from './ModelPicker'
 export { modelOptions } from './ModelPicker'
 
 export { PromptBox }
@@ -40,6 +42,8 @@ export const APPROVAL_OPTIONS: ReadonlyArray<ChoiceOption<ApprovalMode>> = [
   { value: 'manual', label: 'Ask me', description: 'Review permission requests yourself', icon: <ShieldCheck size={14} /> },
   { value: 'auto', label: 'Auto review', description: 'Let the reviewer approve permitted actions; ask when uncertain', icon: <Sparkles size={14} /> },
 ]
+
+const APPROVAL_SHORT: Record<ApprovalMode, string> = { manual: 'Asks you', auto: 'Auto review' }
 
 export const EFFORT_LABEL: Record<SessionEffort, string> = { default: 'Default effort', low: 'Low effort', medium: 'Medium effort', high: 'High effort' }
 
@@ -121,52 +125,44 @@ export const Composer = memo(function Composer({
       placeholder={placeholder}
       autoFocusKey={autoFocusKey}
       resetKey={resetKey}
+      stacked
+      leading={
+        <Choice
+          label="Mode"
+          value={settings.mode}
+          options={MODE_OPTIONS}
+          onChange={mode => onSettingsChange({ mode })}
+          // The mode can't change mid-run; it stays in view so you can see which one runs.
+          disabled={locked}
+          plain
+        />
+      }
       toolbar={
         <>
-          <ModeTag mode={settings.mode} onClear={() => onSettingsChange({ mode: 'auto' })} disabled={locked} />
           <ModelPicker
             plain
             align="end"
             model={settings.model}
-            reasoningEffort={settings.reasoningEffort}
             onChange={onSettingsChange}
             models={models}
             defaultModelId={defaultModelId}
             config={config}
             onConfigChanged={onConfigChanged}
             disabled={modelLocked}
-            // The mode can't change mid-run, so its section is only offered between runs.
-            sections={locked ? NO_SECTIONS : [choiceSection('mode', 'Mode', MODE_OPTIONS, settings.mode, mode => onSettingsChange({ mode }))]}
+          />
+          <EffortChoice
+            model={settings.model}
+            value={settings.reasoningEffort}
+            onChange={reasoningEffort => onSettingsChange({ reasoningEffort })}
+            models={models}
+            defaultModelId={defaultModelId}
+            disabled={modelLocked}
           />
         </>
       }
     />
   )
 })
-
-const NO_SECTIONS: readonly ChoiceSection[] = []
-
-/**
- * Plan and Goal are chosen in the model word's menu (or with `/plan` and
- * `/goal`). While one is on, this quiet word says so and clears it back to Auto.
- */
-function ModeTag({ mode, onClear, disabled }: { mode: SessionMode; onClear: () => void; disabled: boolean }) {
-  const option = MODE_OPTIONS.find(each => each.value === mode)
-  if (!option || mode === 'auto') return null
-  return (
-    <button
-      type="button"
-      className="word-choice"
-      aria-label={`${option.label} mode is on. Switch back to Auto`}
-      title={`${option.description}. Click to switch back to Auto.`}
-      disabled={disabled}
-      onClick={onClear}
-    >
-      <span>{option.label} mode</span>
-      <X size={12} className="chip-caret" />
-    </button>
-  )
-}
 
 /**
  * Session-level settings that rarely change during a conversation: who the agent is and
@@ -177,6 +173,7 @@ export function SessionControls({
   onSettingsChange,
   locked,
   accessLocked = locked,
+  sheet = false,
 }: {
   settings: RunSettings
   onSettingsChange: (patch: Partial<RunSettings>) => void
@@ -184,9 +181,35 @@ export function SessionControls({
   locked: boolean
   /** Permissions and approvals can: they apply from the running turn's next step. Defaults to `locked`. */
   accessLocked?: boolean
+  /** Narrow windows: one "Session settings" button that opens the three as a sheet. */
+  sheet?: boolean
 }) {
-  const permission = PERMISSION_OPTIONS.find(option => option.value === settings.permission) ?? PERMISSION_OPTIONS[0]
   const approval = settings.approvalMode ?? 'manual'
+  const [open, setOpen] = useState(false)
+  if (sheet) {
+    const permission = PERMISSION_OPTIONS.find(option => option.value === settings.permission)
+    return (
+      <>
+        <button
+          type="button"
+          className={`icon-button header-settings${permission?.tone === 'danger' ? ' danger' : ''}`}
+          aria-label={`Session settings: ${AGENT_OPTIONS.find(option => option.value === settings.agentType)?.label ?? ''}, ${permission?.label ?? ''}`}
+          title="Agent, access and approvals"
+          aria-haspopup="dialog"
+          onClick={() => setOpen(true)}
+        >
+          <SlidersHorizontal size={16} />
+        </button>
+        {open && (
+          <Dialog title="Session settings" description="Who the agent is and what it may do here." onClose={() => setOpen(false)} className="session-settings-dialog" width={440}>
+            <OptionList label="Agent" value={settings.agentType} options={AGENT_OPTIONS} disabled={locked} onChange={agentType => onSettingsChange({ agentType })} />
+            <OptionList label="Access" value={settings.permission} options={PERMISSION_OPTIONS} disabled={accessLocked} onChange={permission => onSettingsChange({ permission })} />
+            <OptionList label="Approvals" value={approval} options={APPROVAL_OPTIONS} disabled={accessLocked} onChange={approvalMode => onSettingsChange({ approvalMode })} />
+          </Dialog>
+        )}
+      </>
+    )
+  }
   return (
     <div className="session-controls">
       <Choice
@@ -199,19 +222,66 @@ export function SessionControls({
         align="end"
         plain
       />
-      <SectionChoice
+      <Choice
         label="Access"
-        summary={`${permission?.label ?? ''}${approval === 'auto' ? ' · Auto review' : ''}`}
-        {...(permission?.tone ? { tone: permission.tone } : {})}
-        sections={[
-          choiceSection('permission', 'Permissions', PERMISSION_OPTIONS, settings.permission, value => onSettingsChange({ permission: value })),
-          choiceSection('approval', 'Approvals', APPROVAL_OPTIONS, approval, value => onSettingsChange({ approvalMode: value })),
-        ]}
+        value={settings.permission}
+        options={PERMISSION_OPTIONS}
+        onChange={permission => onSettingsChange({ permission })}
+        disabled={accessLocked}
+        side="bottom"
+        align="end"
+        plain
+      />
+      <Choice
+        label="Approvals"
+        value={approval}
+        options={APPROVAL_OPTIONS.map(option => ({ ...option, short: APPROVAL_SHORT[option.value] }))}
+        onChange={approvalMode => onSettingsChange({ approvalMode })}
         disabled={accessLocked}
         side="bottom"
         align="end"
         plain
       />
     </div>
+  )
+}
+
+/**
+ * One setting as a list of choices you can see all at once (controls.md, "Option list"): a
+ * heading, then one row per option with the hand tick on the chosen one. Used where a popover
+ * would stack on a sheet.
+ */
+export function OptionList<T extends string>({ label, value, options, onChange, disabled = false }: {
+  label: string
+  value: T
+  options: ReadonlyArray<ChoiceOption<T>>
+  onChange: (value: T) => void
+  disabled?: boolean
+}) {
+  return (
+    <section className="option-list" role="radiogroup" aria-label={label} aria-disabled={disabled || undefined}>
+      <h3 className="option-list-label">{label}</h3>
+      {options.map(option => {
+        const chosen = option.value === value
+        return (
+          <button
+            key={option.value}
+            type="button"
+            role="radio"
+            aria-checked={chosen}
+            disabled={disabled}
+            className={`option-row${option.tone === 'danger' ? ' danger' : ''}`}
+            onClick={() => { if (!chosen) onChange(option.value) }}
+          >
+            {option.icon && <span className="option-row-icon" aria-hidden>{option.icon}</span>}
+            <span className="option-row-text">
+              <span className="option-row-label">{option.label}</span>
+              {option.description && <span className="option-row-desc">{option.description}</span>}
+            </span>
+            <span className="option-row-check" aria-hidden>{chosen && <PenMark kind="done" size={16} />}</span>
+          </button>
+        )
+      })}
+    </section>
   )
 }
