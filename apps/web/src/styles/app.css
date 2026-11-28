@@ -5401,6 +5401,33 @@ input[type="radio"]:focus-visible {
 .secret-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .secret-name { font-family: var(--font-mono); font-size: var(--text-md); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .secret-scope { color: var(--text-3); font-size: var(--text-sm); }
+/* Settings → Connection (desktop app): this computer or a tnega server, as sunken rows like Secrets. */
+.connection-list { display: grid; gap: 4px; }
+.connection-row { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 4px 8px 4px 4px; border-radius: var(--radius-lg); background: var(--surface-sunken); }
+.connection-row.active { box-shadow: inset 0 0 0 1.5px var(--text); }
+.connection-choice { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 6px 10px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text); text-align: left; cursor: pointer; }
+.connection-choice:hover:not(:disabled) { background: var(--surface-hover); }
+.connection-choice:disabled { cursor: default; }
+.connection-choice > svg { color: var(--text-3); flex: none; }
+.connection-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.connection-name { font-size: var(--text-md); font-weight: 600; }
+.connection-detail { color: var(--text-3); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.connection-state { color: var(--text-2); font-size: var(--text-sm); font-weight: 600; flex: none; }
+.connection-form { display: grid; gap: 12px; }
+.connection-form-actions { display: flex; justify-content: flex-end; }
+
+/* Opening a workspace on a server: its folders, one level at a time. */
+.folder-browser { display: grid; gap: 8px; margin-bottom: 14px; }
+.folder-browser-bar { display: flex; align-items: center; gap: 8px; }
+.folder-browser-path { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: var(--text-sm); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-browser-new { display: flex; align-items: center; gap: 8px; }
+.folder-browser-new input { flex: 1; min-width: 0; }
+.folder-list { display: grid; gap: 2px; max-height: 260px; margin: 0; padding: 4px; overflow-y: auto; overscroll-behavior: contain; list-style: none; border-radius: var(--radius-lg); background: var(--surface-sunken); }
+.folder-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 10px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text); font-size: var(--text-md); text-align: left; cursor: pointer; }
+.folder-row:hover { background: var(--surface-hover); }
+.folder-row > svg { color: var(--text-3); flex: none; }
+.folder-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-empty { padding: 12px 10px; color: var(--text-2); font-size: var(--text-md); }
 .settings-empty { margin: 0; padding: 14px; border-radius: var(--radius-lg); background: var(--surface-sunken); color: var(--text-2); font-size: var(--text-md); }
 .ptc-tool-children { margin-top: 12px; padding-left: 8px; border-left: 2px solid var(--border); }
 .code-token-keyword { color: var(--accent); font-weight: 600; }

@@ -1,5 +1,6 @@
 import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises'
-import { createServer, type Server } from 'node:http'
+import { createServer, IncomingMessage, type Server } from 'node:http'
+import { Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
@@ -8,6 +9,7 @@ import { Context } from '@tnega/core'
 import type { AccountService } from '@tnega/accounts'
 import { accountsPg } from '@tnega/accounts-pg'
 import { sendJson, webServer } from '@tnega/web-kit'
+import { folderPickerRoutes } from '@tnega/directory-picker'
 import { accountsRoutes } from '../src/index.js'
 
 const PASSWORD = 'correct horse battery'
@@ -27,6 +29,10 @@ beforeAll(async () => {
   await ctx.plugin(accountsRoutes, { membersRoot: join(root, 'members'), rateLimit: { failures: 3, windowMs: 60_000, lockMs: 60_000 }, trustProxy: true })
   accounts = ctx.get('accounts')
   const web = ctx.get('webServer')
+  // What `GET /api/info` reports: the real folder dialog feature, and who the host thinks is asking.
+  await ctx.plugin(folderPickerRoutes)
+  web.registerFeature('owner', req => web.attributes(req).principal?.role === 'owner')
+  web.register({ kind: 'exact', method: 'GET', path: '/api/info', handler: async (req, res) => sendJson(res, 200, { features: await web.features(req) }) })
   // Stands in for the host's API: echoes what reached it.
   web.register({
     kind: 'prefix',
@@ -119,11 +125,34 @@ describe('sign-in over HTTP', () => {
 })
 
 describe('what a member may reach', () => {
+  it('lists a member’s own folder and the folders in it as their workspaces, and scopes folder browsing to them', async () => {
+    const mia = await tokenFor('mia')
+    const home = join(root, 'members', 'mia')
+    await mkdir(join(home, 'app'), { recursive: true })
+    await mkdir(join(home, '.tnega', 'clones'), { recursive: true })
+    const workspaces = await call('GET', '/api/workspaces', { token: mia })
+    expect(workspaces.body).toEqual({ workspaces: [home, join(home, 'app')], defaultWorkspace: home })
+    expect((await call('GET', `/api/folders?workspace=${encodeURIComponent(home)}`, { token: mia })).body).toMatchObject({ reached: '/api/folders' })
+    expect((await call('GET', `/api/folders?workspace=${encodeURIComponent(join(root, 'members'))}`, { token: mia })).status).toBe(403)
+    expect((await call('POST', `/api/folders?workspace=${encodeURIComponent(join(root, 'members', 'ben'))}`, { token: mia, body: { name: 'x' } })).status).toBe(403)
+    // No folder dialog on the server for anyone but those who run it (the route itself refuses them too).
+    expect((await call('POST', '/api/folder-picker', { token: mia, body: {} })).status).toBe(403)
+  })
+
+  it('answers what the host offers per person, and never offers a folder dialog, even over loopback (a proxy on the server)', async () => {
+    expect((await call('GET', '/api/info')).body).toEqual({ features: { folderPicker: false, owner: false, signIn: true } })
+    expect((await call('GET', '/api/info', { token: await tokenFor('mia') })).body).toEqual({ features: { folderPicker: false, owner: false, signIn: true } })
+    expect((await call('GET', '/api/info', { token: await tokenFor('owner') })).body).toEqual({ features: { folderPicker: false, owner: true, signIn: true } })
+    expect((await call('POST', '/api/folder-picker', { token: await tokenFor('owner'), body: {} })).status).toBe(403)
+    const web = ctx.get('webServer')
+    expect(await web.features(new IncomingMessage(new Socket()))).toMatchObject({ signIn: true })
+  })
+
   it('keeps a member in their own folder and off host settings', async () => {
     const mia = await tokenFor('mia')
     const workspaces = await call('GET', '/api/workspaces', { token: mia })
     const home = join(root, 'members', 'mia')
-    expect(workspaces.body).toEqual({ workspaces: [home], defaultWorkspace: home })
+    expect(workspaces.body).toMatchObject({ defaultWorkspace: home })
     const own = await call('GET', `/api/sessions?workspace=${encodeURIComponent(join(home, 'project'))}`, { token: mia })
     expect(own.body).toEqual({ reached: '/api/sessions', sandboxRequired: true, login: 'mia' })
     expect((await call('GET', `/api/sessions?workspace=${encodeURIComponent(join(root, 'members', 'ben'))}`, { token: mia })).status).toBe(403)

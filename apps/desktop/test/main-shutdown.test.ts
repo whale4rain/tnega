@@ -10,7 +10,7 @@ const fixture = vi.hoisted(() => ({
 class Window extends EventEmitter {
   static windows: Window[] = []
   destroyed = false
-  webContents = { setWindowOpenHandler: vi.fn(), send: vi.fn() }
+  webContents = { setWindowOpenHandler: vi.fn(), send: vi.fn(), on: vi.fn() }
   constructor() { super(); Window.windows.push(this) }
   maximize() {}
   async loadURL() {}

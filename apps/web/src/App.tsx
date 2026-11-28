@@ -15,6 +15,7 @@ import { fileOpenKind, fileUrl } from './lib/file-open'
 import { FileActionsContext, type FileActions } from './components/FileMenu'
 import { WorkspaceDialog } from './components/WorkspaceDialog'
 import { api } from './lib/api'
+import { useHost } from './lib/host'
 import { errorText, folderName, useStoredState, useTheme } from './lib/hooks'
 import { useDisplay } from './lib/display'
 import { isDesktopChrome, useDesktopChrome, windowControlsSide } from './lib/desktop-chrome'
@@ -129,21 +130,22 @@ export function App() {
   }), [workspace, openPath, editPath, browserReady])
   const showBrowser = useCallback(() => setWorkbench(current => current.open && current.active === 'browser' ? current : openTool(current, 'browser')), [setWorkbench])
   useEffect(() => desktopBrowser()?.onReveal(showBrowser), [showBrowser])
-  // Ctrl+J shows or hides the Workbench; Ctrl+` opens the terminal.
+  // Ctrl+J shows or hides the Workbench; Ctrl+` opens the terminal, where the host offers one.
+  const terminalOffered = useHost().features.terminal !== false
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return
       if (event.key === 'j' || event.key === 'J') {
         event.preventDefault()
         setWorkbench(toggle)
-      } else if (event.key === '`') {
+      } else if (event.key === '`' && terminalOffered) {
         event.preventDefault()
         setWorkbench(current => current.open && current.active === 'terminal' ? toggle(current) : openTool(current, 'terminal'))
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [setWorkbench])
+  }, [setWorkbench, terminalOffered])
   const [fatal, setFatal] = useState<string | undefined>()
   const [mode, setMode] = useStoredState<Mode>('tnega.mode', projectFromHash() ? 'projects' : 'sessions', ['sessions', 'projects'])
   useDesktopChrome(`${mode}:${workbench.open ? workbench.active : 'none'}:${theme}`)

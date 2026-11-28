@@ -96,4 +96,17 @@ describe('web server route table', () => {
     expect(() => web.register({ kind: 'exact', method: 'GET', path: 'api', handler: handler('x') }))
       .toThrow(/must start with/)
   })
+
+  it('reports announced features per request, reads a failing check as off, and withdraws a disposed one', async () => {
+    const web = new WebServerService(new Context())
+    const req = new IncomingMessage(new Socket())
+    web.attributes(req).principal = { accountId: 'a1', login: 'mia', role: 'member' }
+    web.registerFeature('terminal', request => web.attributes(request).principal?.role !== 'member')
+    const dispose = web.registerFeature('browser', async () => true)
+    web.registerFeature('broken', () => { throw new Error('no') })
+    expect(() => web.registerFeature('terminal', () => true)).toThrow(/already registered/)
+    expect(await web.features(req)).toEqual({ terminal: false, browser: true, broken: false })
+    dispose()
+    expect(await web.features(req)).toEqual({ terminal: false, broken: false })
+  })
 })

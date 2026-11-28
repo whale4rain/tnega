@@ -28,6 +28,7 @@ import { resolveLlmEnv } from '@tnega/config'
 import { effectiveApiKey, effectiveLlmConfig, availableModels, readSystemConfig, systemConfigPath, systemConfigProblem, updateSystemConfig, normalizeApprovalReviewer, normalizeProjectMemory, PROJECT_MEMORY_DEFAULTS, normalizeMemoryDream, MEMORY_DREAM_DEFAULTS, ModelRouteError, parseModelRouteInput, parseNetworkConfig, removeModelRoute, upsertModelRoute, FS_GUARD_MODES, isFsGuardMode, COMPUTER_APPROVAL_MODES, isComputerApprovalMode, normalizeComputerApps, type SystemConfig, type SystemConfigPatch } from '@tnega/config'
 import { isSessionId, SessionNotFoundError, type SessionMetaPatch, type SessionSummary } from '@tnega/session-store'
 import type { ServerContext } from './context.js'
+import { TNEGA_PROTOCOL, type HostInfo } from '@tnega/client/types'
 import { evictResident, ensureResidentAgent, submissionId, recoveryField, residentQuestionRequest, handleRun, handleCodingCommands, handleCodingSlash, handleCodingSlashCandidates, handleStopRun, sandboxNetworkFrom } from './runs.js'
 import type { WebServerService } from '@tnega/web-kit'
 
@@ -40,13 +41,29 @@ export const CHATGPT_DEFAULT_MODEL = 'gpt-5-codex'
  * never depend on that ordering. Migrating a domain means moving its entries
  * here (or into the owning package) and deleting them from `apiRoutes`.
  */
-export function registerApiRoutes(web: WebServerService): void {
+export function registerApiRoutes(web: WebServerService, info: { version?: string } = {}): void {
   web.register({
     kind: 'exact',
     method: 'GET',
     path: '/api/health',
     handler: (_req, res) => {
       sendJson(res, 200, { ok: true })
+    },
+  })
+  // What this host is and what it offers this sender: a client hides what it cannot use
+  // (a native folder dialog on a server, a terminal where the work runs in a box).
+  web.register({
+    kind: 'exact',
+    method: 'GET',
+    path: '/api/info',
+    handler: async (req, res) => {
+      const body: HostInfo = {
+        name: 'tnega',
+        protocol: TNEGA_PROTOCOL,
+        ...(info.version ? { version: info.version } : {}),
+        features: await web.features(req),
+      }
+      sendJson(res, 200, body)
     },
   })
 }

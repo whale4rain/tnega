@@ -89,6 +89,23 @@ tnega server user revoke mia <id>      # sign one of them out
 There is always one owner who can sign in: the last one cannot be demoted or
 disabled.
 
+### From the desktop app
+
+**Settings → Connection → Add a server** takes the server's address (HTTPS, or
+plain HTTP only on this computer or a private network) and checks that it
+answers as a tnega server (`GET /api/info`). The window then shows the server's
+own page, where you sign in. The tnega on your computer keeps running while a
+server is shown, with its sessions, routines and folders; choose **This
+computer** to come back. A server's page gets nothing that reaches your
+computer: no folder dialog, no opening files in your apps, no in-app browser
+view.
+
+On a server, *Open a workspace* browses folders on the server, with *New
+folder*. A member sees their own folder and the folders in it. The Workbench
+terminal and the agent browser are offered only to owners and admins, and only
+when sessions run on the server itself: with boxes the work is in the box, and
+a shell or page on the server would not be where the agent works.
+
 ### What protects what
 
 - Passwords are scrypt hashes; device tokens and codes are stored as SHA-256.

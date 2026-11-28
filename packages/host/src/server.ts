@@ -97,6 +97,17 @@ export interface WebServerOptions {
    * turns it on when the host passes nothing.
    */
   pluginDev?: string | boolean
+  /** This build's version, for `GET /api/info`; clients show it next to the server's name. */
+  version?: string
+}
+
+/**
+ * Whether someone signed in to a server may use the server machine's own
+ * terminal and browser: owners and admins, when sessions run on that machine.
+ * With boxes the work is in the box, so a shell on the server would mislead.
+ */
+export function runsServerMachine(role: string | undefined, boxes: boolean): boolean {
+  return (role === 'owner' || role === 'admin') && !boxes
 }
 
 /** A folder's remembered GitHub key, read when needed so a key saved later counts. */
@@ -327,6 +338,9 @@ export async function startWebServer(
     // A box with its own volume (E2B) holds the work: the Workbench reads the signed-in person's box.
     ...(options.machines && !root.get('machinePool').mountsHostWorkspace ? { files: { machine: boxFiles(root, web) } } : {}),
     ...(startConfig.computerDriverPath ? { computerDriverPath: startConfig.computerDriverPath } : {}),
+    // On a server, a terminal or the agent browser here is a shell or page on the server itself:
+    // only for the people who run it, and not at all when the work runs in boxes.
+    ...(options.accounts ? { machineTools: (req: IncomingMessage) => runsServerMachine(web.attributes(req).principal?.role, Boolean(options.machines)) } : {}),
   })
   await root.plugin(projectApi, { host: (workspace: string) => projectHostFor(context, workspace) })
   if (context.effects) {
@@ -390,7 +404,7 @@ export async function startWebServer(
     },
   })
   await root.plugin(memoryDreamRoutes)
-  registerApiRoutes(context.web)
+  registerApiRoutes(context.web, options.version ? { version: options.version } : {})
   context.web.register({
     kind: 'prefix',
     method: '*',

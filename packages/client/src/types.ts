@@ -761,3 +761,45 @@ export function parseComputerApps(text: string): { apps: Record<string, Computer
   }
   return { apps: Object.fromEntries(apps) }
 }
+
+/**
+ * The version of the HTTP API between a tnega host and its clients. Every
+ * request says which one it speaks (`x-tnega-protocol`); `GET /api/info`
+ * answers the host's. Raised when a change breaks older clients.
+ */
+export const TNEGA_PROTOCOL = 1
+
+/**
+ * Features a host may offer. Each says whether it serves the person asking:
+ * a server has no native folder dialog for anyone, and a member there gets no
+ * shell on the server. A feature the host does not mention is not offered.
+ */
+export interface HostFeatures {
+  /** A native folder dialog on the machine the person sits at (`POST /api/folder-picker`). */
+  folderPicker?: boolean
+  /** Browsing and creating folders on the host's machine (`/api/folders`). */
+  folderList?: boolean
+  /** A terminal in the workspace (`/api/terminals`). */
+  terminal?: boolean
+  /** The agent browser, watched in the Workbench (`/api/browser`). */
+  browser?: boolean
+  /** People sign in to this host: it is a tnega server. */
+  signIn?: boolean
+}
+
+/** What a host is and what it offers this client (`GET /api/info`). */
+export interface HostInfo {
+  name: 'tnega'
+  protocol: number
+  /** The host's build version, when it says. */
+  version?: string
+  features: HostFeatures & Record<string, boolean | undefined>
+}
+
+/** A folder on the host's machine, from `GET /api/folders`. */
+export interface FolderListing {
+  path: string
+  /** The folder above; absent at the top of the file system. */
+  parent?: string
+  folders: Array<{ name: string; path: string }>
+}
