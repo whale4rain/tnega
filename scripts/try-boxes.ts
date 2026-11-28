@@ -147,6 +147,15 @@ async function template(args: readonly string[]): Promise<void> {
     execSync('pnpm build', { stdio: 'inherit' })
     execSync(`pnpm pack --pack-destination "${directory}"`, { stdio: 'inherit' })
   }
+  // The Go daemon goes in too when Go is here (boxes start it with TNEGA_BOX_DAEMON=go).
+  try {
+    execSync(`node packages/daemon/daemon-go/scripts/build.mjs --out "${resolve(directory, 'tnega-daemon')}"`, {
+      stdio: 'inherit',
+      env: { ...process.env, GOOS: 'linux', GOARCH: 'amd64' },
+    })
+  } catch {
+    console.log('No Go toolchain here: the template gets no tnega-daemon, and its boxes start tnega daemon.')
+  }
   const name = option(args, '--name') ?? 'tnega-box'
   console.log(`Building template ${name} on E2B (the first build takes several minutes)...`)
   const info = await buildBoxTemplate({ apiUrl: option(args, '--api-url') ?? DEFAULT_API_URL, apiKey, name, directory })

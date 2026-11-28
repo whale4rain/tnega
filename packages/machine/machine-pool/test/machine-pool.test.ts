@@ -159,6 +159,13 @@ describe('machine pool', () => {
     again.release()
   })
 
+  it('tells the box to start the Go daemon only when asked', async () => {
+    const pool = await openPool({ daemon: 'go' })
+    const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+    expect([...machines.boxes.values()][0]?.spec.env).toMatchObject({ TNEGA_DAEMON_IMPL: 'go' })
+    lease.release()
+  })
+
   it('pauses a box once it has been idle, and resumes it with the token it already had', async () => {
     const pool = await openPool({ idlePauseMs: 20 })
     const lease = await pool.acquire({ accountId: mia.id, workspace: dir })

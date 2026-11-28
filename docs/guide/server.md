@@ -126,6 +126,7 @@ TNEGA_BOX_TEMPLATE=tnega-box  # built with deploy/gvisor/build-rootfs.sh
 | `TNEGA_BOX_IDLE_MINUTES` | `10` | a box with no run pauses after this long (memory and processes kept) |
 | `TNEGA_BOX_RECLAIM_DAYS` | `7` | a box unused this long is stopped and forgotten (a gVisor box's workspace is the person's folder, which stays) |
 | `TNEGA_BOX_SERVER_URL` | see below | where a box's daemon dials |
+| `TNEGA_BOX_DAEMON` | `node` | `go` starts the Go daemon (`tnega-daemon`) in boxes instead of `tnega daemon`; the template needs it (`TNEGA_DAEMON_GO=<binary>` for `build-rootfs.sh`, or Go on the machine that runs `pnpm try:boxes template`), else the box falls back to `tnega daemon` |
 
 **gVisor** (as root, on the server host): the box mounts the person's own
 folder as `/workspace`, so the Workbench, change tracking and skills see the

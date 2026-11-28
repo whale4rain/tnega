@@ -182,6 +182,7 @@ function positive(env: NodeJS.ProcessEnv, name: string, fallback: number): numbe
  * - `TNEGA_BOX_SERVER_URL`: where a box's daemon dials; for gVisor default `ws://<box address>:<TNEGA_BOX_DAEMON_PORT>/daemon`,
  *   for E2B the `wss://` form of `TNEGA_PUBLIC_URL`.
  * - `TNEGA_BOX_DAEMON_PORT` (default 7779) and `TNEGA_EGRESS_PORT` (default 7778) on the box address.
+ * - `TNEGA_BOX_DAEMON`: `node` (default) or `go`, the daemon a box starts (the Go one needs a template built with it).
  * - `TNEGA_BOX_MAX` (default 3), `TNEGA_BOX_IDLE_MINUTES` (default 10), `TNEGA_BOX_RECLAIM_DAYS` (default 7).
  * - gVisor: `TNEGA_BOXD_SOCKET`, the socket of `tnega boxd`. Set, this server
  *   runs no box command itself and needs no root; unset, it runs them and must be root.
@@ -193,6 +194,8 @@ export async function machinesSpecFromEnv(env: NodeJS.ProcessEnv, host: Machines
   if (kind !== 'gvisor' && kind !== 'e2b') throw new Error(`unknown TNEGA_MACHINE: ${env.TNEGA_MACHINE}; use gvisor, e2b or off`)
   const network = env.TNEGA_BOX_NETWORK?.trim() || 'egress'
   if (network !== 'egress' && network !== 'none' && network !== 'open') throw new Error('TNEGA_BOX_NETWORK must be egress, none or open')
+  const daemon = env.TNEGA_BOX_DAEMON?.trim().toLowerCase() || 'node'
+  if (daemon !== 'node' && daemon !== 'go') throw new Error('TNEGA_BOX_DAEMON must be node or go')
   const address = env.TNEGA_BOX_ADDRESS?.trim() || hostPrivateAddress()
   if (!address) throw new Error('no private IPv4 address for boxes to reach this host; set TNEGA_BOX_ADDRESS')
   const egressPort = positive(env, 'TNEGA_EGRESS_PORT', 7778)
@@ -200,6 +203,7 @@ export async function machinesSpecFromEnv(env: NodeJS.ProcessEnv, host: Machines
   const pool = {
     template: env.TNEGA_BOX_TEMPLATE?.trim() || 'tnega-box',
     network,
+    ...(daemon === 'go' ? { daemon } : {}),
     maxRunning: positive(env, 'TNEGA_BOX_MAX', 3),
     idlePauseMs: positive(env, 'TNEGA_BOX_IDLE_MINUTES', 10) * 60_000,
     reclaimAfterMs: positive(env, 'TNEGA_BOX_RECLAIM_DAYS', 7) * 24 * 3_600_000,

@@ -65,6 +65,12 @@ export interface MachinePoolConfig {
   idlePauseMs?: number
   /** Stop and forget a box paused this long. Default 7 days. */
   reclaimAfterMs?: number
+  /**
+   * Which daemon a box starts: `node` (`tnega daemon`, default) or `go`
+   * (`tnega-daemon`, the Go build, when the template has it). Both speak the
+   * same protocol; the box's start script picks by `TNEGA_DAEMON_IMPL`.
+   */
+  daemon?: 'node' | 'go'
   /** Most boxes running on this host at once. Default 3. */
   maxRunning?: number
   /** How long a started box has to connect its daemon. Default 90 s. */
@@ -509,6 +515,7 @@ export class MachinePool extends Service {
       ...(this.config.hostWorkspace === false ? {} : { hostWorkspace: row.workspace }),
       env: {
         ...(this.config.plainServer ? { TNEGA_DAEMON_ALLOW_WS: '1' } : {}),
+        ...(this.config.daemon === 'go' ? { TNEGA_DAEMON_IMPL: 'go' } : {}),
         // A push without a key fails at once instead of waiting for a password nobody types.
         GIT_TERMINAL_PROMPT: '0',
       },
