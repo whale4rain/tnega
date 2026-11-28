@@ -427,6 +427,9 @@ services:
 
 ## 6. Scaling out later
 
+Detailed proposal: [v2-gateway-and-box-scheduling.md](v2-gateway-and-box-scheduling.md)
+(owner routing by box key, generic leases, box sleep levels and budgets).
+
 - Several server instances share Postgres. A session is served by the instance
   that holds its lease; others route its client to that instance, or relay its
   live stream through `LISTEN/NOTIFY`.
