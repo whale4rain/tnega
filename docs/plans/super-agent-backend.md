@@ -159,7 +159,7 @@ colour.
 ## 5. Where it runs in v2
 
 ```
-                    ┌──────────────── gateway (own plan, thread "Design v2 gateway and box scheduling")
+                    ┌──────────────── gateway (docs/plans/v2-gateway-and-box-scheduling.md, PR #107)
  webhooks ─────────►│ any instance: verify signature → insert signal → NOTIFY
  clients (HTTP/SSE)►│ routed to the instance holding the Desk session lease
                     └───────┬────────────────────────────────────────────
@@ -236,9 +236,8 @@ create table desk_source (
   config jsonb not null,               -- validated by the kind; invalid disables
   enabled boolean not null default true,
   state jsonb not null default '{}',   -- read positions, fingerprints (kind-owned)
-  health jsonb not null default '{}',  -- last error, consecutive failures
-  listener_until timestamptz,          -- lease for long-lived listeners
-  listener_owner text
+  health jsonb not null default '{}'   -- last error, consecutive failures
+  -- long-lived listeners hold ctx.leases key 'source:<id>' (gateway plan §2.3)
 );
 
 create table desk_signal (
@@ -552,7 +551,7 @@ under it.
 
 ### SA5 Slack and Feishu · 2 PRs · ~1 week
 
-- `source-slack`, `source-feishu` with listener leases; a DM to tnega lands in
+- `source-slack`, `source-feishu`, each listener under `ctx.leases`; a DM to tnega lands in
   your conversation marked with its place; channel threads are Topics.
 - Contacts: the owner links their own accounts; suggestions from matching
   names, confirmed by you.
@@ -585,8 +584,9 @@ Go daemon (own thread): independent ───┘                 ▲
 ```
 
 SA0–SA2 need nothing from those threads beyond what is on main. SA3 needs the
-cloud client work (the app talking to a server) to be useful. Listener leases
-in SA5 should reuse the gateway's lease helper if it adds one.
+cloud client work (the app talking to a server) to be useful. SA5's listeners
+need the gateway's `ctx.leases` seam (PR #107); Desk Work slots stay separate
+from the box budgets in that plan's §3.5.
 
 ## 11. What we take from dsh, and what we change
 

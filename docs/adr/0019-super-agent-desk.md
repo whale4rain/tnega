@@ -17,7 +17,7 @@ tnega 只在有人输入时工作。负责人要的 super-agent 是：一直在�
 - **一个账号一张 Desk。** Desk 是 `kind: 'desk'` 的 Project：协调者就是你对话的 tnega，主时间线就是那条连续对话。不新建容器。普通 Project 保持原样。
 - **领域模型照搬 dsh，只改撞名的词。** Trigger → **Signal**，dsh 的 Thread → **Topic**（tnega 的 Thread 是 Agent），Channel → **Reply path**，Ticket → **Work**（`CONTEXT.md` 规定 Thread 是身份不是任务），Subscription → **Follow**。规则不改：Gate 是代码且先于模型；每个 Topic 同时只有一个 Assessment，期间到的 Signal 并入下一批；Mandate 不可变，扩大范围就是新 Work；只有 Follow 做路由；Policy 变更以通知送达、不取消在跑的 Work；先存后做；同一 Work 对同一 Topic 的回复按序发出。
 - **执行者是 Project Thread。** 一次 Assignment = 一个带 Mandate 的 Thread，在自己的 box 里、用自己的 clone（M4/M5）；输入经 Box 投递，`delivered` / `acked` 就是 dsh 的「已送达」「已读」。Assignment 开始时向 Thread 的 Session 写一条 durable `work/mandate`，重放能说明它为什么能做、能做到哪。
-- **只在 server 上，Postgres。** 每条命令一个事务，先拿 `pg_try_advisory_xact_lock(desk)`，多实例安全；外部动作写进同事务的 `desk_effect`，再按相同 kind + key 转给 `ctx.effects`（`enqueue` 保留第一条，重复转发无害）。Webhook 入口无状态；长连接监听（Slack Socket Mode、飞书 websocket、IMAP IDLE）每个 Source 实例一个租约。
+- **只在 server 上，Postgres。** 每条命令一个事务，先拿 `pg_try_advisory_xact_lock(desk)`，多实例安全；外部动作写进同事务的 `desk_effect`，再按相同 kind + key 转给 `ctx.effects`（`enqueue` 保留第一条，重复转发无害）。Webhook 入口无状态；长连接监听（Slack Socket Mode、飞书 websocket、IMAP IDLE）每个 Source 实例经网关的 `ctx.leases`（`source:<id>`，PR #107）只在一个节点上跑。
 - **身份只在各自 Source 里有权限。** 允许名单、bot 名单、准入表都用该 Source 自己的身份。为了画布的「people, not accounts」加一个只用于显示和提示词的 **Contact**，Gate 永远不读它。
 - **包放在 `packages/desk/`，一包一角色**（ADR 0006），由 `packages/runtime` 的 `deskCapability` 在有 Postgres 和登录的 server 上挂载。
 
