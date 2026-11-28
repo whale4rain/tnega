@@ -70,6 +70,8 @@ export function PromptBox({
   onStop,
   placeholder,
   toolbar,
+  stacked = false,
+  leading,
   footer,
   autoFocusKey,
   resetKey,
@@ -97,6 +99,13 @@ export function PromptBox({
   onSteerSubmit?: ((text: string, images: ImageAttachment[]) => Promise<boolean> | boolean) | undefined
   placeholder: string
   toolbar?: ReactNode
+  /**
+   * Two rows: the text gets the whole width, and a bar under it holds attach and `leading` on
+   * the left, `toolbar` and send on the right. The session composer, whose settings need room.
+   */
+  stacked?: boolean
+  /** Settings at the left of a stacked composer's bar, after attach (the mode). */
+  leading?: ReactNode
   footer?: ReactNode
   autoFocusKey?: string | undefined
   /** A draft belongs to the conversation it was typed in: a new key starts empty. */
@@ -431,6 +440,149 @@ export function PromptBox({
   const items = completion?.items ?? []
   const open = Boolean(completion)
 
+  const attach = acceptsFiles && (
+            <div className="composer-lead" onClick={event => event.stopPropagation()}>
+              <Menu
+                label={attachFile ? 'Attach files' : 'Attach images'}
+                className="composer-attach"
+                side="top"
+                trigger={<Plus size={18} strokeWidth={2} />}
+                items={[
+                  ...(attachFile ? [{ key: 'files', label: 'Files', icon: <Paperclip size={15} />, disabled: files.length >= MAX_FILES_PER_MESSAGE, onSelect: () => filePicker.current?.click() }] : []),
+                  ...(acceptImages ? [{ key: 'images', label: 'Images', icon: <ImagePlus size={15} />, disabled: images.length >= MAX_IMAGES_PER_MESSAGE, onSelect: () => picker.current?.click() }] : []),
+                  { key: 'paste', label: 'Paste from clipboard', icon: <ClipboardPaste size={15} />, disabled: !canReadClipboard, onSelect: () => void pasteClipboard() },
+                ]}
+              />
+              <input
+                ref={picker}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                multiple
+                hidden
+                onChange={pick}
+              />
+              {attachFile && <input ref={filePicker} type="file" multiple hidden onChange={pick} />}
+            </div>
+          )
+  const inputField = (
+          <div className="composer-input">
+            <div className="composer-highlight" ref={highlight} aria-hidden>
+              {tokens.map((token, index) => token.kind
+                ? <span key={index} className={`md-${token.kind}`}>{token.text}</span>
+                : token.text)}
+              {/* A trailing newline needs a character after it to take up its line. */}
+              {text.endsWith('\n') ? ' ' : null}
+            </div>
+        <textarea
+          ref={input}
+          value={text}
+          rows={1}
+          placeholder={dragging ? 'Drop to attach' : placeholder}
+          aria-label="Message"
+          aria-autocomplete="list"
+          aria-expanded={open}
+          onChange={event => {
+            setText(event.target.value)
+            setCaret(event.target.selectionStart)
+          }}
+          onSelect={event => setCaret(event.currentTarget.selectionStart)}
+          onScroll={mirror}
+          onPaste={event => {
+            if (!acceptsFiles) return
+            const pasted = droppedFiles(event.clipboardData)
+            if (pasted.length && addFiles(pasted)) event.preventDefault()
+          }}
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing) return
+            if (open) {
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                setDismissed(dismissKey)
+                return
+              }
+              if (items.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+                event.preventDefault()
+                const delta = event.key === 'ArrowDown' ? 1 : -1
+                setActive(index => (index + delta + items.length) % items.length)
+                return
+              }
+              const pick = items[active]
+              // Enter on a command that is already typed out sends it instead of re-completing.
+              const complete = pick && pick.insert.trim() !== text.trim()
+              if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey && complete)) {
+                if (accept(pick)) {
+                  event.preventDefault()
+                  return
+                }
+              }
+            }
+            const el = event.currentTarget
+            // Markdown lists: Shift+Enter carries the list on, Tab nests an item and Shift+Tab lifts it.
+            if (event.key === 'Enter' && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+              const edit = continueList(text, el.selectionStart, el.selectionEnd)
+              if (edit) {
+                event.preventDefault()
+                applyEdit(edit)
+                return
+              }
+            }
+            if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+              const edit = indentList(text, el.selectionStart, el.selectionEnd, event.shiftKey)
+              if (edit) {
+                event.preventDefault()
+                applyEdit(edit)
+                return
+              }
+            }
+            if (event.key === 'Enter' && !event.shiftKey) {
+              event.preventDefault()
+              const urgent = running && (event.ctrlKey || event.metaKey)
+              void submit(urgent && singleControl && onInterruptSubmit ? 'interrupt' : urgent && onSteerSubmit ? 'steer' : 'send')
+            }
+            if (event.key === 'Escape' && showStop) {
+              event.preventDefault()
+              onStop?.()
+            }
+          }}
+        />
+          </div>
+  )
+  const actions = (
+          <div className="composer-trail" onClick={event => event.stopPropagation()}>
+            {toolbar}
+            {!inline && running && allowWhileRunning && onInterruptSubmit && (
+              <button
+                type="button"
+                className="button ghost small"
+                onClick={() => void submit('interrupt')}
+                disabled={!canSend || Boolean(disabledReason)}
+                title="Stop the current run and send this correction"
+              >
+                Interrupt and send
+              </button>
+            )}
+            {running && hasContent && onSteerSubmit && <span className="composer-hint">Ctrl+Enter steers now</span>}
+            {(singleControl ? running && !hasContent : showStop) && (
+              <button type="button" className="send-button stop" onClick={onStop} aria-label="Stop" title="Stop (Esc)">
+                <Square size={12} fill="currentColor" strokeWidth={0} />
+              </button>
+            )}
+            {(singleControl ? hasContent || !running : !showStop) && (
+              <button
+                type="button"
+                className="send-button"
+                onClick={() => void submit()}
+                disabled={!canSend || Boolean(disabledReason)}
+                aria-label={running && onSteerSubmit && !onInterruptSubmit ? 'Queue message' : 'Send'}
+                title={running && onInterruptSubmit
+                  ? 'Send (Enter); interrupt and send (Ctrl+Enter)'
+                  : running && onSteerSubmit ? 'Queue for after this run (Enter); steer now (Ctrl+Enter)' : 'Send (Enter)'}
+              >
+                <ArrowUp size={18} strokeWidth={2.2} />
+              </button>
+            )}
+          </div>
+  )
   return (
     <div className={`composer${running ? ' is-running' : ''}${compact ? ' compact' : ''}${inline ? ' inline' : ''}`}>
       {completion && (
@@ -523,147 +675,18 @@ export function PromptBox({
             {imageNotice && images.length > 0 && <span className="composer-attachment-note">{imageNotice}</span>}
           </div>
         )}
-        <div className="composer-row">
-          {acceptsFiles && (
-            <div className="composer-lead" onClick={event => event.stopPropagation()}>
-              <Menu
-                label={attachFile ? 'Attach files' : 'Attach images'}
-                className="composer-attach"
-                side="top"
-                trigger={<Plus size={18} strokeWidth={2} />}
-                items={[
-                  ...(attachFile ? [{ key: 'files', label: 'Files', icon: <Paperclip size={15} />, disabled: files.length >= MAX_FILES_PER_MESSAGE, onSelect: () => filePicker.current?.click() }] : []),
-                  ...(acceptImages ? [{ key: 'images', label: 'Images', icon: <ImagePlus size={15} />, disabled: images.length >= MAX_IMAGES_PER_MESSAGE, onSelect: () => picker.current?.click() }] : []),
-                  { key: 'paste', label: 'Paste from clipboard', icon: <ClipboardPaste size={15} />, disabled: !canReadClipboard, onSelect: () => void pasteClipboard() },
-                ]}
-              />
-              <input
-                ref={picker}
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif"
-                multiple
-                hidden
-                onChange={pick}
-              />
-              {attachFile && <input ref={filePicker} type="file" multiple hidden onChange={pick} />}
+        {stacked ? (
+          <>
+            <div className="composer-row">{inputField}</div>
+            <div className="composer-bar">
+              {attach}
+              {leading && <div className="composer-leading" onClick={event => event.stopPropagation()}>{leading}</div>}
+              {actions}
             </div>
-          )}
-          <div className="composer-input">
-            <div className="composer-highlight" ref={highlight} aria-hidden>
-              {tokens.map((token, index) => token.kind
-                ? <span key={index} className={`md-${token.kind}`}>{token.text}</span>
-                : token.text)}
-              {/* A trailing newline needs a character after it to take up its line. */}
-              {text.endsWith('\n') ? ' ' : null}
-            </div>
-        <textarea
-          ref={input}
-          value={text}
-          rows={1}
-          placeholder={dragging ? 'Drop to attach' : placeholder}
-          aria-label="Message"
-          aria-autocomplete="list"
-          aria-expanded={open}
-          onChange={event => {
-            setText(event.target.value)
-            setCaret(event.target.selectionStart)
-          }}
-          onSelect={event => setCaret(event.currentTarget.selectionStart)}
-          onScroll={mirror}
-          onPaste={event => {
-            if (!acceptsFiles) return
-            const pasted = droppedFiles(event.clipboardData)
-            if (pasted.length && addFiles(pasted)) event.preventDefault()
-          }}
-          onKeyDown={event => {
-            if (event.nativeEvent.isComposing) return
-            if (open) {
-              if (event.key === 'Escape') {
-                event.preventDefault()
-                setDismissed(dismissKey)
-                return
-              }
-              if (items.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
-                event.preventDefault()
-                const delta = event.key === 'ArrowDown' ? 1 : -1
-                setActive(index => (index + delta + items.length) % items.length)
-                return
-              }
-              const pick = items[active]
-              // Enter on a command that is already typed out sends it instead of re-completing.
-              const complete = pick && pick.insert.trim() !== text.trim()
-              if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey && complete)) {
-                if (accept(pick)) {
-                  event.preventDefault()
-                  return
-                }
-              }
-            }
-            const el = event.currentTarget
-            // Markdown lists: Shift+Enter carries the list on, Tab nests an item and Shift+Tab lifts it.
-            if (event.key === 'Enter' && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
-              const edit = continueList(text, el.selectionStart, el.selectionEnd)
-              if (edit) {
-                event.preventDefault()
-                applyEdit(edit)
-                return
-              }
-            }
-            if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey) {
-              const edit = indentList(text, el.selectionStart, el.selectionEnd, event.shiftKey)
-              if (edit) {
-                event.preventDefault()
-                applyEdit(edit)
-                return
-              }
-            }
-            if (event.key === 'Enter' && !event.shiftKey) {
-              event.preventDefault()
-              const urgent = running && (event.ctrlKey || event.metaKey)
-              void submit(urgent && singleControl && onInterruptSubmit ? 'interrupt' : urgent && onSteerSubmit ? 'steer' : 'send')
-            }
-            if (event.key === 'Escape' && showStop) {
-              event.preventDefault()
-              onStop?.()
-            }
-          }}
-        />
-          </div>
-          <div className="composer-trail" onClick={event => event.stopPropagation()}>
-            {toolbar}
-            {!inline && running && allowWhileRunning && onInterruptSubmit && (
-              <button
-                type="button"
-                className="button ghost small"
-                onClick={() => void submit('interrupt')}
-                disabled={!canSend || Boolean(disabledReason)}
-                title="Stop the current run and send this correction"
-              >
-                Interrupt and send
-              </button>
-            )}
-            {running && hasContent && onSteerSubmit && <span className="composer-hint">Enter queues it</span>}
-            {(singleControl ? running && !hasContent : showStop) && (
-              <button type="button" className="send-button stop" onClick={onStop} aria-label="Stop" title="Stop (Esc)">
-                <Square size={12} fill="currentColor" strokeWidth={0} />
-              </button>
-            )}
-            {(singleControl ? hasContent || !running : !showStop) && (
-              <button
-                type="button"
-                className="send-button"
-                onClick={() => void submit()}
-                disabled={!canSend || Boolean(disabledReason)}
-                aria-label="Send"
-                title={running && onInterruptSubmit
-                  ? 'Send (Enter); interrupt and send (Ctrl+Enter)'
-                  : running && onSteerSubmit ? 'Queue for after this run (Enter); steer now (Ctrl+Enter)' : 'Send (Enter)'}
-              >
-                <ArrowUp size={18} strokeWidth={2.2} />
-              </button>
-            )}
-          </div>
-        </div>
+          </>
+        ) : (
+          <div className="composer-row">{attach}{inputField}{actions}</div>
+        )}
       </div>
       {!compact && !inline && (disabledReason || footer) && (
         <div className="composer-footer">

@@ -1,0 +1,316 @@
+/* ==========================================================================
+   Phones and narrow windows (docs/design/umbrella/phone.md)
+
+   Below 860 px the layout changes; the components do not. Every rule for that
+   width lives here, loaded last, so a desktop rule never has to know about it.
+   The 860 matches SHEET_QUERY in components/Menu.tsx: at the same width the
+   menus become sheets and the header folds its run settings into one button.
+   ========================================================================== */
+
+@media (max-width: 860px) {
+  /* Targets: at least 44 for a thumb. Pen marks, radii and tone tiers do not change. */
+  :root,
+  [data-density="comfortable"] {
+    --button-h: 44px;
+    --button-h-sm: 40px;
+    --button-h-lg: 48px;
+    --field-h: 44px;
+    --menu-item-h: 44px;
+    --nav-row-h: 44px;
+    --control-lg: 40px;
+    --control: 40px;
+    --control-sm: 36px;
+    --composer-button: 40px;
+    --composer-h: 52px;
+    --panel-gap: 8px;
+  }
+
+  /* iOS zooms into any field under 16 px; text you type is 16 here. */
+  input,
+  select,
+  textarea,
+  .composer textarea,
+  .field input,
+  .field select,
+  .field textarea {
+    font-size: 16px;
+  }
+
+  /* Chat is the whole screen: the panel fills the width, its top corners round against the
+     ground and its bottom runs to the screen edge. */
+  .app > main,
+  .app.sidebar-closed > main {
+    margin: calc(var(--panel-gap) + env(safe-area-inset-top)) 0 0;
+    border-radius: 26px 26px 0 0;
+  }
+
+  /* Header (52): the sidebar button, the title, then one button each for the run settings, the
+     Workbench and the rest. Nothing else; the folder chip gives way. */
+  .conv-header {
+    height: 52px;
+    gap: 4px;
+    padding: 0 6px 0 8px;
+  }
+
+  .app.sidebar-open .header-sidebar-toggle {
+    width: auto;
+    margin-right: 0;
+    opacity: 1;
+    visibility: visible;
+  }
+
+  .conv-title-wrap {
+    gap: 6px;
+  }
+
+  .conv-title-row {
+    margin-left: 0;
+  }
+
+  .conv-subtitle {
+    display: none;
+  }
+
+  .conv-header-actions,
+  .header-group {
+    gap: 0;
+    height: auto;
+  }
+
+  .context-meter {
+    display: none;
+  }
+
+  .work-pill {
+    width: var(--control-lg);
+    height: var(--control-lg);
+    padding: 0;
+    justify-content: center;
+    position: relative;
+  }
+
+  .work-pill > span {
+    display: none;
+  }
+
+  /* The busiest mark rides on the icon's corner instead of beside a word. */
+  .work-pill > .pen-mark {
+    position: absolute;
+    top: -2px;
+    right: -2px;
+  }
+
+  .header-more {
+    width: var(--control-lg);
+    height: var(--control-lg);
+    background: none;
+  }
+
+  /* The transcript keeps a 16 gutter; the composer sits on the safe area. */
+  .conv-column {
+    padding: 0 16px;
+  }
+
+  .conv-scroll > .conv-column {
+    padding-top: 16px;
+  }
+
+  .conv-dock {
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+
+  .conv-dock > .conv-column {
+    padding: 0 8px;
+  }
+
+  .composer-box:has(> .composer-bar) {
+    padding: 10px 6px 6px;
+    border-radius: 22px;
+  }
+
+  .composer-bar .word-choice {
+    padding: 0 8px;
+  }
+
+  /* A long model name gives way before anything else does. */
+  .composer-bar .word-choice[aria-label^="Model:"] > span {
+    max-width: 30vw;
+  }
+
+  .user-bubble {
+    max-width: 88%;
+  }
+
+  /* Welcome: the greeting a size down so it stays two lines; starters scroll sideways in one row
+     instead of stacking four pills under the composer. */
+  .welcome-greeting {
+    font-size: var(--text-2xl);
+  }
+
+  .welcome-starters {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    margin: 16px -16px 0;
+    padding: 0 16px 4px;
+    scrollbar-width: none;
+  }
+
+  .welcome-starters::-webkit-scrollbar {
+    display: none;
+  }
+
+  .welcome-starter {
+    flex: none;
+    height: 40px;
+  }
+
+  /* Notices: the sentence takes the row beside its disc and close; the action drops under it
+     instead of squeezing the sentence into a column of four words. */
+  .notice-line {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .notice-line > .notice-text {
+    flex: 1 1 calc(100% - 100px);
+    min-width: 0;
+  }
+
+  .notice-line > .notice-close {
+    order: 2;
+  }
+
+  .notice-line > .notice-action {
+    order: 3;
+    margin-left: 42px;
+  }
+
+  /* No keyboard shortcut hints on a phone. */
+  .sidebar-search-key {
+    display: none;
+  }
+
+  /* Dialogs become sheets from the bottom: full width, radius 28 on top, the safe area below. */
+  .dialog-scrim {
+    place-items: end stretch;
+    padding: 0;
+  }
+
+  .dialog {
+    max-width: none !important;
+    max-height: calc(100dvh - 24px - env(safe-area-inset-top));
+    border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    animation: sheet-up var(--duration-med) var(--ease-out);
+  }
+
+  .dialog-header {
+    padding: 22px 16px 4px 20px;
+  }
+
+  .dialog-body {
+    padding: 14px 20px;
+  }
+
+  .dialog-footer {
+    padding: 12px 16px 16px;
+  }
+
+  .dialog-footer .button {
+    flex: 1;
+  }
+
+  .dialog-close.icon-button {
+    width: 40px;
+    height: 40px;
+  }
+
+  .settings-layout {
+    height: calc(100dvh - 60px);
+  }
+
+  /* The Workbench is a sheet from the bottom: radius 28 on top, a grab handle, the same tabs. */
+  .workbench,
+  [data-glass="full"] .workbench {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    height: calc(100dvh - 48px - env(safe-area-inset-top));
+    padding-top: 14px;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
+  }
+
+  .workbench::before {
+    content: '';
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    width: 40px;
+    height: 5px;
+    margin-left: -20px;
+    border-radius: var(--radius-full);
+    background: var(--border-strong);
+  }
+
+  .workbench.is-closed {
+    transform: translateY(calc(100% + 24px));
+  }
+
+  .wb-resize {
+    display: none;
+  }
+
+  /* Sidebar rows for a thumb. */
+  .session-button {
+    min-height: 44px;
+  }
+
+  .sidebar {
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+
+  /* Settings: a model row puts its name on its own line, notes and actions under it; the footer's
+     note sits above its buttons. */
+  .model-route-main {
+    flex-basis: 100%;
+  }
+
+  .settings-footer {
+    flex-wrap: wrap;
+    padding: 10px 16px 14px;
+  }
+
+  .settings-footer-note {
+    flex-basis: 100%;
+  }
+
+  /* Files in the Workbench: the tree above the file instead of a column beside it. */
+  .wb-card.wb-split {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 36%) minmax(0, 1fr);
+  }
+
+  .wb-card.wb-split.tree-hidden {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  /* Background tasks earn a place in the header only while there are some. */
+  .background-jobs.is-empty {
+    display: none;
+  }
+
+  .conv-header .header-icon {
+    width: var(--control-lg);
+    height: var(--control-lg);
+  }
+
+  /* The title is a button (rename): tall enough to tap, still one line. */
+  .conv-header .conv-title {
+    min-height: var(--control-lg);
+  }
+}
