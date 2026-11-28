@@ -2,6 +2,8 @@
 
 Every control has one shape and no outline. Pills for things you press, sunken fields for things you type into, white for the one thing chosen.
 
+**One control, one purpose** (2026-11-28). A button does one thing and a choice sets one setting. Two settings never share a word ("Read only · Auto review" was split into Access and Approvals; the model word no longer holds the effort and the mode). When there is no room for each word, fold them into one plainly named button ("Session settings") that opens all of them at once as option lists, not into a menu of menus.
+
 ## Buttons
 
 | Kind | Fill | Text | Use |
@@ -29,7 +31,7 @@ Every control has one shape and no outline. Pills for things you press, sunken f
 - **Switch** for settings that act at once: 40×24 track, ink when on, `--border` grey when off; a white 18 knob.
 - **Checkbox**: a sunken rounded square (20, radius 6); checked draws the `done` tick inside. No browser blue.
 - **Segmented** (one of two to four): a sunken pill track (padding 3) with a white thumb; `role="radio"` with `aria-checked`.
-- **Option list** (one of many): rows with a `done` tick on the chosen one, as in menus.
+- **Option list** (one of many, `OptionList` in `Composer.tsx`): a 13/600 `--text-3` heading, then rows (icon, 600 label, `--text-3` description) with a `done` tick on the chosen one; the chosen row is sunken. `role="radiogroup"` / `role="radio"`. Used where a popover would stack on a sheet.
 
 ## Chips and counts
 
@@ -41,11 +43,17 @@ Every control has one shape and no outline. Pills for things you press, sunken f
 - White (`--surface-raised`), radius 16, `--shadow-md` (its hairline ring is part of the shadow), 6 inset.
 - Items 34 tall, radius 10, 14.5 text, an optional 15 lucide icon. The current item gets the `done` tick. Hover is `--surface-hover`.
 - Destructive items sit last after one separator, in `--danger`.
-- Keyboard: arrows move, Enter picks, Esc closes and returns focus.
+- Keyboard: arrows and Home / End move, a letter jumps to the next item starting with it, Enter picks, Esc closes and returns focus to the trigger, Tab closes and returns focus to the trigger.
+- **Placement**: a popover opens on its asked side and flips to the other when that side has no room; it slides along its trigger to stay 8 inside the window.
+- **On a phone** (≤ 860, `SHEET_QUERY`): every menu and choice opens as a sheet from the bottom over the scrim, 8 from the edges and the safe area, radius 28, a 40×5 grab handle, rows 44. A menu of actions shows its name on top; a list of choices already starts with its heading. A tap on the scrim closes it.
 
 ## Tooltips
 
-An ink pill (`--accent` fill, `--text-inverse`, 12.5, padding 6 10). Shown after 500 ms hover or on focus. Shortcuts appear after a middle dot: "Open the Workbench · Ctrl J".
+An ink pill (`--accent` fill, `--text-inverse`, 12, padding 6 10, radius 10). Shown after 500 ms of a resting mouse, or at once when a control gets focus from Tab or the arrows; gone on press, scroll or Esc. Shortcuts appear after a middle dot: "Open the Workbench · Ctrl J".
+
+- One `TooltipHost` (in `main.tsx`) serves the whole app. It reads each control's plain `title`, so call sites keep writing `title`; while the tip shows, the title is set aside so the browser's own tooltip does not appear too, and a control whose only name was its title keeps it as an `aria-label` meanwhile.
+- Only controls (buttons, links, tabs, options) get it. A long title on text (a path, a full message) stays the browser's.
+- Touch shows none: a tap is a press.
 
 ## Icons
 

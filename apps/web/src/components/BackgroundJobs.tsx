@@ -135,7 +135,7 @@ export function BackgroundJobs({ workspace, sessionId, onOpenBrowser }: { worksp
     />
   )
   return (
-    <div className="background-jobs menu-root" ref={root}>
+    <div className={`background-jobs menu-root${tasks.length ? '' : ' is-empty'}`} ref={root}>
       <button
         type="button"
         className="icon-button small header-icon"
