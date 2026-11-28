@@ -609,10 +609,9 @@ act, ordered replies per Topic, hand back once, stage table first-match-wins.
 
 ## 12. Open questions
 
-1. **One Desk per account, or Sources on any Project?** Recommended: one Desk
-   per account (the canvas's one conversation), and Projects stay as they are
-   for focused team work. Sources on ordinary Projects can come later with the
-   same packages.
+1. **One Desk per account, or Sources on any Project?** Decided 2026-11-28
+   (owner): one Desk per account. Projects stay as they are for focused team
+   work.
 2. **Name.** The canvas left the product name open (Baton was a favourite);
    the code says Desk. The name only changes UI copy.
 3. **Public URL for webhooks.** A server without one uses polling (GitHub
