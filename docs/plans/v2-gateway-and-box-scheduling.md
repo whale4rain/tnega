@@ -138,14 +138,44 @@ create table lease (
   epoch bigint not null,               -- grows on every new holder: the fencing token
   until timestamptz not null
 );
+create index lease_node on lease (node_id);   -- drop a dead node's keys, list what a node holds
+create index lease_until on lease (until);    -- find expired keys
 ```
+
+`claim()` is one statement, so two nodes never both win:
+
+```sql
+insert into lease (key, node_id, epoch, until)
+values ($key, $me, 1, now() + $ttl)
+on conflict (key) do update
+  set node_id = excluded.node_id, epoch = lease.epoch + 1, until = excluded.until
+  where lease.until < now() or lease.node_id = excluded.node_id
+returning epoch, node_id;   -- no row: someone else holds it, read the owner
+```
+
+Expiry is judged by Postgres's clock (`now()`), never by a node's wall clock.
 
 - TTL 30 s, renewed every 5 s: the numbers the Session lease and the local
   lock file already use.
+- **Local deadline.** A node never compares its wall clock with `until`. When
+  a claim or renewal returns, it sets its own deadline on the monotonic clock:
+  `sent_at_monotonic + ttl − margin` (margin 5 s), measured from when the
+  request was sent, so a slow answer only shortens it. Past that deadline it
+  stops acting on the key, even if Postgres would still say it holds it.
+  Clock skew between nodes and the database then cannot make two nodes act at
+  once.
 - **Fencing.** `epoch` increases with every new holder. Writes that matter
   carry it: a Session append also checks `lease_owner`, and box starts and
   pauses check the box lease epoch in the same transaction, so a node that
   froze and woke up after its lease moved cannot act on stale belief.
+- **Fencing outside Postgres.** `boxd` acts outside the database, so every
+  state-changing call (`start`, `pause`, `stop`, `freeze`, `thaw`) carries the
+  box lease epoch. `boxd` keeps the highest epoch it has seen per box and
+  refuses a call with a lower one (`STALE_EPOCH`). A node that stalled and
+  woke after its lease moved can then not pause or freeze a box another node
+  now drives. E2B has no such field, so for E2B boxes the node re-checks the
+  epoch in Postgres right before each call; the remaining window is one API
+  call long, and every E2B call is idempotent.
 - The super-agent plan's singleton listeners use `hold()`; its webhook
   ingress needs no lease at all (any node verifies, writes an idempotent
   trigger row and `NOTIFY`s).
@@ -212,7 +242,7 @@ depends on it.
 | `MachinePool.busy` (lease count) | `machine_lease (machine_id, holder, epoch, until)` rows; a box is idle when it has none. Holders renew like any lease |
 | `idleTimers` | the control loop: `select … from machine where state = 'running' and idle_since < now() - $idle for update skip locked` |
 | `locks` (per box) and `room` (host cap) | `select … for update` on the `machine` row and on its `box_host` row, in the transaction that decides |
-| `policies` (egress keys) | `box_egress (token_hash, machine_id, policy jsonb)`; the box host's proxy reads it through a node's internal `/egress-policy` (it holds no database or master key) and caches for 30 s; `NOTIFY egress_changed` drops the cache when a secret changes |
+| `policies` (egress keys) | `box_egress (token_hash, machine_id, workspace)`: no policy and no secret in the row. The box host's proxy asks a node's mTLS-only `/egress-policy` with the token hash; that node builds the policy on demand: allowed hosts from the environment, key values unsealed from the secret vault (`TNEGA_MASTER_KEY`, as today). Secrets stay sealed at rest in Postgres. The proxy keeps the answer in memory only, for 30 s; `NOTIFY egress_changed` drops it when a secret or the environment changes |
 | `maxRunning` per process | `box_host (id, kind, address, capacity jsonb, used jsonb, heartbeat_at, draining)`: the budgets of §3.4 per host |
 | `residentAgents`, `activeRuns`, `projectHosts` | stay in memory, keyed by the lease the node holds; dropped when the lease is lost |
 | `ApprovalBroker` | a pending approval is already a Session event; the answer is forwarded to the owner like any request |
@@ -232,9 +262,9 @@ depends on it.
 - **Postgres down.** Nodes stop claiming and appending; live turns finish
   their current model call and stop. No split brain, because every
   meaningful write checks a lease epoch inside Postgres.
-- **Split network.** A node that cannot renew stops serving its keys when its
-  lease runs out (it checks the clock against `until` before each action),
-  before another node can claim them.
+- **Split network.** A node that cannot renew stops serving its keys at its
+  local monotonic deadline (§2.3), which falls at least the margin before
+  Postgres lets another node claim them.
 
 ### 2.9 Security
 
@@ -245,13 +275,14 @@ depends on it.
   principal header from the load balancer.
 - `boxd`'s network door accepts node certificates only and keeps its existing
   narrow method list (`start`, `pause`, `stop`, `status`, plus `freeze`,
-  `thaw`, `stats` from §3).
+  `thaw`, `stats` from §3). State-changing calls carry the lease epoch
+  (§2.3).
 
 ### 2.10 Build order
 
 | Step | Delivers | Proof |
 |---|---|---|
-| G1 | `ctx.leases` + `leases-pg`, `node` heartbeat table | PGlite tests: claim race, expiry, epoch fencing, `hold()` failover |
+| G1 | `ctx.leases` + `leases-pg`, `node` heartbeat table | PGlite tests: claim race, expiry, epoch fencing, `hold()` failover, a node whose clock runs ahead or behind the database never acts past its deadline |
 | G2 | Box pool state in Postgres (§2.7), still one node | Today's machine-pool tests pass; a second pool on the same database never pauses a busy box |
 | G3 | Owner routing and forwarding (§2.4), signed principal | Two nodes on one Postgres in a code-layer test: a turn started on A and steered through B |
 | G4 | Daemon splice (§2.6), durable SSE from any node (§2.5) | Kill the owner mid-turn: the box daemon lands on B, the turn resumes, the client stream has no gap |
@@ -332,18 +363,19 @@ timeline. "Memory" is resident GiB-hours and "slots" is time a box occupies a
 run slot, both relative to holding the box for the whole run (today). "Wait"
 is time the agent waits for a box to wake, per run (runs average about 22 minutes).
 Policies: **sleep** after `thr` seconds of model wait (ski rental), wake when
-the answer ends; **+prewake** wakes when the tool call starts streaming;
+the answer ends; **+prewake** wakes when the tool call starts streaming, and a
+tool call that starts before `thr` cancels the pending sleep;
 **oracle** knows each call's length (the ceiling). Box memory 1 GiB.
 
 | Mechanism | Policy | Memory | Slots | Wait / run | Sleeps / run |
 |---|---|---|---|---|---|
 | Freeze | sleep, thr 0 | 100 % | **51 %** | 2.1 s | 69 |
-| Freeze | sleep + prewake, thr 0 | 100 % | **60 %** | **0 s** | 69 |
+| Freeze | sleep + prewake, thr 0 | 100 % | **60 %** | **0 s** | 68 |
 | Freeze | oracle | 100 % | 51 % | 0 s | 69 |
-| gVisor checkpoint (estimated 1 s/GiB + 0.3 s, 0.5 s resume) | sleep + prewake, thr 0 | 66 % | 66 % | 5.1 s | 69 |
-| gVisor checkpoint (estimated) | sleep + prewake, thr 10 | 84 % | 84 % | 3.5 s | 18 |
+| gVisor checkpoint (estimated 1 s/GiB + 0.3 s, 0.5 s resume) | sleep + prewake, thr 0 | 66 % | 66 % | 5.1 s | 68 |
+| gVisor checkpoint (estimated) | sleep + prewake, thr 10 | 84 % | 84 % | 1.5 s | 14 |
 | gVisor checkpoint (estimated) | oracle | 60 % | 60 % | 0 s | 60 |
-| E2B pause (docs: 4 s/GiB, 1 s resume) | sleep + prewake, thr 10 | 87 % | 87 % | 21 s | 18 |
+| E2B pause (docs: 4 s/GiB, 1 s resume) | sleep + prewake, thr 10 | 87 % | 87 % | 10 s | 14 |
 | E2B pause | oracle | 70 % | 70 % | 0 s | 32 |
 
 Read:
@@ -353,7 +385,7 @@ Read:
   streaming. It is the change to make first.
 - **Writing memory out per model call is a poor trade during a turn.** Even
   an oracle saves only 30–40 % of memory, and a real policy pays seconds of
-  wait per run; on E2B it costs 20 s or more per run for ~13 % memory. Keep
+  wait per run; on E2B it costs 10 s or more per run for ~13 % memory. Keep
   checkpoints for long waits.
 - Memory, not CPU, then becomes the ceiling. The cheap lever there is
   **squeezing** dozing boxes (compressed swap) under memory pressure, which
@@ -394,10 +426,46 @@ Rules that keep this safe:
 - A hold (background process, open stream, terminal) blocks doze and sleep,
   as it blocks the lease release today. A dev server the person is looking at
   keeps its box hot.
-- A dozing box's daemon sends no heartbeats. The node marks the link as
-  dozing and suspends the 30 s lost timeout
-  (`HEARTBEAT_TIMEOUT_MS`, `packages/daemon/protocol/src/methods.ts:18`) for
-  it; thaw restarts the clock. The TCP connection stays open.
+- **Heartbeats on both ends.** A frozen daemon sends no heartbeats, and the
+  check runs on both peers: each `Peer` closes the link when
+  `Date.now() - lastHeard` passes 30 s (`packages/daemon/protocol/src/peer.ts:166–176`,
+  `HEARTBEAT_TIMEOUT_MS` in `methods.ts:18`; the Go daemon mirrors it). The
+  host's clock keeps running while the box is frozen, so after a doze longer
+  than 30 s the daemon's first timer tick would close the link itself.
+  Two changes, both needed:
+  - **`$/doze` notification.** Before it freezes a box, the node sends
+    `$/doze` and suspends its own timeout for that link. The daemon answers
+    by suspending its timeout check until it next hears anything; on thaw the
+    node sends a heartbeat at once, which resets `lastHeard` on the daemon.
+    The node dozes only daemons that announce a `doze` capability in the
+    handshake; an older daemon is never frozen.
+  - **Suspension guard.** A timer tick that arrives much later than its
+    interval (more than twice `HEARTBEAT_INTERVAL_MS` since the last tick)
+    means this process was frozen, not that the peer went silent. The tick
+    then resets `lastHeard` and waits one more timeout instead of closing.
+    This covers a `$/doze` lost in a race and a freeze the node did not
+    announce (a host suspend), on either side.
+
+  The TCP connection stays open across a doze. A doze ends with a
+  checkpoint (Asleep) only after the node has stopped expecting heartbeats
+  from that link; the daemon then redials as it does today.
+- **The Workbench never wakes a dozing box.** Files in a box change only
+  while a tool runs, or while a hold (background process, terminal) is open,
+  and a hold keeps the box hot. So the Workbench's polling (`/api/files`,
+  `/api/changes`, every few seconds while open) can be served without the
+  box:
+  - gVisor boxes that mount the host folder (`hostWorkspace`): the node reads
+    the folder on the host, as today. The box is not touched.
+  - Boxes that keep their own volume (E2B, and later Firecracker doze): at the
+    end of each `tool` phase the node takes a snapshot of the file list and
+    the change summary over the daemon while the box is still hot, and serves
+    polls from it while the box dozes or sleeps. `peek` reports a dozing box
+    as not live, so a poll never sends a call to a frozen daemon (which would
+    hang until thaw).
+  - Opening a file's contents, or a terminal, is a person's action: it thaws
+    the box at a person's priority, holds it while the call runs, and lets it
+    doze again afterwards. It never wakes an asleep box; that still waits for
+    the next run, as `peek` does today.
 - Prewake needs a generic stream event from the model service: a
   `tool_call_start` (name and id, before the arguments) next to today's
   `message_delta` and `reasoning_delta` (`packages/agent/src/types.ts:74–83`).
@@ -480,7 +548,7 @@ Sources: [E2B persistence](https://docs.e2b.dev/sandbox/persistence),
 | S1 | Phase tracker + metrics table + admin strip (no behaviour change) | Code-layer tests on the tracker; a week of real numbers |
 | S2 | `try:boxes bench`; simulator profiles from it | Bench JSON from the gVisor host |
 | S3 | Two budgets in the pool (memory, active slots); `TNEGA_BOX_MAX` becomes a memory budget default | A fourth run starts on a host with free memory while three wait on the model |
-| S4 | `freeze` / `thaw` in `machine-gvisor` and boxd; doze in `model` and `person` phases; heartbeat suspension; `tool_call_start` prewake | Wake wait p95 < 200 ms in `try:v2`; a frozen box's background loop gets no CPU |
+| S4 | `freeze` / `thaw` in `machine-gvisor` and boxd (epoch-fenced); doze in `model` and `person` phases; `$/doze` + suspension guard in both daemons' `Peer`; Workbench snapshots; `tool_call_start` prewake | Wake wait p95 < 200 ms in `try:v2`; a frozen box's background loop gets no CPU; a 2-minute doze keeps the same daemon link; a stale-epoch freeze is refused |
 | S5 | Squeeze and pressure-driven sleep | Host-layer test filling memory: boxes squeeze, then checkpoint, none is killed |
 
 S1–S3 do not depend on the gateway; G2 (§2.10) and S3 touch the same pool

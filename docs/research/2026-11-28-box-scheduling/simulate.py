@@ -1,7 +1,8 @@
 """Replay real agent timelines against box sleep policies.
 
 Input: the per-step timings of the Terminal-Bench 4 run (2026-10-24, DeepSeek,
-75 runs, 5,168 model calls). Each step has `ts` (when the model answer ended)
+75 runs; the 74 with more than one step give 5,093 model-to-tool cycles).
+Each step has `ts` (when the model answer ended)
 and `ms` (how long the model call took), so a run is an alternating timeline:
 
     model call -> tool calls (box busy) -> model call -> ...
@@ -71,6 +72,9 @@ def simulate(runs, mem_gib, profile, policy, threshold):
             if policy == 'oracle':
                 # Knows the call's length: sleeps only when it pays, wakes just in time.
                 go = model > threshold + pause + resume
+            elif policy == 'sleep+prewake':
+                # A tool call that starts streaming before the threshold cancels the pending sleep.
+                go = model - lead > threshold
             else:
                 # Ski rental: stay up for `threshold` s of model wait, then sleep.
                 go = model > threshold
@@ -100,8 +104,15 @@ def main(argv):
     if len(argv) < 2:
         print(__doc__)
         return 2
-    runs = json.load(open(argv[1]))
-    mem = float(argv[argv.index('--mem-gib') + 1]) if '--mem-gib' in argv else 1.0
+    mem = 1.0
+    if '--mem-gib' in argv:
+        at = argv.index('--mem-gib') + 1
+        if at >= len(argv):
+            print('--mem-gib needs a value, for example --mem-gib 1')
+            return 2
+        mem = float(argv[at])
+    with open(argv[1]) as file:
+        runs = json.load(file)
     n = sum(1 for _ in timelines(runs))
     base_res, base_slot, _, _ = simulate(runs, mem, (0, 0, 0, True), 'hold', 0)
     print(f'{n} runs, box memory {mem} GiB')
