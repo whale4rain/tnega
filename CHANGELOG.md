@@ -16,6 +16,7 @@ pull requests and moves entries into a version only when it ships.
 
 | Version | Audited range | Commits |
 | --- | --- | ---: |
+| 0.5.8-beta.3 | [`v0.5.8-beta.2...v0.5.8-beta.3`](https://github.com/whale4rain/tnega/compare/v0.5.8-beta.2...v0.5.8-beta.3) | 25 |
 | 0.5.8-beta.2 | [`v0.5.8-beta.1...v0.5.8-beta.2`](https://github.com/whale4rain/tnega/compare/v0.5.8-beta.1...v0.5.8-beta.2) | 20 |
 | 0.5.8-beta.1 | [`v0.5.7...v0.5.8-beta.1`](https://github.com/whale4rain/tnega/compare/v0.5.7...v0.5.8-beta.1) | 50 |
 | 0.5.7 | [`v0.5.6...v0.5.7`](https://github.com/whale4rain/tnega/compare/v0.5.6...v0.5.7) | 95 |
@@ -74,6 +75,20 @@ Use `git log <previous-actual-tag>..<release-tag>` for the full changelog audit;
 compare links provide a convenient browser view of the boundaries.
 
 ## Unreleased
+
+## [0.5.8-beta.3](https://github.com/whale4rain/tnega/releases/tag/v0.5.8-beta.3) — 2026-11-29
+
+### Features
+
+- **Desktop connection to a tnega server.** Added **Settings → Connection** in the desktop app to sign in or pair with a remote `tnega server` (and switch back to local) with trusted-origin navigation checks, plus `GET /api/info` capability discovery (keeping `folderPicker` disabled behind server auth and reverse proxies) and `GET`/`POST /api/folders` for browsing and creating folders inside a workspace boundary.
+- **Go daemon (`tnega-daemon`).** Added a standalone static Go build of `tnega daemon` speaking the same JSON-RPC protocol and flags (including `--pipes` for box MCP servers); opt in locally via `--go` / `TNEGA_DAEMON_IMPL=go` or for server boxes via `TNEGA_BOX_DAEMON=go` when templates include `tnega-daemon`. `--browser` and `--computer` stay on the Node daemon.
+- **One-purpose Web controls, phone layout, and sturdier menus & dialogs.** Split composer **Mode**, **Model**, and **Effort** controls and header **Access** / **Approvals** menus (folding into one **Session settings** sheet on phones), added screen-aware flip/typeahead/bottom-sheet menus, Tab-trapped stacking dialogs, and a single ink `TooltipHost`.
+- **Umbrella look for `tnega tui`.** Updated the terminal client header to the pixel umbrella mark, switched the default theme to monochrome ink with hand-mark status glyphs (`◉ ◐ ◌ ✓ ✗`), and kept colour in the weather strip.
+
+### Other
+
+- Added architecture and planning docs for the super-agent Desk backend (`docs/adr/0019-super-agent-desk.md`, `docs/plans/super-agent-backend.md`) and v2 gateway & box scheduling (`docs/plans/v2-gateway-and-box-scheduling.md`, simulator script), plus refreshed Umbrella UI specs and screenshots.
+- Box upgrade note: set `TNEGA_BOX_DAEMON=go` after rebuilding the E2B template or gVisor rootfs with `TNEGA_DAEMON_GO`; templates without `tnega-daemon` fall back to `tnega daemon`.
 
 ## [0.5.8-beta.2](https://github.com/whale4rain/tnega/releases/tag/v0.5.8-beta.2) — 2026-11-26
 
