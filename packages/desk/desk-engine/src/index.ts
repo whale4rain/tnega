@@ -508,8 +508,9 @@ class DeskEngine extends DeskService {
     const next = (await tx.outbox(message.workId))
       .filter(other => other.topicId === message.topicId && other.status === 'pending' && other.queuedAt > message.queuedAt)
       .sort((a, b) => a.queuedAt - b.queuedAt)[0]
-    // The message's own key: while its first effect still waits for a retry, this adds nothing.
-    if (next) await tx.enqueue({ kind: DESK_EFFECTS.reply, key: deskEffectKey(tx.deskId, 'reply', next.id), payload: { deskId: tx.deskId, messageId: next.id } })
+    // A key of its own: the next message's first effect may still be finishing, and an
+    // enqueue under that key would be dropped. The send lease keeps two effects from both sending.
+    if (next) await tx.enqueue({ kind: DESK_EFFECTS.reply, key: deskEffectKey(tx.deskId, 'reply', next.id, 'after', message.id), payload: { deskId: tx.deskId, messageId: next.id } })
   }
 
   /**
@@ -689,12 +690,15 @@ class DeskEngine extends DeskService {
   }
 
   async stop(deskId: string, workId: string, by: string, reason?: string): Promise<WorkView> {
-    return await this.store.atomic(deskId, async tx => {
+    const view = await this.store.atomic(deskId, async tx => {
       const work = await tx.work(workId)
       if (!work) throw new DeskError(`no Work ${workId}`, 'DESK_NOT_FOUND')
       if (!work.ended) await this.end(tx, work, { by, outcome: 'stopped', ...(reason ? { reason } : {}) })
       return await this.view(tx, work)
     })
+    // Its thread's halt goes out now, not at the next pass.
+    this.kick()
+    return view
   }
 
   async works(deskId: string): Promise<WorkView[]> {
