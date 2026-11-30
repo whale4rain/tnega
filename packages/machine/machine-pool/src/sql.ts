@@ -68,3 +68,8 @@ export function millis(row: unknown, column: string): number {
   if (typeof value === 'string') return new Date(value).getTime()
   throw new TypeError(`column ${column} is not a time`)
 }
+
+export function flag(row: unknown, column: string): boolean {
+  const value = field(row, column)
+  return value === true || value === 't'
+}

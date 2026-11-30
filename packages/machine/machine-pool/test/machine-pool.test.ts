@@ -10,6 +10,7 @@ import type { DaemonLink } from '@tnega/daemon-protocol'
 import { daemons, type DaemonRegistry } from '@tnega/daemons'
 import { createRootCertificate } from '@tnega/egress-proxy'
 import { MachineService, type BoxSpec, type MachineRef, type MachineState } from '@tnega/machine'
+import { MemoryLeaseBoard, leasesMemory } from '@tnega/leases-memory'
 import { machinePool, MachinePoolError, type MachinePool, type MachinePoolConfig } from '../src/index.js'
 
 /** Which link served each call, by the order links were made: a call never needs an answer here. */
@@ -48,11 +49,11 @@ interface Box { key: string; spec: BoxSpec; state: MachineState; token: string; 
  */
 class FakeMachines extends MachineService {
   readonly kind = 'fake'
-  readonly boxes = new Map<string, Box>()
   readonly calls: string[] = []
   connect = true
 
-  constructor(ctx: Context, private readonly accounts: AccountService, private readonly registry: DaemonRegistry) {
+  /** `boxes`: shared by two nodes' Providers on one box host. */
+  constructor(ctx: Context, private readonly accounts: AccountService, private readonly registry: DaemonRegistry, readonly boxes = new Map<string, Box>()) {
     super(ctx)
   }
 
@@ -366,8 +367,8 @@ describe('machine pool after a restart', () => {
     const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
     lease.release()
     // The server stops (timers gone) and comes back after the box has been idle long enough.
-    pool.dispose()
-    await db.query(`update machine set last_used = now() - interval '2 minutes'`)
+    await pool.dispose()
+    await db.query(`update machine set last_used = now() - interval '2 minutes', idle_since = now() - interval '2 minutes'`)
     // What a new pool does at mount.
     await pool.restore()
     await new Promise(resolve => setTimeout(resolve, 50))
@@ -460,5 +461,81 @@ describe('machine pool meter', () => {
     expect(pool.metrics().transitions.map(entry => entry.kind).sort()).toEqual(['pause', 'resume', 'start', 'stop'])
     await pool.flushMetrics()
     expect(pool.meter.phase(lease.machineId)).toBeUndefined()
+  })
+})
+
+describe('machine pool shared by several nodes (v2 gateway §2.7)', () => {
+  /** A second server process on the same database: its own context, daemons and Provider handle. */
+  async function secondNode(config: Partial<MachinePoolConfig> = {}, setup?: (other: Context) => Promise<void>): Promise<{ pool: MachinePool; machines: FakeMachines; ctx: Context }> {
+    const other = new Context()
+    await other.plugin(accountsPg, { sql: db })
+    await other.plugin(daemons)
+    await setup?.(other)
+    const otherMachines = new FakeMachines(other, other.get('accounts'), other.get('daemons'), machines.boxes)
+    await other.plugin(machinePool, { sql: db, serverUrl: 'ws://10.0.0.5:7777/daemon', plainServer: true, template: 'tnega-box', connectTimeoutMs: 2_000, ...config })
+    nodes.push(other)
+    return { pool: other.get('machinePool'), machines: otherMachines, ctx: other }
+  }
+  const nodes: Context[] = []
+  afterEach(async () => {
+    for (const node of nodes.splice(0)) await node.fiber.dispose()
+  })
+
+  it('never pauses a box another node holds a lease on', async () => {
+    const pool = await openPool()
+    const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+    await db.query(`update machine set idle_since = now() - interval '1 hour', last_used = now() - interval '1 hour'`)
+    const other = await secondNode({ idlePauseMs: 1 })
+    await other.pool.pause(lease.machineId)
+    expect(await other.pool.pauseIdle()).toBe(0)
+    expect((await pool.row(lease.machineId))?.state).toBe('running')
+    expect(other.machines.calls.filter(call => call.startsWith('pause'))).toEqual([])
+    lease.release()
+  })
+
+  it('lets a dead node\'s lease run out, then pauses the box as idle', async () => {
+    const pool = await openPool()
+    const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+    // The node holding the lease dies: its row stays, nobody renews it.
+    await db.query(`update machine_lease set until = now() - interval '2 minutes'`)
+    await db.query(`update machine set last_used = now() - interval '1 hour'`)
+    const other = await secondNode({ idlePauseMs: 60_000 })
+    expect(await other.pool.pauseIdle()).toBe(1)
+    expect((await pool.row(lease.machineId))?.state).toBe('paused')
+  })
+
+  it('counts boxes started by any node against the host cap', async () => {
+    const pool = await openPool({ maxRunning: 1, host: 'h1' })
+    const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+    const other = await secondNode({ maxRunning: 1, host: 'h1' })
+    const otherDir = await mkdtemp(join(tmpdir(), 'tnega-pool-b-'))
+    try {
+      await expect(other.pool.acquire({ accountId: mia.id, workspace: otherDir })).rejects.toMatchObject({ code: 'POOL_FULL' })
+      // On another host there is room.
+      const elsewhere = await secondNode({ maxRunning: 1, host: 'h2' })
+      const second = await elsewhere.pool.acquire({ accountId: mia.id, workspace: otherDir })
+      expect(second.machineId).not.toBe(lease.machineId)
+      second.release()
+    } finally {
+      lease.release()
+      await rm(otherDir, { recursive: true, force: true })
+    }
+  })
+
+  it('lets only the node that owns a box (ctx.leases) start or pause it', async () => {
+    const board = new MemoryLeaseBoard()
+    await ctx.plugin(leasesMemory, { board, nodeId: 'node-a' })
+    const pool = await openPool()
+    const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+    lease.release()
+    const other = await secondNode({}, async node => { await node.plugin(leasesMemory, { board, nodeId: 'node-b' }) })
+    await expect(other.pool.acquire({ accountId: mia.id, workspace: dir })).rejects.toMatchObject({ code: 'BOX_ELSEWHERE' })
+    await other.pool.pause(lease.machineId)
+    expect((await pool.row(lease.machineId))?.state).toBe('running')
+    // Once the owner pauses it, the box is anyone's.
+    await pool.pause(lease.machineId)
+    const taken = await other.pool.acquire({ accountId: mia.id, workspace: dir })
+    expect(taken.machineId).toBe(lease.machineId)
+    taken.release()
   })
 })
