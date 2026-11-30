@@ -93,7 +93,9 @@ export class BoxMeter {
   private readonly boxes = new Map<string, Track>()
   private recent: BoxTransition[] = []
   private pending: BoxTransition[] = []
-  private slotWaits: number[] = []
+  private slotWaits: Array<{ ms: number; waited: boolean }> = []
+  /** Flushes run one at a time, so two never write the same time twice. */
+  private flushing: Promise<void> = Promise.resolve()
 
   constructor(private readonly now: () => number = Date.now) {}
 
@@ -149,8 +151,8 @@ export class BoxMeter {
   }
 
   /** How long a call waited for an active slot. */
-  slotWaited(ms: number): void {
-    this.slotWaits.push(Math.max(0, Math.round(ms)))
+  slotWaited(ms: number, waited: boolean): void {
+    this.slotWaits.push({ ms: Math.max(0, Math.round(ms)), waited })
     if (this.slotWaits.length > RECENT_TRANSITIONS) this.slotWaits = this.slotWaits.slice(-RECENT_TRANSITIONS)
   }
 
@@ -185,13 +187,19 @@ export class BoxMeter {
       if (!times.length) continue
       transitions.push({ kind, count: times.length, p50: percentile(times, 0.5), p95: percentile(times, 0.95), max: times.at(-1) ?? 0 })
     }
-    const waits = [...this.slotWaits].sort((a, b) => a - b)
-    const slotWait = { count: waits.length, waited: waits.filter(ms => ms > 0).length, p95: percentile(waits, 0.95), max: waits.at(-1) ?? 0 }
+    const waits = this.slotWaits.map(entry => entry.ms).sort((a, b) => a - b)
+    const slotWait = { count: waits.length, waited: this.slotWaits.filter(entry => entry.waited).length, p95: percentile(waits, 0.95), max: waits.at(-1) ?? 0 }
     return { boxes, transitions, slotWait, dutyCycle: running > 0 ? tool / running : undefined }
   }
 
   /** Write what changed since the last flush: phase time per box and minute, and the transitions. */
   async flush(sql: SqlClient): Promise<void> {
+    const run = this.flushing.catch(() => undefined).then(() => this.flushOnce(sql))
+    this.flushing = run
+    await run
+  }
+
+  private async flushOnce(sql: SqlClient): Promise<void> {
     const minute = new Date(Math.floor(this.now() / 60_000) * 60_000).toISOString()
     const transitions = this.pending
     this.pending = []
@@ -202,8 +210,10 @@ export class BoxMeter {
       let any = false
       for (const phase of BOX_PHASES) {
         delta[phase] = track.totals[phase] - track.flushed[phase]
-        if (delta[phase] > 0) any = true
+        // `cold` has no column: time spent cold alone writes no row.
+        if (delta[phase] > 0 && phase !== 'cold') any = true
       }
+      if (!any) track.flushed.cold = track.totals.cold
       if (any) rows.push({ id, delta, track })
     }
     try {
@@ -271,7 +281,7 @@ export interface MeteredLinkHooks {
   onEnd(): void
   /** The host's active slots; calls that work wait for one. */
   slots?: SlotGate
-  onSlotWait?(ms: number): void
+  onSlotWait?(ms: number, waited: boolean): void
 }
 
 /**
@@ -293,8 +303,9 @@ export class MeteredLink implements DaemonLink {
     let giveBack: (() => void) | undefined
     if (slots) {
       const began = performance.now()
-      giveBack = await slots.take(options?.signal)
-      this.hooks.onSlotWait?.(performance.now() - began)
+      const slot = await slots.take(options?.signal)
+      giveBack = slot.release
+      this.hooks.onSlotWait?.(performance.now() - began, slot.waited)
     }
     this.hooks.onStart()
     try {

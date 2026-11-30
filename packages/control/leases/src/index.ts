@@ -114,8 +114,10 @@ export abstract class LeaseService extends Service {
   /**
    * Keep `key` while this node lives, for a singleton (a listener that must
    * run once in the cluster). `run` starts when the lease is won and gets a
-   * signal that aborts as soon as the lease is lost or the hold stops; after a
-   * loss the hold tries to win the key again. The returned function stops the
+   * signal that aborts as soon as the lease is lost, its deadline passes, or
+   * the hold stops; after a loss the hold tries to win the key again. If `run`
+   * returns by itself, the lease is released and, after `renewMs`, claimed
+   * again to start `run` once more. The returned function stops the
    * hold, waits for `run` to settle, and releases the lease.
    */
   hold(key: string, run: (signal: AbortSignal, grant: LeaseGrant) => Promise<void>, options: HoldOptions = {}): () => Promise<void> {
@@ -123,10 +125,13 @@ export abstract class LeaseService extends Service {
     const claimOptions: ClaimOptions = options.ttlMs === undefined ? {} : { ttlMs: options.ttlMs }
     let stopped = false
     let wake: (() => void) | undefined
-    const sleep = (ms: number): Promise<void> => new Promise(resolve => {
-      const timer = setTimeout(() => { wake = undefined; resolve() }, ms)
-      wake = () => { clearTimeout(timer); wake = undefined; resolve() }
-    })
+    const sleep = (ms: number): Promise<void> => {
+      if (stopped) return Promise.resolve()
+      return new Promise(resolve => {
+        const timer = setTimeout(() => { wake = undefined; resolve() }, ms)
+        wake = () => { clearTimeout(timer); wake = undefined; resolve() }
+      })
+    }
     const loop = async (): Promise<void> => {
       while (!stopped) {
         let result: ClaimResult
@@ -140,25 +145,49 @@ export abstract class LeaseService extends Service {
           await sleep(renewMs)
           continue
         }
+        if (stopped) {
+          await this.release(result.grant).catch(() => undefined)
+          break
+        }
         let grant = result.grant
         const abort = new AbortController()
-        const running = run(abort.signal, grant).catch(() => undefined)
-        let lost = false
-        while (!stopped && !lost) {
+        // The deadline is kept by a timer, not by the renew loop: a renewal that
+        // hangs past it cannot keep `run` going.
+        let deadline: NodeJS.Timeout | undefined
+        const arm = (): void => {
+          if (deadline) clearTimeout(deadline)
+          deadline = setTimeout(() => {
+            abort.abort(new LeaseLostError(`lease ${key} passed its deadline`))
+            wake?.()
+          }, Math.max(0, grant.deadline - this.monotonic()))
+        }
+        arm()
+        let ended = false
+        const running = run(abort.signal, grant).catch(() => undefined).then(() => {
+          ended = true
+          wake?.()
+        })
+        while (!stopped && !ended && !abort.signal.aborted) {
           await sleep(Math.max(0, Math.min(renewMs, grant.deadline - this.monotonic())))
-          if (stopped) break
-          if (!this.valid(grant)) break
+          if (stopped || ended || abort.signal.aborted || !this.valid(grant)) break
           try {
             const renewed = await this.renew(grant, claimOptions)
-            if (renewed) grant = renewed
-            else lost = true
+            if (!renewed) break
+            if (abort.signal.aborted) break
+            grant = renewed
+            arm()
           } catch {
             // The store did not answer: keep going until the deadline passes.
           }
         }
-        abort.abort(new LeaseLostError(`lease ${key} ${stopped ? 'released' : 'lost'}`))
+        if (deadline) clearTimeout(deadline)
+        if (!abort.signal.aborted) {
+          abort.abort(new LeaseLostError(`lease ${key} ${stopped ? 'released' : ended ? 'ended' : 'lost'}`))
+        }
         await running
-        if (stopped) await this.release(grant).catch(() => undefined)
+        // Stopped, or `run` returned by itself: let the key go. After a loss, claim again.
+        if (stopped || ended) await this.release(grant).catch(() => undefined)
+        if (ended && !stopped) await sleep(renewMs)
       }
     }
     const done = loop()

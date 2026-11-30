@@ -173,6 +173,13 @@ export function defaultBoxMemoryBudgetMb(totalBytes = totalmem()): number {
   return Math.max(DEFAULT_BOX_MEMORY_MB, Math.floor((totalBytes / 2 ** 20 - 1024) * 0.75))
 }
 
+/** A whole number of at least 1, or the fallback when unset. */
+function wholePositive(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const value = positive(env, name, fallback)
+  if (!Number.isInteger(value)) throw new Error(`${name} must be a whole number of at least 1`)
+  return value
+}
+
 function positive(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
   const raw = env[name]?.trim()
   if (!raw) return fallback
@@ -216,8 +223,8 @@ export async function machinesSpecFromEnv(env: NodeJS.ProcessEnv, host: Machines
     template: env.TNEGA_BOX_TEMPLATE?.trim() || 'tnega-box',
     network,
     ...(daemon === 'go' ? { daemon } : {}),
-    ...(env.TNEGA_BOX_MAX?.trim() ? { maxRunning: positive(env, 'TNEGA_BOX_MAX', 3) } : {}),
-    ...(env.TNEGA_BOX_SLOTS?.trim() ? { activeSlots: Math.floor(positive(env, 'TNEGA_BOX_SLOTS', 1)) } : {}),
+    ...(env.TNEGA_BOX_MAX?.trim() ? { maxRunning: wholePositive(env, 'TNEGA_BOX_MAX', 3) } : {}),
+    ...(env.TNEGA_BOX_SLOTS?.trim() ? { activeSlots: wholePositive(env, 'TNEGA_BOX_SLOTS', 1) } : {}),
     idlePauseMs: positive(env, 'TNEGA_BOX_IDLE_MINUTES', 10) * 60_000,
     reclaimAfterMs: positive(env, 'TNEGA_BOX_RECLAIM_DAYS', 7) * 24 * 3_600_000,
     ...(network === 'egress'
@@ -233,7 +240,7 @@ export async function machinesSpecFromEnv(env: NodeJS.ProcessEnv, host: Machines
       // The box reaches the gateway over its own link to this host, never past it.
       pool: {
         ...pool,
-        memoryBudgetMb: Math.floor(positive(env, 'TNEGA_BOX_MEMORY_MB', defaultBoxMemoryBudgetMb())),
+        memoryBudgetMb: wholePositive(env, 'TNEGA_BOX_MEMORY_MB', defaultBoxMemoryBudgetMb()),
         serverUrl,
         plainServer: serverUrl.startsWith('ws://'),
         hostWorkspace: true,

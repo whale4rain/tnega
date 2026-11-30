@@ -51,6 +51,8 @@ describe('boxes from the server settings', () => {
     const set = (await machinesSpecFromEnv({ ...base, TNEGA_BOX_MEMORY_MB: '6144', TNEGA_BOX_SLOTS: '4' }, host(dir)))?.pool
     expect(set).toMatchObject({ memoryBudgetMb: 6144, activeSlots: 4 })
     await expect(machinesSpecFromEnv({ ...base, TNEGA_BOX_MEMORY_MB: 'lots' }, host(dir))).rejects.toThrow(/TNEGA_BOX_MEMORY_MB/)
+    await expect(machinesSpecFromEnv({ ...base, TNEGA_BOX_SLOTS: '0.5' }, host(dir))).rejects.toThrow(/TNEGA_BOX_SLOTS must be a whole number/)
+    await expect(machinesSpecFromEnv({ ...base, TNEGA_BOX_MEMORY_MB: '0.5' }, host(dir))).rejects.toThrow(/TNEGA_BOX_MEMORY_MB must be a whole number/)
     // 8 GiB: 1 GiB for the server, three quarters of the rest.
     expect(defaultBoxMemoryBudgetMb(8 * 2 ** 30)).toBe(5376)
     expect(defaultBoxMemoryBudgetMb(2 ** 30)).toBe(768)

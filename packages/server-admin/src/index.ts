@@ -57,7 +57,8 @@ export interface AdminOverview {
   people: AdminPerson[]
   devices: AdminDevice[]
   /** Absent when this server runs no boxes. */
-  boxes?: { provider: string; maxRunning: number; list: AdminBox[] }
+  /** `maxRunning`: the count cap, absent when the host admits boxes by `memoryBudgetMb` alone. */
+  boxes?: { provider: string; maxRunning?: number; memoryBudgetMb?: number; list: AdminBox[] }
 }
 
 function person(account: Account): AdminPerson {
@@ -91,7 +92,8 @@ export async function adminOverview(accounts: AccountService, daemons: DaemonReg
     ...(pool ? {
       boxes: {
         provider: pool.provider,
-        maxRunning: pool.maxRunning,
+        ...(pool.maxRunning === undefined ? {} : { maxRunning: pool.maxRunning }),
+        ...(pool.memoryBudgetMb === undefined ? {} : { memoryBudgetMb: pool.memoryBudgetMb }),
         list: rows.map(row => ({
           id: row.id,
           accountId: row.accountId,

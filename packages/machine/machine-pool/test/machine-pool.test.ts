@@ -442,9 +442,9 @@ describe('machine pool meter', () => {
     const transitions = await db.query<{ kind: string }>(`select kind from box_transition where machine_id = $1::uuid order by kind`, [id])
     expect(transitions.rows.map(row => row.kind)).toEqual(['pause', 'start'])
 
-    // A second flush adds only what is new.
+    // A second flush adds only what is new, even when two run at once.
     now += 1_000
-    await pool.flushMetrics()
+    await Promise.all([pool.flushMetrics(), pool.flushMetrics()])
     const again = await db.query<{ paused_ms: string }>(`select sum(paused_ms)::text as paused_ms from box_phase where machine_id = $1::uuid`, [id])
     expect(again.rows[0]?.paused_ms).toBe('4000')
     expect((await db.query(`select 1 from box_transition`)).rows).toHaveLength(2)
@@ -531,6 +531,97 @@ describe('machine pool shared by several nodes (v2 gateway §2.7)', () => {
     }
   })
 
+  it('lets go of a box it failed to start, so another node can start it', async () => {
+    const board = new MemoryLeaseBoard()
+    await ctx.plugin(leasesMemory, { board, nodeId: 'node-a' })
+    const pool = await openPool({ maxRunning: 1, host: 'h1' })
+    const busy = await pool.acquire({ accountId: mia.id, workspace: dir })
+    const otherDir = await mkdtemp(join(tmpdir(), 'tnega-pool-b-'))
+    try {
+      await expect(pool.acquire({ accountId: mia.id, workspace: otherDir })).rejects.toMatchObject({ code: 'POOL_FULL' })
+      const other = await secondNode({ maxRunning: 1, host: 'h2' }, async node => { await node.plugin(leasesMemory, { board, nodeId: 'node-b' }) })
+      const started = await other.pool.acquire({ accountId: mia.id, workspace: otherDir })
+      expect(started.machineId).not.toBe(busy.machineId)
+      started.release()
+    } finally {
+      busy.release()
+      await rm(otherDir, { recursive: true, force: true })
+    }
+  })
+
+  it('touches no lease row or idle clock of a box another node owns', async () => {
+    const board = new MemoryLeaseBoard()
+    await ctx.plugin(leasesMemory, { board, nodeId: 'node-a' })
+    const pool = await openPool()
+    const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+    lease.release()
+    await pool.dispose()
+    const before = await db.query<{ idle_since: string }>(`select idle_since::text as idle_since from machine`)
+    const other = await secondNode({}, async node => { await node.plugin(leasesMemory, { board, nodeId: 'node-b' }) })
+    await expect(other.pool.acquire({ accountId: mia.id, workspace: dir })).rejects.toMatchObject({ code: 'BOX_ELSEWHERE' })
+    await expect(other.pool.stop(lease.machineId)).rejects.toMatchObject({ code: 'BOX_ELSEWHERE' })
+    expect((await db.query(`select 1 from machine_lease where until > now()`)).rows).toHaveLength(0)
+    expect((await db.query<{ idle_since: string }>(`select idle_since::text as idle_since from machine`)).rows).toEqual(before.rows)
+    expect((await pool.row(lease.machineId))?.state).toBe('running')
+  })
+
+  it('makes room with an idle box it can pause when another node owns the oldest one', async () => {
+    const board = new MemoryLeaseBoard()
+    await ctx.plugin(leasesMemory, { board, nodeId: 'node-a' })
+    const pool = await openPool({ maxRunning: 2, host: 'h1' })
+    const other = await secondNode({ maxRunning: 2, host: 'h1' }, async node => { await node.plugin(leasesMemory, { board, nodeId: 'node-b' }) })
+    const dirs = await Promise.all([0, 1, 2].map(index => mkdtemp(join(tmpdir(), `tnega-pool-v${index}-`))))
+    try {
+      // The oldest idle box belongs to node B; the newer one to node A.
+      const theirs = await other.pool.acquire({ accountId: mia.id, workspace: dirs[0] ?? '' })
+      theirs.release()
+      const mine = await pool.acquire({ accountId: mia.id, workspace: dirs[1] ?? '' })
+      mine.release()
+      await Promise.all([pool.dispose(), other.pool.dispose()])
+      await db.query(`update machine set last_used = now() - interval '1 hour' where id = $1::uuid`, [theirs.machineId])
+      const third = await pool.acquire({ accountId: mia.id, workspace: dirs[2] ?? '' })
+      expect((await pool.row(mine.machineId))?.state).toBe('paused')
+      expect((await pool.row(theirs.machineId))?.state).toBe('running')
+      third.release()
+    } finally {
+      await Promise.all(dirs.map(workspace => rm(workspace, { recursive: true, force: true })))
+    }
+  })
+
+  it('leaves boxes idle from when the server stopped, not from when their runs began', async () => {
+    const pool = await openPool()
+    const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+    await db.query(`update machine set last_used = now() - interval '2 hours'`)
+    await pool.dispose()
+    const { rows } = await db.query<{ idle: boolean; last: boolean }>(
+      `select idle_since > now() - interval '1 minute' as idle, last_used > now() - interval '1 minute' as last from machine`,
+    )
+    expect(rows[0]).toEqual({ idle: true, last: true })
+    expect((await db.query(`select 1 from machine_lease`)).rows).toHaveLength(0)
+    lease.release()
+  })
+
+  it('waits for a pause in progress before taking a lease, then resumes the box', async () => {
+    const pool = await openPool()
+    const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+    lease.release()
+    // Let the release's write land first.
+    await new Promise(resolve => setTimeout(resolve, 15))
+    let finish = (): void => undefined
+    const original = machines.pause.bind(machines)
+    machines.pause = async ref => { await new Promise<void>(resolve => { finish = resolve }); await original(ref) }
+    const pausing = pool.pause(lease.machineId)
+    await new Promise(resolve => setTimeout(resolve, 30))
+    const again = pool.acquire({ accountId: mia.id, workspace: dir })
+    await new Promise(resolve => setTimeout(resolve, 60))
+    expect((await db.query(`select 1 from machine_lease where until > now()`)).rows).toHaveLength(0)
+    finish()
+    await pausing
+    const resumed = await again
+    expect(machines.calls.at(-1)).toMatch(/^resume /)
+    resumed.release()
+  })
+
   it('lets only the node that owns a box (ctx.leases) start or pause it', async () => {
     const board = new MemoryLeaseBoard()
     await ctx.plugin(leasesMemory, { board, nodeId: 'node-a' })
@@ -590,7 +681,7 @@ describe('machine pool budgets (v2 box scheduling §3.2)', () => {
   it('makes working calls share the host\'s active slots, and counts the wait', async () => {
     const pool = await openPool({ activeSlots: 1 })
     const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
-    const give = await pool.slots.take()
+    const give = (await pool.slots.take()).release
     const call = lease.link.call('fs/stat', { workspaceId: 'ws_box', path: '.' }).catch(() => undefined)
     await new Promise(resolve => setTimeout(resolve, 30))
     expect(pool.slots.waiting).toBe(1)
@@ -600,7 +691,7 @@ describe('machine pool budgets (v2 box scheduling §3.2)', () => {
     expect(pool.slots.inUse).toBe(0)
     expect(pool.metrics().slotWait).toMatchObject({ count: 1, waited: 1 })
     // Opening a stream takes no slot.
-    const held = await pool.slots.take()
+    const held = (await pool.slots.take()).release
     await lease.link.call('stream/close', { stream: 's' }).catch(() => undefined)
     held()
     expect(pool.metrics().slotWait.count).toBe(1)

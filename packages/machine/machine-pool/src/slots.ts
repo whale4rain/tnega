@@ -20,11 +20,11 @@ export class SlotGate {
     return this.queue.length
   }
 
-  /** Wait for a slot; the returned function gives it back (once). */
-  async take(signal?: AbortSignal): Promise<() => void> {
+  /** Wait for a slot. `release` gives it back (once); `waited` says whether the call had to queue. */
+  async take(signal?: AbortSignal): Promise<{ release: () => void; waited: boolean }> {
     if (this.active < this.size) {
       this.active++
-      return this.giver()
+      return { release: this.giver(), waited: false }
     }
     signal?.throwIfAborted()
     await new Promise<void>((resolve, reject) => {
@@ -41,7 +41,7 @@ export class SlotGate {
       signal?.addEventListener('abort', abort, { once: true })
     })
     // The slot was handed over by the one who gave it back: `active` did not drop.
-    return this.giver()
+    return { release: this.giver(), waited: true }
   }
 
   private giver(): () => void {

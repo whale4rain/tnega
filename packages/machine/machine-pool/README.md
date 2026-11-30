@@ -14,7 +14,8 @@
 - **每个 Project thread 一个 box（M4）。** `acquire` 的 `scope` 选工作区的哪一个 box：`''` 是人自己的 run，`thread:<id>` 是一个 Project thread；表的唯一键是 `(account_id, workspace, scope)`。`leasedLink` 给 thread 的 Agent 一个跨租约的链接：有调用时持有租约，空闲 `idleMs`（默认 60 秒）后放手，box 随后按 `idlePauseMs` 暂停；下一次调用重新拿租约，暂停的 box 恢复，换了连接就用新连接，通知监听跟着搬过去，旧连接关闭时 `onClose` 监听会听到（让暂停时的流结束而不是挂着）。`stopScope` 停掉一个 thread 的 box（Project 删除时）。
 - **多个节点共用（G2，见 `docs/plans/v2-gateway-and-box-scheduling.md` §2.7）。** 原来只在一个进程内存里的状态搬进 Postgres，几个服务器进程可以共用一个池子：
   - 每个租约是 `machine_lease` 的一行，由持有它的节点每 `leaseTtlMs / 3` 续期（默认 TTL 30 秒）；box 有活着的租约行就是忙的，不论在哪个节点。死掉的节点的行过期后不再算数。
-  - 暂停在 `machine` 行的 `for update` 锁下确认没有活着的租约；新租约的插入会等这次暂停结束，所以 box 不会在租约下被暂停。
+  - 暂停先锁住 `machine` 行，再用第二条语句（锁后的新快照）确认没有活着的租约，然后记下 `pausing_until` 并提交；Provider 的暂停调用不占数据库连接。新租约在同一行的锁下插入，看到 `pausing_until` 就等暂停结束再恢复 box，所以 box 不会在租约下被暂停。
+  - 节点先确认拥有 box，才写租约行或空闲时钟；启动失败时放开它没在跑的 box。`stop` 也要求拥有。腾位置时跳过暂停不了的空闲 box（别的节点拥有），换下一个。服务器停下时，它的租约行删掉，没人持有的 box 从此刻开始算空闲。
   - 空闲时钟是 `machine.idle_since`（最后一个租约结束的时间）。本节点的定时器到点就去暂停；另有每 `idleSweepMs`（默认 30 秒）一次的扫描，也会暂停其他节点放手（或死掉）后空闲的 box。
   - 每台主机的上限在 `box_host` 行的锁下计数并占位（`machine.host`、启动中的 `starting_until`），两个节点不会同时拿到最后一个位置。`host` 默认是主机名。
   - 有 `ctx.leases` 时，只有拥有 box 键（`box:<账号>/<工作区>/<scope>`）的节点能启动、暂停或停止这个 box；别的节点要它时 `acquire` 以 `BOX_ELSEWHERE` 失败（G3 会把请求转给拥有者）。box 暂停或停掉后放开这个键。

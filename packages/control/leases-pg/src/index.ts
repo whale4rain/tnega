@@ -103,6 +103,8 @@ export class PgLeaseService extends LeaseService {
     this.clock = config.monotonic ?? (() => performance.now())
   }
 
+  private draining = false
+
   monotonic(): number {
     return this.clock()
   }
@@ -114,16 +116,26 @@ export class PgLeaseService extends LeaseService {
 
   /** Add or refresh this node's row. */
   async heartbeat(): Promise<void> {
+    // `draining` is written too, so a row swept while this node was cut off comes back as it was.
     await this.sql.query(
-      `insert into lease_node (id, internal_url, role) values ($1, $2, $3)
-       on conflict (id) do update set heartbeat_at = now(), internal_url = excluded.internal_url, role = excluded.role`,
-      [this.nodeId, this.config.internalUrl ?? '', this.config.role ?? 'all'],
+      `insert into lease_node (id, internal_url, role, draining) values ($1, $2, $3, $4)
+       on conflict (id) do update set heartbeat_at = now(), internal_url = excluded.internal_url, role = excluded.role, draining = excluded.draining`,
+      [this.nodeId, this.config.internalUrl ?? '', this.config.role ?? 'all', this.draining],
     )
     // Nodes gone for long lose their row; their leases expire on their own.
     await this.sql.query(`delete from lease_node where heartbeat_at < now() - ($1::int * interval '1 millisecond') and id <> $2`, [NODE_STALE_MS * 4, this.nodeId])
   }
 
   async claim(key: string, options: ClaimOptions = {}): Promise<ClaimResult> {
+    // A lease can expire between the claim and the look at its owner; try again a few times.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const result = await this.claimOnce(key, options)
+      if (result) return result
+    }
+    throw new Error(`lease ${key}: its holder kept changing; try again`)
+  }
+
+  private async claimOnce(key: string, options: ClaimOptions): Promise<ClaimResult | undefined> {
     const sentAt = this.monotonic()
     const ttlMs = options.ttlMs ?? LEASE_TTL_MS
     // One statement: two nodes never both win. The same node keeps its epoch while its lease is live.
@@ -140,9 +152,7 @@ export class PgLeaseService extends LeaseService {
     )
     if (rows[0] !== undefined) return { held: true, grant: this.grant(key, num(rows[0], 'epoch'), sentAt, ttlMs) }
     const owner = await this.owner(key)
-    if (owner) return { held: false, owner }
-    // Expired between the two statements: try once more.
-    return await this.claim(key, options)
+    return owner ? { held: false, owner } : undefined
   }
 
   async renew(grant: LeaseGrant, options: ClaimOptions = {}): Promise<LeaseGrant | undefined> {
@@ -183,6 +193,7 @@ export class PgLeaseService extends LeaseService {
   }
 
   async setDraining(draining: boolean): Promise<void> {
+    this.draining = draining
     await this.sql.query(`update lease_node set draining = $2 where id = $1`, [this.nodeId, draining])
   }
 

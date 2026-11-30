@@ -125,4 +125,55 @@ export function leaseContract(harness: () => LeaseHarness): void {
     expect(runs[1]?.epoch).toBeGreaterThan(runs[0]?.epoch ?? Infinity)
     await stopB()
   })
+
+  it('releases a held key when the singleton returns by itself, so another node can take it', async () => {
+    const h = harness()
+    const [a, b] = await h.nodes(2)
+    if (!a || !b) throw new Error('two nodes')
+    let runs = 0
+    const stop = a.hold('source:once', async () => { runs++ }, { ttlMs: 60_000, renewMs: 5_000 })
+    const deadline = Date.now() + 2_000
+    while (runs === 0 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5))
+    let taken = await b.claim('source:once', { ttlMs: h.ttlMs })
+    while (!taken.held && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 5))
+      taken = await b.claim('source:once', { ttlMs: h.ttlMs })
+    }
+    expect(taken.held).toBe(true)
+    const started = Date.now()
+    await stop()
+    expect(Date.now() - started).toBeLessThan(1_000)
+  })
+
+  it('stops at once while its claim is in flight or waiting for a held key', async () => {
+    const h = harness()
+    const [a, b] = await h.nodes(2)
+    if (!a || !b) throw new Error('two nodes')
+    held(await b.claim('source:busy', { ttlMs: 60_000 }))
+    let ran = false
+    const stop = a.hold('source:busy', async () => { ran = true }, { ttlMs: h.ttlMs, renewMs: 60_000 })
+    const started = Date.now()
+    // Stop before the claim answers: the loop must not then sleep a whole renewMs.
+    await stop()
+    expect(Date.now() - started).toBeLessThan(1_000)
+    expect(ran).toBe(false)
+  })
+
+  it('aborts the singleton at its deadline even when a renewal never answers', async () => {
+    const h = harness()
+    const [a] = await h.nodes(1)
+    if (!a) throw new Error('one node')
+    let signal: AbortSignal | undefined
+    const original = a.renew.bind(a)
+    a.renew = () => new Promise<undefined>(() => undefined)
+    const stop = a.hold('source:hang', async s => {
+      signal = s
+      await new Promise<void>(resolve => s.addEventListener('abort', () => resolve(), { once: true }))
+    }, { ttlMs: 200, renewMs: 10 })
+    const deadline = Date.now() + 2_000
+    while (!signal?.aborted && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
+    expect(signal?.aborted).toBe(true)
+    a.renew = original
+    void stop()
+  })
 }
