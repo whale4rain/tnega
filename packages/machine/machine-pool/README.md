@@ -5,7 +5,11 @@
 - **启动。** 池子经 `ctx.machines`（composition 层挑的 Provider）启动或恢复 box，为这次启动用 `ctx.accounts.createDevice` 发一个新的 daemon token，然后在 `ctx.daemons` 里等 daemon 连回来，把链接交给 run。daemon 在超时内没连上，box 被停掉、token 被撤销，`acquire` 以 `DAEMON_TIMEOUT` 失败。
 - **一次性 token。** 从 checkpoint 恢复的 box 带着它原来的 token 连回来；新 box 带新 token。哪个连上就留哪个，另一个撤销，所以一个 box 任何时候只有一个有效 token；停掉 box 时撤销它。egress proxy 的 token 也一样。
 - **空闲暂停与回收。** 最后一个租约结束后 `idlePauseMs`（默认 10 分钟）暂停 box；`reclaimAfterMs`（默认 7 天）没用过的 box 被停掉、行删掉（gVisor 挂的是成员自己的文件夹，文件夹保留）。
-- **数量上限。** 一台主机最多同时跑 `maxRunning`（默认 3）个 box：再起一个时先暂停最久没用的空闲 box；都在忙就以 `POOL_FULL` 拒绝。
+- **两份预算（S3，§3.2）。** 等模型的 box 几乎不用 CPU，只占内存，所以一台主机分两份算：
+  - **内存（硬）**：`memoryBudgetMb` 给了时，主机上在跑与启动中的 box 的内存上限（`resources.memoryMb`，默认 768 MiB，记在 `machine.memory_mb`）加上新 box 必须放得下；
+  - **数量**：`maxRunning` 是另加的上限；两者都没给时默认 3 个，和以前一样。
+  - 放不下时先暂停最久没用的空闲 box，直到放得下；剩下的都在忙就以 `POOL_FULL` 拒绝，说明是哪份预算满了。
+  - **活跃槽位（软）**：`activeSlots`（默认 CPU 数）个 box 可以同时跑工具调用。干活的 daemon 调用（文件、命令、HTTP、`service/call`）先等一个槽位，而不是失败；打开流、起后台进程、杀进程不占槽位。等待时间记进计量（`metrics().slotWait`）。槽位目前按节点计；跨节点按主机计放在 G5 的 `box_host`。
 - **egress。** 给了 `egress` 时池子自己起 egress proxy，按 token 的 SHA-256 查每个 box 的策略：默认的包仓库与 GitHub，加上工作区 `.tnega/environment.toml` 里允许的主机。
 - **每个 Project thread 一个 box（M4）。** `acquire` 的 `scope` 选工作区的哪一个 box：`''` 是人自己的 run，`thread:<id>` 是一个 Project thread；表的唯一键是 `(account_id, workspace, scope)`。`leasedLink` 给 thread 的 Agent 一个跨租约的链接：有调用时持有租约，空闲 `idleMs`（默认 60 秒）后放手，box 随后按 `idlePauseMs` 暂停；下一次调用重新拿租约，暂停的 box 恢复，换了连接就用新连接，通知监听跟着搬过去，旧连接关闭时 `onClose` 监听会听到（让暂停时的流结束而不是挂着）。`stopScope` 停掉一个 thread 的 box（Project 删除时）。
 - **多个节点共用（G2，见 `docs/plans/v2-gateway-and-box-scheduling.md` §2.7）。** 原来只在一个进程内存里的状态搬进 Postgres，几个服务器进程可以共用一个池子：

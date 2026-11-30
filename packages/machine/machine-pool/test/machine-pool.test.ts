@@ -16,6 +16,8 @@ import { machinePool, MachinePoolError, type MachinePool, type MachinePoolConfig
 /** Which link served each call, by the order links were made: a call never needs an answer here. */
 const linkCalls: string[] = []
 let links = 0
+/** While set, calls wait for it before answering: a call in flight. */
+let callGate: Promise<void> | undefined
 
 function fakeLink(deviceId: string): DaemonLink {
   const listeners = new Set<(reason?: string) => void>()
@@ -29,7 +31,8 @@ function fakeLink(deviceId: string): DaemonLink {
     get closed() { return closed },
     call: method => {
       linkCalls.push(`${serial} ${method}`)
-      return closed ? Promise.reject(new Error('link closed')) : Promise.reject(new Error('answered'))
+      const answer = closed ? new Error('link closed') : new Error('answered')
+      return (callGate ?? Promise.resolve()).then(() => { throw answer })
     },
     onNotification: () => () => undefined,
     onClose(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
@@ -406,8 +409,14 @@ describe('machine pool meter', () => {
     const id = lease.machineId
     expect(pool.meter.phase(id)).toBe('wait')
     now += 2_000
+    let answer = (): void => undefined
+    callGate = new Promise(resolve => { answer = resolve })
     const call = lease.link.call('fs/stat', { workspaceId: 'ws_box', path: '.' }).catch(() => undefined)
+    // The call first takes an active slot (free here), then runs.
+    await new Promise(resolve => setImmediate(resolve))
     expect(pool.meter.phase(id)).toBe('tool')
+    callGate = undefined
+    answer()
     now += 500
     await call
     expect(pool.meter.phase(id)).toBe('wait')
@@ -537,5 +546,64 @@ describe('machine pool shared by several nodes (v2 gateway §2.7)', () => {
     const taken = await other.pool.acquire({ accountId: mia.id, workspace: dir })
     expect(taken.machineId).toBe(lease.machineId)
     taken.release()
+  })
+})
+
+describe('machine pool budgets (v2 box scheduling §3.2)', () => {
+  async function workspaces(count: number): Promise<string[]> {
+    return await Promise.all(Array.from({ length: count }, (_, index) => mkdtemp(join(tmpdir(), `tnega-pool-${index}-`))))
+  }
+
+  it('starts a fourth box while three wait on the model, when the host has the memory for it', async () => {
+    const pool = await openPool({ memoryBudgetMb: 4 * 768 })
+    const dirs = await workspaces(5)
+    try {
+      const leases = []
+      for (const workspace of dirs.slice(0, 4)) leases.push(await pool.acquire({ accountId: mia.id, workspace }))
+      expect(new Set(leases.map(lease => lease.machineId)).size).toBe(4)
+      // Every box is busy and the memory is used up: the fifth is refused, naming the budget.
+      await expect(pool.acquire({ accountId: mia.id, workspace: dirs[4] ?? '' })).rejects.toMatchObject({ code: 'POOL_FULL', message: expect.stringContaining('MiB') })
+      // One lets go: it is paused to make room.
+      leases[0]?.release()
+      await new Promise(resolve => setTimeout(resolve, 20))
+      const fifth = await pool.acquire({ accountId: mia.id, workspace: dirs[4] ?? '' })
+      expect((await pool.row(leases[0]?.machineId ?? ''))?.state).toBe('paused')
+      fifth.release()
+      for (const lease of leases.slice(1)) lease.release()
+    } finally {
+      await Promise.all(dirs.map(workspace => rm(workspace, { recursive: true, force: true })))
+    }
+  })
+
+  it('counts a bigger box against the memory budget by its own limit', async () => {
+    const pool = await openPool({ memoryBudgetMb: 2_000, resources: { memoryMb: 1_500 } })
+    const dirs = await workspaces(2)
+    try {
+      const first = await pool.acquire({ accountId: mia.id, workspace: dirs[0] ?? '' })
+      await expect(pool.acquire({ accountId: mia.id, workspace: dirs[1] ?? '' })).rejects.toMatchObject({ code: 'POOL_FULL' })
+      first.release()
+    } finally {
+      await Promise.all(dirs.map(workspace => rm(workspace, { recursive: true, force: true })))
+    }
+  })
+
+  it('makes working calls share the host\'s active slots, and counts the wait', async () => {
+    const pool = await openPool({ activeSlots: 1 })
+    const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+    const give = await pool.slots.take()
+    const call = lease.link.call('fs/stat', { workspaceId: 'ws_box', path: '.' }).catch(() => undefined)
+    await new Promise(resolve => setTimeout(resolve, 30))
+    expect(pool.slots.waiting).toBe(1)
+    expect(pool.meter.phase(lease.machineId)).toBe('wait')
+    give()
+    await call
+    expect(pool.slots.inUse).toBe(0)
+    expect(pool.metrics().slotWait).toMatchObject({ count: 1, waited: 1 })
+    // Opening a stream takes no slot.
+    const held = await pool.slots.take()
+    await lease.link.call('stream/close', { stream: 's' }).catch(() => undefined)
+    held()
+    expect(pool.metrics().slotWait.count).toBe(1)
+    lease.release()
   })
 })

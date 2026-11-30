@@ -43,7 +43,7 @@ export function poolClient(pool: PgPoolLike): SqlClient {
   }
 }
 
-function field(row: unknown, column: string): unknown {
+export function field(row: unknown, column: string): unknown {
   if (typeof row !== 'object' || row === null || !(column in row)) throw new TypeError(`row has no column ${column}`)
   return Reflect.get(row, column)
 }

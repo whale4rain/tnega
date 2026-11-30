@@ -1,5 +1,6 @@
 import type { DaemonCapabilities, DaemonLink, DaemonMethod, DaemonWorkspace, ParamsOf, RequestOptions, ResultOf } from '@tnega/daemon-protocol'
 import type { SqlClient } from './sql.js'
+import type { SlotGate } from './slots.js'
 
 /**
  * What a box is doing (v2 gateway and box scheduling §3.6):
@@ -42,9 +43,19 @@ export interface TransitionSummary {
   max: number
 }
 
+export interface SlotWaitSummary {
+  /** Calls that took a slot (§3.2). */
+  count: number
+  /** Of those, how many had to wait for one. */
+  waited: number
+  p95: number
+  max: number
+}
+
 export interface BoxMetrics {
   boxes: BoxPhaseTotals[]
   transitions: TransitionSummary[]
+  slotWait: SlotWaitSummary
   /** Share of running time (tool + wait + idle) spent in `tool`, over every box: the duty cycle. */
   dutyCycle: number | undefined
 }
@@ -82,6 +93,7 @@ export class BoxMeter {
   private readonly boxes = new Map<string, Track>()
   private recent: BoxTransition[] = []
   private pending: BoxTransition[] = []
+  private slotWaits: number[] = []
 
   constructor(private readonly now: () => number = Date.now) {}
 
@@ -136,6 +148,12 @@ export class BoxMeter {
     this.pending.push(entry)
   }
 
+  /** How long a call waited for an active slot. */
+  slotWaited(ms: number): void {
+    this.slotWaits.push(Math.max(0, Math.round(ms)))
+    if (this.slotWaits.length > RECENT_TRANSITIONS) this.slotWaits = this.slotWaits.slice(-RECENT_TRANSITIONS)
+  }
+
   /** A box the pool no longer has (stopped and its row removed). */
   forget(id: string): void {
     const track = this.boxes.get(id)
@@ -167,7 +185,9 @@ export class BoxMeter {
       if (!times.length) continue
       transitions.push({ kind, count: times.length, p50: percentile(times, 0.5), p95: percentile(times, 0.95), max: times.at(-1) ?? 0 })
     }
-    return { boxes, transitions, dutyCycle: running > 0 ? tool / running : undefined }
+    const waits = [...this.slotWaits].sort((a, b) => a - b)
+    const slotWait = { count: waits.length, waited: waits.filter(ms => ms > 0).length, p95: percentile(waits, 0.95), max: waits.at(-1) ?? 0 }
+    return { boxes, transitions, slotWait, dutyCycle: running > 0 ? tool / running : undefined }
   }
 
   /** Write what changed since the last flush: phase time per box and minute, and the transitions. */
@@ -237,11 +257,30 @@ export const METER_TABLES = [
 ]
 
 /**
- * A box's daemon link that tells the meter when calls start and end. One per
- * underlying link, so whoever compares links by identity still can.
+ * Calls that wait for an active slot: the ones that make the box work.
+ * Opening or resuming a stream, starting a background process and killing
+ * one return at once (a background process is a hold, §3.5, not a call).
+ */
+const SLOT_METHODS: ReadonlySet<DaemonMethod> = new Set<DaemonMethod>([
+  'fs/realRoot', 'fs/resolve', 'fs/stat', 'fs/read', 'fs/write', 'fs/list', 'fs/mkdir', 'fs/remove', 'fs/rename',
+  'process/shell', 'process/run', 'http/fetch', 'service/call',
+])
+
+export interface MeteredLinkHooks {
+  onStart(): void
+  onEnd(): void
+  /** The host's active slots; calls that work wait for one. */
+  slots?: SlotGate
+  onSlotWait?(ms: number): void
+}
+
+/**
+ * A box's daemon link that tells the meter when calls start and end, and
+ * makes working calls take an active slot. One per underlying link, so
+ * whoever compares links by identity still can.
  */
 export class MeteredLink implements DaemonLink {
-  constructor(private readonly inner: DaemonLink, private readonly onStart: () => void, private readonly onEnd: () => void) {}
+  constructor(private readonly inner: DaemonLink, private readonly hooks: MeteredLinkHooks) {}
 
   get deviceId(): string { return this.inner.deviceId }
   get protocolVersion(): number { return this.inner.protocolVersion }
@@ -250,11 +289,19 @@ export class MeteredLink implements DaemonLink {
   get closed(): boolean { return this.inner.closed }
 
   async call<M extends DaemonMethod>(method: M, params: ParamsOf<M>, options?: RequestOptions): Promise<ResultOf<M>> {
-    this.onStart()
+    const slots = SLOT_METHODS.has(method) ? this.hooks.slots : undefined
+    let giveBack: (() => void) | undefined
+    if (slots) {
+      const began = performance.now()
+      giveBack = await slots.take(options?.signal)
+      this.hooks.onSlotWait?.(performance.now() - began)
+    }
+    this.hooks.onStart()
     try {
       return await this.inner.call(method, params, options)
     } finally {
-      this.onEnd()
+      this.hooks.onEnd()
+      giveBack?.()
     }
   }
 

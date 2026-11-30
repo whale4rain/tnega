@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { hostname } from 'node:os'
+import { availableParallelism, hostname } from 'node:os'
 import { join } from 'node:path'
 import pg from 'pg'
 import { Service, type Context } from '@tnega/core'
@@ -11,13 +11,15 @@ import { startEgressProxy, type EgressPolicy, type EgressProxy, type KeyPairPem 
 import { DEFAULT_SETUP_HOSTS, ENVIRONMENT_FILE, GITHUB_TOKEN_SECRET, egressCredentials, githubCredentials, parseEnvironment, type Environment } from '@tnega/environment'
 import { leaseKeys, processNodeId, type LeaseGrant, type LeaseService } from '@tnega/leases'
 import { MachineError, type BoxIsolation, type BoxNetwork, type BoxResources, type BoxSpec, type MachineService } from '@tnega/machine'
-import { flag, millis, optionalText, poolClient, text, type SqlClient, type SqlQueryable } from './sql.js'
+import { field, flag, millis, optionalText, poolClient, text, type SqlClient, type SqlQueryable } from './sql.js'
 import { LeasedLink } from './leased-link.js'
 import { BoxMeter, METER_TABLES, MeteredLink, type BoxMetrics } from './meter.js'
+import { SlotGate } from './slots.js'
 
 export { poolClient, type PgPoolLike, type SqlClient, type SqlQueryable } from './sql.js'
 export { LeasedLink, type LeasedLinkOptions } from './leased-link.js'
-export { BoxMeter, MeteredLink, BOX_PHASES, type BoxMetrics, type BoxPhase, type BoxPhaseTotals, type BoxTransition, type BoxTransitionKind, type TransitionSummary } from './meter.js'
+export { SlotGate } from './slots.js'
+export { BoxMeter, MeteredLink, BOX_PHASES, type MeteredLinkHooks, type SlotWaitSummary, type BoxMetrics, type BoxPhase, type BoxPhaseTotals, type BoxTransition, type BoxTransitionKind, type TransitionSummary } from './meter.js'
 
 declare module '@tnega/core' {
   interface ServiceMap {
@@ -75,8 +77,23 @@ export interface MachinePoolConfig {
    * same protocol; the box's start script picks by `TNEGA_DAEMON_IMPL`.
    */
   daemon?: 'node' | 'go'
-  /** Most boxes running on this host at once. Default 3. */
+  /**
+   * Most boxes running on this host at once, whatever their size. Default 3
+   * when no `memoryBudgetMb` is given, else no count cap.
+   */
   maxRunning?: number
+  /**
+   * Memory this host gives boxes, in MiB (§3.2): a box starts or resumes only
+   * if the memory limits of the host's running and starting boxes, its own
+   * included, fit. The hard budget; boxes waiting for the model still hold
+   * their memory.
+   */
+  memoryBudgetMb?: number
+  /**
+   * Boxes that may run a tool call at once, about one per vCPU (§3.2). Soft: a
+   * call waits for a slot. Default the number of CPUs.
+   */
+  activeSlots?: number
   /** How long a started box has to connect its daemon. Default 90 s. */
   connectTimeoutMs?: number
   /** How often idle boxes are reclaimed. Default 10 minutes. */
@@ -163,6 +180,8 @@ const TABLES = [
   `alter table machine add column if not exists host text not null default ''`,
   `alter table machine add column if not exists starting_until timestamptz`,
   // One row per lease, renewed by the node that holds it: a box is busy while it has a live one.
+  // The memory limit a box was started with, for the host's memory budget (§3.2).
+  `alter table machine add column if not exists memory_mb int not null default 0`,
   `create table if not exists machine_lease (
     id uuid primary key, machine_id uuid not null references machine on delete cascade,
     holder text not null, until timestamptz not null
@@ -190,6 +209,9 @@ export async function bootstrapMachineTables(sql: SqlClient): Promise<void> {
 }
 
 const COLUMNS = `id::text as id, account_id::text as account_id, workspace, scope, provider, ref, state, spec_hash, device_id::text as device_id, egress_hash, last_used, coalesce(idle_since, last_used) as idle_since`
+
+/** What a box's memory limit counts as when its spec names none: the gVisor Provider's default. */
+export const DEFAULT_BOX_MEMORY_MB = 768
 
 /** A box some node holds a lease on right now (`m` is the machine row). */
 const LIVE_LEASE = `exists (select 1 from machine_lease l where l.machine_id = m.id and l.until > now())`
@@ -251,6 +273,8 @@ export class MachinePool extends Service {
   private disposed: Promise<void> | undefined
   /** Time per phase and transition latencies; it changes nothing the pool does. */
   readonly meter: BoxMeter
+  /** This host's active slots, shared by every box's link. */
+  readonly slots: SlotGate
   proxy: EgressProxy | undefined
 
   constructor(ctx: Context, private readonly config: MachinePoolConfig, sql: SqlClient) {
@@ -260,6 +284,7 @@ export class MachinePool extends Service {
     this.daemons = ctx.get('daemons')
     this.accounts = ctx.get('accounts')
     this.meter = new BoxMeter(config.now)
+    this.slots = new SlotGate(config.activeSlots ?? availableParallelism())
   }
 
   private get leases(): LeaseService | undefined {
@@ -348,7 +373,12 @@ export class MachinePool extends Service {
   private meteredLink(id: string, link: DaemonLink): DaemonLink {
     let metered = this.metered.get(link)
     if (!metered) {
-      metered = new MeteredLink(link, () => this.meter.callStarted(id), () => this.meter.callEnded(id))
+      metered = new MeteredLink(link, {
+        onStart: () => this.meter.callStarted(id),
+        onEnd: () => this.meter.callEnded(id),
+        slots: this.slots,
+        onSlotWait: ms => this.meter.slotWaited(ms),
+      })
       this.metered.set(link, metered)
     }
     return metered
@@ -776,15 +806,25 @@ export class MachinePool extends Service {
     }
   }
 
+  private get boxMemoryMb(): number {
+    return this.config.resources?.memoryMb ?? DEFAULT_BOX_MEMORY_MB
+  }
+
   /**
-   * Take a place under this host's cap for `forId`, pausing the least recently
-   * used idle boxes first; refuse when every running box is busy. Counting and
-   * taking the place happen under the `box_host` row's lock, so two starts on
-   * any nodes never both take the last place.
+   * Take a place on this host for `forId`: under the count cap (`maxRunning`)
+   * and the memory budget (`memoryBudgetMb`), pausing the least recently used
+   * idle boxes first; refuse when what is left is busy. Counting and taking
+   * the place happen under the `box_host` row's lock, so two starts on any
+   * nodes never both take the last place.
    */
   private async makeRoom(forId: string): Promise<void> {
-    const max = this.config.maxRunning ?? 3
-    let full = 0
+    const budget = this.config.memoryBudgetMb
+    const max = this.config.maxRunning ?? (budget === undefined ? 3 : Infinity)
+    const need = this.boxMemoryMb
+    if (budget !== undefined && need > budget) {
+      throw new MachinePoolError(`a box needs ${need} MiB and this host gives boxes ${budget} MiB`, 'POOL_FULL')
+    }
+    let refusal = ''
     for (let attempt = 0; attempt < 3; attempt++) {
       const victims = await this.sql.transaction(async tx => {
         await tx.query(
@@ -793,28 +833,46 @@ export class MachinePool extends Service {
         )
         await tx.query(`select id from box_host where id = $1 for update`, [this.host])
         const { rows } = await tx.query(
-          `select m.id::text as id, m.state, ${LIVE_LEASE} as busy from machine m
+          `select m.id::text as id, m.state, ${LIVE_LEASE} as busy, coalesce(nullif(m.memory_mb, 0), $3)::int as memory_mb from machine m
            where m.host = $1 and m.id <> $2::uuid and (m.state = 'running' or m.starting_until > now())
            order by m.last_used asc`,
-          [this.host, forId],
+          [this.host, forId, need],
         )
-        if (rows.length < max) {
-          await tx.query(
-            `update machine set host = $2, starting_until = now() + ${MS('$3')} where id = $1::uuid`,
-            [forId, this.host, (this.config.connectTimeoutMs ?? 90_000) + 30_000],
-          )
-          return []
+        const boxes = rows.map(row => ({
+          id: text(row, 'id'),
+          idle: text(row, 'state') === 'running' && !flag(row, 'busy'),
+          memoryMb: Number(field(row, 'memory_mb')),
+        }))
+        // Pause the oldest idle boxes until both budgets fit, if they can.
+        let count = boxes.length
+        let memory = boxes.reduce((sum, box) => sum + box.memoryMb, 0)
+        const fits = (): boolean => count + 1 <= max && (budget === undefined || memory + need <= budget)
+        const chosen: string[] = []
+        for (const box of boxes) {
+          if (fits()) break
+          if (!box.idle) continue
+          chosen.push(box.id)
+          count--
+          memory -= box.memoryMb
         }
-        full = rows.length
-        const idle = rows.filter(row => text(row, 'state') === 'running' && !flag(row, 'busy')).map(row => text(row, 'id'))
-        const excess = rows.length - max + 1
-        return idle.length < excess ? undefined : idle.slice(0, excess)
+        if (!fits()) {
+          refusal = budget === undefined
+            ? `this host already runs ${boxes.length} boxes, all of them busy; try again when one is free`
+            : `this host's boxes use ${boxes.reduce((sum, box) => sum + box.memoryMb, 0)} of ${budget} MiB and are busy; try again when one is free`
+          return undefined
+        }
+        if (chosen.length) return chosen
+        await tx.query(
+          `update machine set host = $2, memory_mb = $4, starting_until = now() + ${MS('$3')} where id = $1::uuid`,
+          [forId, this.host, (this.config.connectTimeoutMs ?? 90_000) + 30_000, need],
+        )
+        return []
       })
       if (!victims) break
       if (!victims.length) return
       for (const victim of victims) await this.pause(victim)
     }
-    throw new MachinePoolError(`this host already runs ${full} boxes, all of them busy; try again when one is free`, 'POOL_FULL')
+    throw new MachinePoolError(refusal || 'this host has no room for another box; try again when one is free', 'POOL_FULL')
   }
 
   /** Pause a box: memory and processes kept where the Provider can, its daemon's token kept for the resume. */
