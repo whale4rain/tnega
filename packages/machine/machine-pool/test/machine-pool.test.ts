@@ -396,3 +396,69 @@ describe('machine pool peek', () => {
     expect((await openPool({ hostWorkspace: false })).mountsHostWorkspace).toBe(false)
   })
 })
+
+describe('machine pool meter', () => {
+  it('counts tool, wait and idle time, the start and pause latencies, and writes them', async () => {
+    let now = Date.now()
+    const pool = await openPool({ now: () => now, metricsFlushMs: 3_600_000 })
+    const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+    const id = lease.machineId
+    expect(pool.meter.phase(id)).toBe('wait')
+    now += 2_000
+    const call = lease.link.call('fs/stat', { workspaceId: 'ws_box', path: '.' }).catch(() => undefined)
+    expect(pool.meter.phase(id)).toBe('tool')
+    now += 500
+    await call
+    expect(pool.meter.phase(id)).toBe('wait')
+    now += 1_000
+    lease.release()
+    expect(pool.meter.phase(id)).toBe('idle')
+    now += 4_000
+    await pool.pause(id)
+    expect(pool.meter.phase(id)).toBe('paused')
+    now += 3_000
+
+    const metrics = pool.metrics()
+    const box = metrics.boxes.find(entry => entry.machineId === id)
+    expect(box?.totals).toMatchObject({ tool: 500, wait: 3_000, idle: 4_000, paused: 3_000 })
+    expect(metrics.dutyCycle).toBeCloseTo(500 / 7_500)
+    expect(metrics.transitions.map(entry => entry.kind).sort()).toEqual(['pause', 'start'])
+
+    await pool.flushMetrics()
+    const phase = await db.query<{ tool_ms: string; wait_ms: string; idle_ms: string; paused_ms: string }>(
+      `select sum(tool_ms)::text as tool_ms, sum(wait_ms)::text as wait_ms, sum(idle_ms)::text as idle_ms, sum(paused_ms)::text as paused_ms
+       from box_phase where machine_id = $1::uuid`, [id])
+    expect(phase.rows[0]).toEqual({ tool_ms: '500', wait_ms: '3000', idle_ms: '4000', paused_ms: '3000' })
+    const transitions = await db.query<{ kind: string }>(`select kind from box_transition where machine_id = $1::uuid order by kind`, [id])
+    expect(transitions.rows.map(row => row.kind)).toEqual(['pause', 'start'])
+
+    // A second flush adds only what is new.
+    now += 1_000
+    await pool.flushMetrics()
+    const again = await db.query<{ paused_ms: string }>(`select sum(paused_ms)::text as paused_ms from box_phase where machine_id = $1::uuid`, [id])
+    expect(again.rows[0]?.paused_ms).toBe('4000')
+    expect((await db.query(`select 1 from box_transition`)).rows).toHaveLength(2)
+  })
+
+  it('keeps a lease link the same object across leases and in peek', async () => {
+    const pool = await openPool()
+    const first = await pool.acquire({ accountId: mia.id, workspace: dir })
+    const second = await pool.acquire({ accountId: mia.id, workspace: dir })
+    expect(second.link).toBe(first.link)
+    expect((await pool.peek({ accountId: mia.id, workspace: dir }))?.link).toBe(first.link)
+    first.release()
+    second.release()
+  })
+
+  it('counts a resume, and forgets a stopped box once its numbers are written', async () => {
+    const pool = await openPool()
+    const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+    lease.release()
+    await pool.pause(lease.machineId)
+    ;(await pool.acquire({ accountId: mia.id, workspace: dir })).release()
+    await pool.stop(lease.machineId)
+    expect(pool.metrics().transitions.map(entry => entry.kind).sort()).toEqual(['pause', 'resume', 'start', 'stop'])
+    await pool.flushMetrics()
+    expect(pool.meter.phase(lease.machineId)).toBeUndefined()
+  })
+})

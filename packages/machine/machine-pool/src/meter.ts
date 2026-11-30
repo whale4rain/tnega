@@ -1,0 +1,272 @@
+import type { DaemonCapabilities, DaemonLink, DaemonMethod, DaemonWorkspace, ParamsOf, RequestOptions, ResultOf } from '@tnega/daemon-protocol'
+import type { SqlClient } from './sql.js'
+
+/**
+ * What a box is doing (v2 gateway and box scheduling §3.6):
+ *
+ * - `tool`: a daemon call is in flight on a lease;
+ * - `wait`: leased, no call in flight (the agent waits for the model or a
+ *   person, or a background process runs);
+ * - `idle`: running with no lease (the idle clock is counting down);
+ * - `paused`, `cold`: as the pool's row says.
+ *
+ * Only `tool` needs a CPU; `wait` and `idle` are the time a box holds a run
+ * place without using it, which is what box scheduling wins back.
+ */
+export type BoxPhase = 'tool' | 'wait' | 'idle' | 'paused' | 'cold'
+
+export const BOX_PHASES: readonly BoxPhase[] = ['tool', 'wait', 'idle', 'paused', 'cold']
+
+export type BoxTransitionKind = 'start' | 'resume' | 'pause' | 'stop'
+
+export interface BoxTransition {
+  machineId: string
+  kind: BoxTransitionKind
+  /** How long it took, from asking the Provider to the box being usable (its daemon connected) or gone. */
+  ms: number
+  at: number
+}
+
+export interface BoxPhaseTotals {
+  machineId: string
+  phase: BoxPhase
+  /** Milliseconds spent in each phase since the meter started (or the box was first seen). */
+  totals: Record<BoxPhase, number>
+}
+
+export interface TransitionSummary {
+  kind: BoxTransitionKind
+  count: number
+  p50: number
+  p95: number
+  max: number
+}
+
+export interface BoxMetrics {
+  boxes: BoxPhaseTotals[]
+  transitions: TransitionSummary[]
+  /** Share of running time (tool + wait + idle) spent in `tool`, over every box: the duty cycle. */
+  dutyCycle: number | undefined
+}
+
+interface Track {
+  state: 'running' | 'paused' | 'cold'
+  leases: number
+  inflight: number
+  phase: BoxPhase
+  since: number
+  totals: Record<BoxPhase, number>
+  /** Totals already written to the database. */
+  flushed: Record<BoxPhase, number>
+  /** Stopped and its row removed. */
+  gone: boolean
+}
+
+function zero(): Record<BoxPhase, number> {
+  return { tool: 0, wait: 0, idle: 0, paused: 0, cold: 0 }
+}
+
+function percentile(sorted: readonly number[], p: number): number {
+  if (!sorted.length) return 0
+  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))] ?? 0
+}
+
+/** Keep this many recent transitions in memory for {@link BoxMeter.metrics}. */
+const RECENT_TRANSITIONS = 1_000
+
+/**
+ * Time per phase and transition latencies of the pool's boxes. It changes no
+ * behaviour: the pool tells it what happens, and it adds up.
+ */
+export class BoxMeter {
+  private readonly boxes = new Map<string, Track>()
+  private recent: BoxTransition[] = []
+  private pending: BoxTransition[] = []
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  private track(id: string): Track {
+    let track = this.boxes.get(id)
+    if (!track) {
+      track = { state: 'cold', leases: 0, inflight: 0, phase: 'cold', since: this.now(), totals: zero(), flushed: zero(), gone: false }
+      this.boxes.set(id, track)
+    }
+    return track
+  }
+
+  private settle(track: Track): void {
+    const now = this.now()
+    track.totals[track.phase] += Math.max(0, now - track.since)
+    track.since = now
+    track.phase = track.state !== 'running' ? track.state
+      : track.inflight > 0 ? 'tool'
+        : track.leases > 0 ? 'wait'
+          : 'idle'
+  }
+
+  state(id: string, state: Track['state']): void {
+    const track = this.track(id)
+    track.state = state
+    track.gone = false
+    this.settle(track)
+  }
+
+  leases(id: string, count: number): void {
+    const track = this.track(id)
+    track.leases = count
+    this.settle(track)
+  }
+
+  callStarted(id: string): void {
+    const track = this.track(id)
+    track.inflight += 1
+    this.settle(track)
+  }
+
+  callEnded(id: string): void {
+    const track = this.track(id)
+    track.inflight = Math.max(0, track.inflight - 1)
+    this.settle(track)
+  }
+
+  transition(machineId: string, kind: BoxTransitionKind, ms: number): void {
+    const entry = { machineId, kind, ms: Math.max(0, Math.round(ms)), at: this.now() }
+    this.recent.push(entry)
+    if (this.recent.length > RECENT_TRANSITIONS) this.recent = this.recent.slice(-RECENT_TRANSITIONS)
+    this.pending.push(entry)
+  }
+
+  /** A box the pool no longer has (stopped and its row removed). */
+  forget(id: string): void {
+    const track = this.boxes.get(id)
+    if (!track) return
+    track.state = 'cold'
+    track.leases = 0
+    track.inflight = 0
+    track.gone = true
+    this.settle(track)
+  }
+
+  phase(id: string): BoxPhase | undefined {
+    return this.boxes.get(id)?.phase
+  }
+
+  metrics(): BoxMetrics {
+    const boxes: BoxPhaseTotals[] = []
+    let running = 0
+    let tool = 0
+    for (const [machineId, track] of this.boxes) {
+      this.settle(track)
+      boxes.push({ machineId, phase: track.phase, totals: { ...track.totals } })
+      running += track.totals.tool + track.totals.wait + track.totals.idle
+      tool += track.totals.tool
+    }
+    const transitions: TransitionSummary[] = []
+    for (const kind of ['start', 'resume', 'pause', 'stop'] as const) {
+      const times = this.recent.filter(entry => entry.kind === kind).map(entry => entry.ms).sort((a, b) => a - b)
+      if (!times.length) continue
+      transitions.push({ kind, count: times.length, p50: percentile(times, 0.5), p95: percentile(times, 0.95), max: times.at(-1) ?? 0 })
+    }
+    return { boxes, transitions, dutyCycle: running > 0 ? tool / running : undefined }
+  }
+
+  /** Write what changed since the last flush: phase time per box and minute, and the transitions. */
+  async flush(sql: SqlClient): Promise<void> {
+    const minute = new Date(Math.floor(this.now() / 60_000) * 60_000).toISOString()
+    const transitions = this.pending
+    this.pending = []
+    const rows: Array<{ id: string; delta: Record<BoxPhase, number>; track: Track }> = []
+    for (const [id, track] of this.boxes) {
+      this.settle(track)
+      const delta = zero()
+      let any = false
+      for (const phase of BOX_PHASES) {
+        delta[phase] = track.totals[phase] - track.flushed[phase]
+        if (delta[phase] > 0) any = true
+      }
+      if (any) rows.push({ id, delta, track })
+    }
+    try {
+      await sql.transaction(async tx => {
+        for (const { id, delta } of rows) {
+          await tx.query(
+            `insert into box_phase (machine_id, minute, tool_ms, wait_ms, idle_ms, paused_ms) values ($1::uuid, $2::timestamptz, $3, $4, $5, $6)
+             on conflict (machine_id, minute) do update set
+               tool_ms = box_phase.tool_ms + excluded.tool_ms, wait_ms = box_phase.wait_ms + excluded.wait_ms,
+               idle_ms = box_phase.idle_ms + excluded.idle_ms, paused_ms = box_phase.paused_ms + excluded.paused_ms`,
+            [id, minute, Math.round(delta.tool), Math.round(delta.wait), Math.round(delta.idle), Math.round(delta.paused)],
+          )
+        }
+        for (const entry of transitions) {
+          await tx.query(
+            `insert into box_transition (machine_id, kind, ms, at) values ($1::uuid, $2, $3, $4::timestamptz)`,
+            [entry.machineId, entry.kind, entry.ms, new Date(entry.at).toISOString()],
+          )
+        }
+        // Raw rows are kept a week; that is enough to tune by.
+        await tx.query(`delete from box_transition where at < now() - interval '7 days'`)
+        await tx.query(`delete from box_phase where minute < now() - interval '30 days'`)
+      })
+    } catch (error) {
+      this.pending = [...transitions, ...this.pending]
+      throw error
+    }
+    for (const { delta, track } of rows) {
+      for (const phase of BOX_PHASES) track.flushed[phase] += delta[phase]
+    }
+    // A box the pool stopped for good is dropped once its last numbers are written.
+    for (const [id, track] of this.boxes) {
+      if (track.gone && BOX_PHASES.every(phase => phase === 'cold' || track.totals[phase] === track.flushed[phase])) this.boxes.delete(id)
+    }
+  }
+}
+
+export const METER_TABLES = [
+  `create table if not exists box_phase (
+    machine_id uuid not null, minute timestamptz not null,
+    tool_ms bigint not null default 0, wait_ms bigint not null default 0,
+    idle_ms bigint not null default 0, paused_ms bigint not null default 0,
+    primary key (machine_id, minute)
+  )`,
+  `create table if not exists box_transition (
+    id bigserial primary key, machine_id uuid not null,
+    kind text not null check (kind in ('start','resume','pause','stop')),
+    ms int not null, at timestamptz not null
+  )`,
+  `create index if not exists box_transition_at on box_transition (at)`,
+]
+
+/**
+ * A box's daemon link that tells the meter when calls start and end. One per
+ * underlying link, so whoever compares links by identity still can.
+ */
+export class MeteredLink implements DaemonLink {
+  constructor(private readonly inner: DaemonLink, private readonly onStart: () => void, private readonly onEnd: () => void) {}
+
+  get deviceId(): string { return this.inner.deviceId }
+  get protocolVersion(): number { return this.inner.protocolVersion }
+  get capabilities(): DaemonCapabilities { return this.inner.capabilities }
+  get workspaces(): readonly DaemonWorkspace[] { return this.inner.workspaces }
+  get closed(): boolean { return this.inner.closed }
+
+  async call<M extends DaemonMethod>(method: M, params: ParamsOf<M>, options?: RequestOptions): Promise<ResultOf<M>> {
+    this.onStart()
+    try {
+      return await this.inner.call(method, params, options)
+    } finally {
+      this.onEnd()
+    }
+  }
+
+  onNotification(method: string, listener: (params: unknown) => void): () => void {
+    return this.inner.onNotification(method, listener)
+  }
+
+  onClose(listener: (reason?: string) => void): () => void {
+    return this.inner.onClose(listener)
+  }
+
+  close(reason?: string): void {
+    this.inner.close(reason)
+  }
+}

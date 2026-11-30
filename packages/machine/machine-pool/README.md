@@ -8,6 +8,7 @@
 - **数量上限。** 一台主机最多同时跑 `maxRunning`（默认 3）个 box：再起一个时先暂停最久没用的空闲 box；都在忙就以 `POOL_FULL` 拒绝。
 - **egress。** 给了 `egress` 时池子自己起 egress proxy，按 token 的 SHA-256 查每个 box 的策略：默认的包仓库与 GitHub，加上工作区 `.tnega/environment.toml` 里允许的主机。
 - **每个 Project thread 一个 box（M4）。** `acquire` 的 `scope` 选工作区的哪一个 box：`''` 是人自己的 run，`thread:<id>` 是一个 Project thread；表的唯一键是 `(account_id, workspace, scope)`。`leasedLink` 给 thread 的 Agent 一个跨租约的链接：有调用时持有租约，空闲 `idleMs`（默认 60 秒）后放手，box 随后按 `idlePauseMs` 暂停；下一次调用重新拿租约，暂停的 box 恢复，换了连接就用新连接，通知监听跟着搬过去，旧连接关闭时 `onClose` 监听会听到（让暂停时的流结束而不是挂着）。`stopScope` 停掉一个 thread 的 box（Project 删除时）。
+- **计量（S1，见 `docs/plans/v2-gateway-and-box-scheduling.md` §3.6）。** `pool.meter`（`BoxMeter`）记下每个 box 处在哪一段：`tool`（租约上有一个 daemon 调用在跑）、`wait`（有租约、没有调用：Agent 在等模型或人）、`idle`（在跑、没有租约）、`paused`、`cold`，以及每次启动、恢复、暂停、停止花了多久（从问 Provider 到 daemon 连上或 box 没了）。租约给出的链接包一层 `MeteredLink` 来数调用；每个底层链接只包一次，所以 `LeasedLink` 按身份比较链接照旧可用。`pool.metrics()` 给出各段累计、各类切换的 p50 / p95 与 duty cycle（`tool` 占运行时间的比例）；每分钟（`metricsFlushMs`）与 dispose 时写入 `box_phase`（每个 box 每分钟一行，保留 30 天）与 `box_transition`（保留 7 天）。计量不改变池子的任何行为。
 - **持久化。** `machine`（账号、工作区、Provider 的句柄、状态、spec 哈希、当前 daemon 设备、egress token 的哈希）与 `machine_session`（哪些 Session 用过这个 box）两张表，和账号在同一个 Postgres。服务器重启后从表里恢复 egress 策略，box 里的 daemon 自己重连。
 
-测试：`test/machine-pool.test.ts` 用一个假的 Provider（启动后 daemon 立刻拨回）和 PGlite：复用、空闲暂停后带旧 token 恢复、数量上限、daemon 没连上、回收、egress 策略、每个 thread 一个 box、`leasedLink` 空闲后让 box 暂停并在下一次调用时恢复。真机验收在 `packages/runtime/test/boxes.e2e.test.ts`。
+测试：`test/machine-pool.test.ts` 用一个假的 Provider（启动后 daemon 立刻拨回）和 PGlite：复用、空闲暂停后带旧 token 恢复、数量上限、daemon 没连上、回收、egress 策略、每个 thread 一个 box、`leasedLink` 空闲后让 box 暂停并在下一次调用时恢复、计量的各段时间、切换与写库。真机验收在 `packages/runtime/test/boxes.e2e.test.ts`。

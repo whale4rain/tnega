@@ -11,9 +11,11 @@ import { DEFAULT_SETUP_HOSTS, ENVIRONMENT_FILE, GITHUB_TOKEN_SECRET, egressCrede
 import { MachineError, type BoxIsolation, type BoxNetwork, type BoxResources, type BoxSpec, type MachineService } from '@tnega/machine'
 import { millis, optionalText, poolClient, text, type SqlClient, type SqlQueryable } from './sql.js'
 import { LeasedLink } from './leased-link.js'
+import { BoxMeter, METER_TABLES, MeteredLink, type BoxMetrics } from './meter.js'
 
 export { poolClient, type PgPoolLike, type SqlClient, type SqlQueryable } from './sql.js'
 export { LeasedLink, type LeasedLinkOptions } from './leased-link.js'
+export { BoxMeter, MeteredLink, BOX_PHASES, type BoxMetrics, type BoxPhase, type BoxPhaseTotals, type BoxTransition, type BoxTransitionKind, type TransitionSummary } from './meter.js'
 
 declare module '@tnega/core' {
   interface ServiceMap {
@@ -77,6 +79,10 @@ export interface MachinePoolConfig {
   connectTimeoutMs?: number
   /** How often idle boxes are reclaimed. Default 10 minutes. */
   sweepMs?: number
+  /** How often the box meter writes its numbers. Default one minute. */
+  metricsFlushMs?: number
+  /** The meter's clock, for tests. Default `Date.now`. */
+  now?: () => number
   /** The workspace's remembered secrets, for the keys the egress proxy adds. */
   rememberedSecrets?: (workspace: string) => Promise<Readonly<Record<string, string>>>
 }
@@ -153,7 +159,7 @@ const TABLES = [
 export async function bootstrapMachineTables(sql: SqlClient): Promise<void> {
   await sql.transaction(async tx => {
     await tx.query(`select pg_advisory_xact_lock(7104553552)`)
-    for (const statement of TABLES) await tx.query(statement)
+    for (const statement of [...TABLES, ...METER_TABLES]) await tx.query(statement)
   })
 }
 
@@ -201,6 +207,12 @@ export class MachinePool extends Service {
   /** Egress policies by the SHA-256 of their token. */
   private readonly policies = new Map<string, EgressPolicy>()
   private room: Promise<unknown> = Promise.resolve()
+  /** One metered wrapper per daemon link, so a link keeps its identity across leases. */
+  private readonly metered = new WeakMap<DaemonLink, MeteredLink>()
+  private flushTimer: NodeJS.Timeout | undefined
+  private disposed: Promise<void> | undefined
+  /** Time per phase and transition latencies; it changes nothing the pool does. */
+  readonly meter: BoxMeter
   proxy: EgressProxy | undefined
 
   constructor(ctx: Context, private readonly config: MachinePoolConfig, sql: SqlClient) {
@@ -209,6 +221,33 @@ export class MachinePool extends Service {
     this.machines = ctx.get('machines')
     this.daemons = ctx.get('daemons')
     this.accounts = ctx.get('accounts')
+    this.meter = new BoxMeter(config.now)
+  }
+
+  /** What the meter has seen: time per phase per box, transition latencies, duty cycle. */
+  metrics(): BoxMetrics {
+    return this.meter.metrics()
+  }
+
+  /** Write the meter's numbers to `box_phase` and `box_transition`, every minute and on dispose. */
+  async flushMetrics(): Promise<void> {
+    await this.meter.flush(this.sql)
+  }
+
+  /** Start writing the meter's numbers every `everyMs`. */
+  startMetrics(everyMs: number): void {
+    if (this.flushTimer) clearInterval(this.flushTimer)
+    this.flushTimer = setInterval(() => { void this.flushMetrics().catch(() => undefined) }, everyMs)
+    this.flushTimer.unref()
+  }
+
+  private meteredLink(id: string, link: DaemonLink): DaemonLink {
+    let metered = this.metered.get(link)
+    if (!metered) {
+      metered = new MeteredLink(link, () => this.meter.callStarted(id), () => this.meter.callEnded(id))
+      this.metered.set(link, metered)
+    }
+    return metered
   }
 
   private get network(): 'egress' | 'none' | 'open' {
@@ -329,7 +368,10 @@ export class MachinePool extends Service {
       if (row.egressHash) this.policies.set(row.egressHash, await this.policyFor(row))
       if (row.state === 'running' && row.ref && await this.machines.status(row.ref) !== 'running') {
         await this.setState(row.id, 'cold')
-      } else if (row.state === 'running' && !this.busy.get(row.id)) {
+        continue
+      }
+      this.meter.state(row.id, row.state)
+      if (row.state === 'running' && !this.busy.get(row.id)) {
         // A box that ran when the server stopped pauses on the same clock as before.
         this.pauseWhenIdle(row.id, row.lastUsed + this.idleMs - Date.now())
       }
@@ -349,6 +391,7 @@ export class MachinePool extends Service {
 
   private async setState(id: string, state: MachineRow['state'], tx: SqlQueryable = this.sql): Promise<void> {
     await tx.query(`update machine set state = $2 where id = $1::uuid`, [id, state])
+    this.meter.state(id, state)
   }
 
   /**
@@ -395,6 +438,7 @@ export class MachinePool extends Service {
     )
     const id = rowFrom(rows[0]).id
     this.busy.set(id, (this.busy.get(id) ?? 0) + 1)
+    this.meter.leases(id, this.busy.get(id) ?? 0)
     const timer = this.idleTimers.get(id)
     if (timer) clearTimeout(timer)
     this.idleTimers.delete(id)
@@ -412,7 +456,7 @@ export class MachinePool extends Service {
       return {
         machineId: id,
         deviceId,
-        link,
+        link: this.meteredLink(id, link),
         workspacePath: WORKSPACE_PATH,
         release: () => {
           if (released) return
@@ -442,7 +486,7 @@ export class MachinePool extends Service {
     if (row?.state !== 'running' || !row.deviceId) return undefined
     const live = this.daemons.get(row.deviceId)
     if (!live) return undefined
-    return { machineId: row.id, deviceId: live.deviceId, link: live.link, workspacePath: WORKSPACE_PATH, release: () => undefined }
+    return { machineId: row.id, deviceId: live.deviceId, link: this.meteredLink(row.id, live.link), workspacePath: WORKSPACE_PATH, release: () => undefined }
   }
 
   /**
@@ -468,6 +512,7 @@ export class MachinePool extends Service {
 
   private leave(id: string): void {
     const left = Math.max(0, (this.busy.get(id) ?? 1) - 1)
+    this.meter.leases(id, left)
     if (left) {
       this.busy.set(id, left)
       return
@@ -529,6 +574,8 @@ export class MachinePool extends Service {
       await this.accounts.revokeDevice(row.accountId, minted.principal.device.id).catch(() => false)
       this.policies.delete(egressHash)
     }
+    // From asking the Provider to the daemon being connected: what a person waits for.
+    const began = performance.now()
     let ref: string
     try {
       ref = (await this.machines.start(id, spec)).ref
@@ -544,6 +591,7 @@ export class MachinePool extends Service {
       ref = (await this.machines.start(id, spec)).ref
     }
     await this.sql.query(`update machine set ref = $2, state = 'running', spec_hash = $3 where id = $1::uuid`, [id, ref, specHash])
+    this.meter.state(id, 'running')
     // A box resumed from a checkpoint dials with its old token; a new one with the new token.
     const candidates = [minted.principal.device.id, ...(row.deviceId ? [row.deviceId] : [])]
     const timeoutMs = this.config.connectTimeoutMs ?? 90_000
@@ -557,6 +605,7 @@ export class MachinePool extends Service {
       throw new MachinePoolError(`box ${id.slice(0, 8)} started but its daemon did not connect within ${Math.round(timeoutMs / 1000)} s`, 'DAEMON_TIMEOUT')
     }
     const resumed = connected.deviceId !== minted.principal.device.id
+    this.meter.transition(id, resumed ? 'resume' : 'start', performance.now() - began)
     if (resumed) {
       await forget()
       // The resumed box keeps its egress token: read its keys again, so a secret saved while it was paused counts.
@@ -610,7 +659,9 @@ export class MachinePool extends Service {
       const row = await this.row(id)
       if (!row || row.state !== 'running' || !row.ref) return
       if (this.busy.get(id)) return
+      const began = performance.now()
       await this.machines.pause(row.ref)
+      this.meter.transition(id, 'pause', performance.now() - began)
       await this.setState(id, 'paused')
     })
   }
@@ -620,7 +671,11 @@ export class MachinePool extends Service {
     await this.locked(id, async () => {
       const row = await this.row(id)
       if (!row) return
-      if (row.ref) await this.machines.stop(row.ref)
+      if (row.ref) {
+        const began = performance.now()
+        await this.machines.stop(row.ref)
+        this.meter.transition(id, 'stop', performance.now() - began)
+      }
       if (row.deviceId) {
         await this.accounts.revokeDevice(row.accountId, row.deviceId).catch(() => false)
         this.daemons.disconnect(row.deviceId, 'box stopped')
@@ -628,6 +683,7 @@ export class MachinePool extends Service {
       const { rows } = await this.sql.query(`delete from machine where id = $1::uuid returning egress_hash`, [id])
       const hash = rows[0] === undefined ? undefined : optionalText(rows[0], 'egress_hash')
       if (hash) this.policies.delete(hash)
+      this.meter.forget(id)
     })
   }
 
@@ -644,10 +700,15 @@ export class MachinePool extends Service {
     return stopped
   }
 
-  /** Timers only; boxes keep running so their daemons reconnect to the next server. */
-  dispose(): void {
+  /** Timers, and a last write of the meter; boxes keep running so their daemons reconnect to the next server. */
+  dispose(): Promise<void> {
+    if (this.disposed) return this.disposed
     for (const timer of this.idleTimers.values()) clearTimeout(timer)
     this.idleTimers.clear()
+    if (this.flushTimer) clearInterval(this.flushTimer)
+    this.flushTimer = undefined
+    this.disposed = this.flushMetrics().catch(() => undefined)
+    return this.disposed
   }
 }
 
@@ -658,18 +719,20 @@ export const machinePool = {
     const pgPool = config.sql ? undefined : new pg.Pool({ connectionString: config.url, max: 4 })
     const sql = config.sql ?? (pgPool ? poolClient(pgPool) : undefined)
     if (!sql) throw new TypeError('machine-pool needs a url or a sql client')
-    if (pgPool) ctx.fiber.effect(() => () => pgPool.end(), 'machine-pool/pg')
+    const created = new MachinePool(ctx, config, sql)
+    // Disposers run together: the last meter write must finish before the connections close.
+    if (pgPool) ctx.fiber.effect(() => async () => { await created.dispose(); await pgPool.end() }, 'machine-pool/pg')
     if (config.bootstrap !== false) await bootstrapMachineTables(sql)
-    const pool = new MachinePool(ctx, config, sql)
     if (config.egress && (config.network ?? 'egress') === 'egress') {
-      pool.proxy = await startEgressProxy(config.egress.listen, { root: config.egress.root, policy: token => pool.egressPolicy(token) })
-      const proxy = pool.proxy
+      created.proxy = await startEgressProxy(config.egress.listen, { root: config.egress.root, policy: token => created.egressPolicy(token) })
+      const proxy = created.proxy
       ctx.fiber.effect(() => () => proxy.close(), 'machine-pool/egress')
     }
-    await pool.restore()
-    const sweep = setInterval(() => { void pool.reclaim().catch(() => undefined) }, config.sweepMs ?? 10 * 60_000)
+    await created.restore()
+    created.startMetrics(config.metricsFlushMs ?? 60_000)
+    const sweep = setInterval(() => { void created.reclaim().catch(() => undefined) }, config.sweepMs ?? 10 * 60_000)
     sweep.unref()
-    ctx.fiber.effect(() => () => { clearInterval(sweep); pool.dispose() }, 'machine-pool/timers')
+    ctx.fiber.effect(() => async () => { clearInterval(sweep); await created.dispose() }, 'machine-pool/timers')
   },
 }
 
