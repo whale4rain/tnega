@@ -1,6 +1,6 @@
 # v2 gateway and box scheduling
 
-> 状态：提案（2026-11-28，基线 0.5.8-beta.2）
+> 状态：提案（2026-11-28，基线 0.5.8-beta.2）；2026-11-30 负责人选定：从一开始就分出 gateway 层（§2.1）
 > 取代关系：细化 `docs/plans/v2-server-mvp.md` §6「Scaling out later」与 §4.4 的 box 上限；不取代其余部分
 > 当前实现：尚未实现。现状见 `packages/host/src/server.ts`、`packages/machine/machine-pool/src/`、`packages/daemon/{daemons,daemon-gateway}/src/`；模拟脚本见 `docs/research/2026-11-28-box-scheduling/simulate.py`
 
@@ -14,9 +14,11 @@ Two frontier questions from the owner (2026-11-28):
 
 The short answers:
 
-1. **Every server node is also a gateway.** A load balancer spreads requests
-   over identical nodes; a node serves what it owns and forwards the rest to
-   the owner over a private port. Ownership is a lease row in Postgres, and the
+1. **A gateway tier in front of agent nodes** (owner's choice, 2026-11-30).
+   Gateways hold the public connections and route each request to the agent
+   node that owns it over a private network; agent nodes have no public
+   address and hold every key. Both are the same `tnega server` program in
+   two roles. Ownership is a lease row in Postgres, and the
    unit of ownership is the **box key** (account + workspace + scope), so a
    run and the box it works in always live on the same node. One generic lease
    service (`ctx.leases`) covers sessions, boxes and the super-agent's
@@ -60,12 +62,15 @@ connection drops.
              clients (web, desktop, TUI)        webhooks (GitHub, Slack …)
                         │  HTTPS + SSE                     │
                         ▼                                  ▼
-                ┌──────────────── load balancer (TLS) ────────────────┐
+          ┌──────── gateways (public, TLS, no keys) ──────────┐
+          │   gateway 1          gateway 2   (role=gateway)  │
+          └────────┬────────────────┬──────────────────────────┘
+                   │ private network, mTLS (forward, splice)
                 ▼                    ▼                     ▼
-           node A               node B                node C          ← same image: edge + runtimes + control loop
+           node A               node B                node C          ← role=agent: runtimes + control loop, no public address
      (owns box keys k1,k4)  (owns k2)            (owns k3, draining)
-                │  ▲ private port (forward, splice)  ▲
-                ▼  │                                 │
+                │                                    │
+                ▼                                    ▼
             Postgres (state, leases, NOTIFY)     blob store (S3)
                 ▲
                 │ mTLS                         wss (daemon dials the LB)
@@ -74,10 +79,19 @@ connection drops.
         E2B cluster (one logical box host)
 ```
 
-- **Node** = one `tnega server` process. Every node runs the same plugins:
-  the HTTP and WebSocket edge, resident runtimes, the control loop. No node
-  is special; a "gateway-only" node is the same image with runtimes turned
-  off, for later.
+- **Gateway** = `tnega server --role gateway`. It terminates TLS for
+  clients, webhooks and daemons, checks sign-in, and forwards or splices each
+  request to its owner (§2.4). It runs no agents, opens no box, and holds no
+  model key, master key or secret: it can read `lease`, `node`, `device` and
+  `account` rows, nothing else. It answers the requests that need no owner
+  only when they need no key either (sign-in, session lists and reads);
+  anything else goes to an agent node.
+- **Agent node** = `tnega server --role agent` (the default, and what a
+  one-machine setup runs alongside a gateway). It runs resident runtimes and
+  the control loop, holds the keys, and listens only on the private network.
+- On one host (the Aliyun box today) the two roles are two processes: the
+  gateway on the public port, the agent node on a private port of the same
+  machine. Nothing else changes when they move to separate machines.
 - **Box host** = a machine that runs boxes. On a gVisor host that is
   `tnega boxd` (already the only root process, `packages/machine/machine-gvisor/src/boxd.ts`)
   plus one egress proxy, the only route out for that host's boxes. An E2B
@@ -85,10 +99,16 @@ connection drops.
 - **Postgres** is the only shared state. Blobs move to S3-compatible storage
   (`v2-server-mvp.md` §6).
 
-Why not a separate gateway tier first: it adds a hop and a service to deploy
-for a project that runs on one or two machines today, and every node must
-forward anyway once ownership is sticky. A node that only forwards is the
-same code with one switch.
+**Decided (owner, 2026-11-30): a separate gateway tier from the start.** What
+it buys: agent nodes, which hold the model keys, the master key and unsealed
+secrets, have no public address, so a break-in at the edge finds no keys;
+deploying an agent node does not drop client or daemon connections, because
+they stay on the gateway, which re-routes them to the new owner; gateways and
+agent nodes scale separately (connections vs CPU and memory); a gateway can
+later sit in another region. The cost is one internal hop (about a
+millisecond) on every request and one more process to run. It adds little
+code: the gateway is the routing that every node needed anyway, with the
+runtimes turned off.
 
 ### 2.2 The unit of ownership: the box key
 
@@ -199,15 +219,16 @@ fresh by `NOTIFY lease_changed`. For each request:
 3. A forwarded request that finds the lease moved meanwhile answers
    `421 Misdirected` with the new owner; the forwarder retries once.
 
-The forward is a plain HTTP proxy for requests and a byte splice for
-WebSockets and SSE. It costs one internal hop only for the minority of
-requests that land on the wrong node; a load balancer with a sticky cookie
-for the last box key a client used makes that rarer, but correctness never
-depends on it.
+This routing runs on the gateways. The forward is a plain HTTP proxy for
+requests and a byte splice for WebSockets and SSE. Agent nodes keep the same
+check: a request that reaches a node which no longer owns the key gets
+`421 Misdirected`, and the gateway retries once. When the owner of a live
+connection changes (a deploy, a dead node), the gateway keeps the client's
+side open and reconnects only its own side to the new owner.
 
 ### 2.5 Live streams to clients
 
-- **Durable events** (everything in the Session log): any node serves the SSE
+- **Durable events** (everything in the Session log): any agent node serves the SSE
   stream. It reads from Postgres after the client's `Last-Event-ID` (the
   event `seq`) and follows `NOTIFY session_events` (already planned in
   `v2-server-mvp.md` §3.3). So a client survives its node dying with no gap.
@@ -219,15 +240,14 @@ depends on it.
 
 ### 2.6 Daemons and boxes on the gateway
 
-- A daemon (box or laptop) dials the public URL as today. The node that takes
-  the upgrade authenticates the token (`daemon-gateway`), looks up the
-  device's affinity key (the `machine` row for a box, `device:<id>` for a
-  laptop) and, if another node owns it, splices the socket to that node's
-  private `/daemon` door. The owner runs the handshake and puts the link in
+- A daemon (box or laptop) dials the public URL as today, which is a
+  gateway. The gateway authenticates the token (`daemon-gateway`), looks up
+  the device's affinity key (the `machine` row for a box, `device:<id>` for a
+  laptop) and splices the socket to the owner's private `/daemon` door. The owner runs the handshake and puts the link in
   its own `ctx.daemons`. Nothing in `DaemonRegistry` changes: it stays "the
   daemons connected to **this** node".
 - If nobody owns the key yet (a box resumed with no run waiting), the
-  receiving node claims it: the box lands where its daemon landed.
+  gateway picks an agent node as in §2.4 and that node claims it.
 - gVisor boxes on a box host with no node on it reach the cluster over the
   host's network like any daemon; the plain-`ws://` shortcut
   (`plainServer`) stays for the one-machine setup only.
@@ -268,11 +288,15 @@ depends on it.
 
 ### 2.9 Security
 
-- The private port listens only on the internal network and requires mTLS
-  between nodes. Boxes cannot reach it: the box host's nftables rules allow
-  only the egress proxy and the public gateway address, as today.
-- Forwarded principals are signed and short-lived; a node never trusts a
-  principal header from the load balancer.
+- Agent nodes have no public address. Their port listens only on the
+  internal network and requires mTLS (gateways and other agent nodes). Boxes
+  cannot reach it: the box host's nftables rules allow only the egress proxy
+  and the gateway address.
+- Gateways hold no keys and cannot read sealed secrets or Session contents
+  beyond what they forward. A gateway's database role can read only the
+  routing and sign-in tables.
+- Forwarded principals are signed and short-lived; an agent node trusts a
+  principal header only from a gateway's mTLS certificate.
 - `boxd`'s network door accepts node certificates only and keeps its existing
   narrow method list (`start`, `pause`, `stop`, `status`, plus `freeze`,
   `thaw`, `stats` from §3). State-changing calls carry the lease epoch
@@ -284,7 +308,7 @@ depends on it.
 |---|---|---|
 | G1 | `ctx.leases` + `leases-pg`, `node` heartbeat table | PGlite tests: claim race, expiry, epoch fencing, `hold()` failover, a node whose clock runs ahead or behind the database never acts past its deadline |
 | G2 | Box pool state in Postgres (§2.7), still one node | Today's machine-pool tests pass; a second pool on the same database never pauses a busy box |
-| G3 | Owner routing and forwarding (§2.4), signed principal | Two nodes on one Postgres in a code-layer test: a turn started on A and steered through B |
+| G3 | `--role gateway` / `--role agent`, owner routing and forwarding (§2.4), signed principal | A gateway and two agent nodes on one Postgres in a code-layer test: a turn started on A and steered through the gateway after it moved to B; the agent nodes refuse a request that did not come from a gateway |
 | G4 | Daemon splice (§2.6), durable SSE from any node (§2.5) | Kill the owner mid-turn: the box daemon lands on B, the turn resumes, the client stream has no gap |
 | G5 | `boxd` network door, `box_host` capacity, egress policy over the internal API | Host-layer test on two box hosts |
 | G6 | Draining and `tnega server deploy` rolling restart | Deploy with a turn running; it finishes or resumes |
@@ -556,9 +580,8 @@ code and should land in that order.
 
 ## 4. Open questions for the owner
 
-1. Is "every node is a gateway" right for now, or do you want a separate
-   gateway tier from the start (for example to put it at the edge in another
-   region)?
+1. ~~Every node a gateway, or a separate gateway tier?~~ Decided 2026-11-30:
+   a separate gateway tier from the start (§2.1).
 2. Placement by box key means one busy workspace cannot spread over two
    nodes. Fine for now?
 3. Squeezing to compressed swap needs swap or zram on box hosts. Allowed on
