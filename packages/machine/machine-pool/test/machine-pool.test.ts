@@ -10,6 +10,7 @@ import type { DaemonLink } from '@tnega/daemon-protocol'
 import { daemons, type DaemonRegistry } from '@tnega/daemons'
 import { createRootCertificate } from '@tnega/egress-proxy'
 import { MachineService, type BoxSpec, type MachineRef, type MachineState } from '@tnega/machine'
+import { leaseKeys } from '@tnega/leases'
 import { MemoryLeaseBoard, leasesMemory } from '@tnega/leases-memory'
 import { machinePool, MachinePoolError, type MachinePool, type MachinePoolConfig } from '../src/index.js'
 
@@ -619,6 +620,31 @@ describe('machine pool shared by several nodes (v2 gateway §2.7)', () => {
     await pausing
     const resumed = await again
     expect(machines.calls.at(-1)).toMatch(/^resume /)
+    resumed.release()
+  })
+
+  it('owns the box again after resuming it for a lease that waited on a pause', async () => {
+    const board = new MemoryLeaseBoard()
+    await ctx.plugin(leasesMemory, { board, nodeId: 'node-a' })
+    const pool = await openPool()
+    const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+    lease.release()
+    await new Promise(resolve => setTimeout(resolve, 15))
+    let finish = (): void => undefined
+    const original = machines.pause.bind(machines)
+    machines.pause = async ref => { await new Promise<void>(resolve => { finish = resolve }); await original(ref) }
+    const pausing = pool.pause(lease.machineId)
+    await new Promise(resolve => setTimeout(resolve, 30))
+    const again = pool.acquire({ accountId: mia.id, workspace: dir })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    finish()
+    await pausing
+    const resumed = await again
+    const key = leaseKeys.box(mia.id, dir, '')
+    expect((await ctx.get('leases').owner(key))?.nodeId).toBe('node-a')
+    // And another node cannot take it while the box runs.
+    const other = await secondNode({}, async node => { await node.plugin(leasesMemory, { board, nodeId: 'node-b' }) })
+    await expect(other.pool.acquire({ accountId: mia.id, workspace: dir })).rejects.toMatchObject({ code: 'BOX_ELSEWHERE' })
     resumed.release()
   })
 

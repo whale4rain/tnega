@@ -603,7 +603,13 @@ export class MachinePool extends Service {
     if (timer) clearTimeout(timer)
     this.idleTimers.delete(id)
     try {
-      const { deviceId, link } = await this.locked(id, () => this.ensureRunning(id, input.signal))
+      const { deviceId, link } = await this.locked(id, async () => {
+        // A pause may have let the key go while this lease waited for it: win it again before resuming.
+        if (!await this.own(machine)) {
+          throw new MachinePoolError(`box ${id.slice(0, 8)} is run by another server node`, 'BOX_ELSEWHERE')
+        }
+        return await this.ensureRunning(id, input.signal)
+      })
       await this.sql.query(`update machine set last_used = now() where id = $1::uuid`, [id])
       if (input.sessionId) {
         await this.sql.query(
@@ -978,13 +984,13 @@ export class MachinePool extends Service {
         const began = performance.now()
         await this.machines.pause(ref)
         this.meter.transition(id, 'pause', performance.now() - began)
-        await this.sql.query(`update machine set state = 'paused', pausing_until = null where id = $1::uuid`, [id])
+        await this.sql.query(`update machine set state = 'paused' where id = $1::uuid`, [id])
         this.meter.state(id, 'paused')
-      } catch (error) {
+        // Let the key go before leases waiting on the mark wake up: whoever resumes the box claims it afresh.
+        await this.disown(id)
+      } finally {
         await this.sql.query(`update machine set pausing_until = null where id = $1::uuid`, [id]).catch(() => undefined)
-        throw error
       }
-      await this.disown(id)
       return true
     })
   }
