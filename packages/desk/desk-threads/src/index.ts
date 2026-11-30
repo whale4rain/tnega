@@ -17,6 +17,7 @@ import { renderCandidate } from '@tnega/tool-desk-route'
  *   under the coordinator with the Mandate and Inputs as its brief, or, for a
  *   Work that resumes, sends the new Inputs to the thread it already has.
  * - `desk.deliver` hands a running Work's new Inputs to its thread.
+ * - `desk.halt` stops the thread of a Work that was stopped.
  *
  * Every envelope id is derived from what it carries, so a retried effect is
  * absorbed by the Box. A launch finds its thread again by the Work id written
@@ -36,6 +37,8 @@ export interface DeskProject {
 export interface DeskProjectHost {
   get(projectId: string): Promise<ProjectRecord | undefined>
   mount(projectId: string): Promise<DeskProject>
+  /** Stop what a thread is running now. */
+  stopThread(projectId: string, threadId: string): Promise<boolean>
 }
 
 export interface DeskThreadsConfig {
@@ -116,6 +119,24 @@ class DeskThreads {
     const coordinatorId = project.record.coordinatorId
     const existing = (await project.threads.list({ parentId: coordinatorId })).find(thread => thread.goal.startsWith(marker))
     const waiting = view.work.inputs.filter(input => input.deliveredAt === undefined)
+    // A thread that never had an Input delivered never got its brief: a launch that stopped
+    // between spawning it and dispatching. It gets the brief now, under the same message id.
+    const briefed = view.work.inputs.some(input => input.deliveredAt !== undefined)
+    if (existing && !briefed) {
+      const brief = workBrief(view, view.work.inputs)
+      await project.box.send({
+        messageId: messageId('launch', assignmentId),
+        sender: agentAddress(coordinatorId),
+        recipients: [agentAddress(existing.id)],
+        placement: { kind: 'main' },
+        kind: 'dispatch',
+        text: brief,
+        threadId: existing.id,
+      })
+      await desk.assignmentStarted(deskId, assignmentId, existing.id)
+      await desk.inputsDelivered(deskId, workId, view.work.inputs.map(input => input.id))
+      return
+    }
     if (existing) {
       // A Work that resumes keeps its thread: the new Inputs are its next message.
       if (waiting.length) await this.sendInputs(project, existing.id, waiting)
@@ -157,6 +178,14 @@ class DeskThreads {
     await desk.inputsDelivered(deskId, workId, waiting.map(input => input.id))
   }
 
+  async halt(deskId: string, threadId: string): Promise<void> {
+    const desk = await this.ctx.get('desk').desk(deskId)
+    if (!desk) return
+    const host = await this.config.host(desk.workspace)
+    if (!await host.get(deskId)) return
+    await host.stopThread(deskId, threadId)
+  }
+
   private async sendInputs(project: DeskProject, threadId: string, inputs: WorkView['work']['inputs']): Promise<void> {
     for (const input of inputs) {
       await project.box.send({
@@ -190,6 +219,9 @@ export const deskThreads = {
       }),
       effects.handle(DESK_EFFECTS.deliver, async effect => {
         await adapter.deliver(text(effect.payload, 'deskId'), text(effect.payload, 'workId'))
+      }),
+      effects.handle(DESK_EFFECTS.halt, async effect => {
+        await adapter.halt(text(effect.payload, 'deskId'), text(effect.payload, 'threadId'))
       }),
     ]
     ctx.fiber.effect(() => () => { for (const stop of stops.reverse()) stop() }, 'desk-threads')

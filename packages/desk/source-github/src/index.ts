@@ -7,7 +7,7 @@ import type { OutgoingMessage, SendResult, SourceKind, WebhookRequest, WebhookRe
  * The GitHub Source kind. One Source instance watches one repository:
  * comments and new issues become Signals on their issue or pull request
  * (the Topic), and replies are issue comments. It talks to GitHub's REST
- * API, so a test points `apiBase` at a mock server.
+ * API, so a test points the plugin's `apiBase` option at a mock server.
  *
  * Webhooks first (SA1). Polling the notifications API for servers with no
  * public URL, pull request closes and CI follow in SA2.
@@ -18,14 +18,37 @@ export type GithubSourceConfig = {
   repo: string
   /** The account tnega writes as; its own comments are dropped, and `@account` addresses it. */
   account: string
-  /** Default `https://api.github.com`. */
-  apiBase: string
 }
 
 export interface SourceGithubOptions {
   /** The token tnega writes with for this Source; the composition layer reads it from the secret store. */
   token(source: SourceRecord): Promise<string | undefined>
+  /**
+   * Where GitHub's REST API is: `https://api.github.com` by default. It is
+   * the server's setting, never a Source's: whoever adds a Source must not
+   * choose where the token is sent. Plain `http` only for a loopback address
+   * (a test's mock server).
+   */
+  apiBase?: string
   fetch?: typeof fetch
+}
+
+export const GITHUB_API = 'https://api.github.com'
+
+/** Checks the server's API address: HTTPS, or HTTP on a loopback address for tests. */
+export function githubApiBase(value: string | undefined): string {
+  const base = (value?.trim() || GITHUB_API).replace(/\/+$/, '')
+  let url: URL
+  try {
+    url = new URL(base)
+  } catch {
+    throw new TypeError(`the GitHub API address ${base} is not a URL`)
+  }
+  const loopback = url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '[::1]'
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
+    throw new TypeError('the GitHub API address must use https (http only on a loopback address)')
+  }
+  return base
 }
 
 export const GITHUB_KIND = 'github'
@@ -52,9 +75,8 @@ export function githubConfig(value: unknown): GithubSourceConfig {
   if (!repo || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) throw new TypeError('repo must be owner/name')
   const account = str(input, 'account')?.trim().replace(/^@/, '')
   if (!account || !/^[A-Za-z0-9-]+(\[bot\])?$/.test(account)) throw new TypeError('account must be the GitHub login tnega writes as')
-  const apiBase = (str(input, 'apiBase')?.trim() || 'https://api.github.com').replace(/\/+$/, '')
-  if (!/^https?:\/\//.test(apiBase)) throw new TypeError('apiBase must be an http(s) URL')
-  return { repo, account, apiBase }
+  // Anything else in the input (an `apiBase`, say) is dropped: the server decides where tokens go.
+  return { repo, account }
 }
 
 /** Checks `X-Hub-Signature-256` against the Source's own secret. */
@@ -101,7 +123,7 @@ export function signalsFromEvent(source: SourceRecord, event: string, payload: u
   const config = githubConfig(source.config)
   const body = obj(payload)
   const repo = str(obj(body?.repository), 'full_name')
-  if (repo && repo.toLowerCase() !== config.repo.toLowerCase()) return []
+  if (!repo || repo.toLowerCase() !== config.repo.toLowerCase()) return []
   const action = str(body, 'action')
   let issue: Obj | undefined
   let item: Obj | undefined
@@ -146,6 +168,7 @@ export function signalsFromEvent(source: SourceRecord, event: string, payload: u
 
 function githubKind(options: SourceGithubOptions): SourceKind {
   const fetcher = options.fetch ?? fetch
+  const apiBase = githubApiBase(options.apiBase)
   return {
     kind: GITHUB_KIND,
     title: 'GitHub',
@@ -167,11 +190,12 @@ function githubKind(options: SourceGithubOptions): SourceKind {
     },
     async send(source: SourceRecord, path: ReplyPath, message: OutgoingMessage): Promise<SendResult> {
       const config = githubConfig(source.config)
-      const repo = typeof path.address.repo === 'string' ? path.address.repo : config.repo
+      // Replies go only to this Source's own repository.
+      const repo = config.repo
       const number = path.address.number
       if (typeof number !== 'number') return { status: 'gone', reason: 'reply path has no issue number' }
       const token = await options.token(source)
-      const response = await fetcher(`${config.apiBase}/repos/${repo}/issues/${number}/comments`, {
+      const response = await fetcher(`${apiBase}/repos/${repo}/issues/${number}/comments`, {
         method: 'POST',
         headers: {
           accept: 'application/vnd.github+json',
@@ -180,6 +204,8 @@ function githubKind(options: SourceGithubOptions): SourceKind {
           ...(token ? { authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({ body: message.text }),
+        // A redirect must not carry the token somewhere else.
+        redirect: 'error',
       })
       // A deleted issue, or a locked conversation, can never take the message.
       if (response.status === 410) return { status: 'gone', reason: 'issue deleted' }

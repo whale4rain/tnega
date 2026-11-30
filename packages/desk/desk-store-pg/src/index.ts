@@ -53,7 +53,7 @@ const TABLES = [
   `create index if not exists desk_assignment_thread on desk_assignment (desk_id, thread_id)`,
   `create table if not exists desk_effect (
     desk_id text not null, kind text not null, key text not null, payload jsonb not null,
-    created_at timestamptz not null default now(),
+    created_at timestamptz not null default clock_timestamp(), claimed_until timestamptz,
     primary key (desk_id, kind, key))`,
   `create index if not exists desk_effect_created on desk_effect (created_at)`,
   `create table if not exists desk_outbox (
@@ -279,6 +279,9 @@ export interface DeskStorePgConfig {
   lockTimeoutMs?: number
 }
 
+/** How long a relay holds the rows it claimed. */
+const RELAY_CLAIM_SECONDS = 30
+
 /** The Postgres error for a lock that was not granted in time. */
 const LOCK_NOT_AVAILABLE = '55P03'
 
@@ -312,31 +315,43 @@ class PgDeskStore extends DeskStore {
   }
 
   /**
-   * At least once: a row is sent, then deleted, with no transaction held
-   * across the send (the effect queue may share this database connection).
-   * Two servers relaying at once may both enqueue a row; the queue keeps one
-   * effect per kind and key, and every Desk effect handler checks the facts
-   * before it acts, so a second run does nothing.
+   * Claims rows first (one statement, `for update skip locked`, a short
+   * claim), so two servers relaying at once take different rows; then sends
+   * each and deletes it, with no transaction held across the send (the effect
+   * queue may share this database connection). A row whose send fails is let
+   * go for the next round, and only its own Desk's later rows wait behind it.
+   * A server that dies holding a claim loses it after the claim runs out.
    */
   async relayEffects(send: (effect: DeskEffectRow) => Promise<void>, limit = 20): Promise<number> {
     const { rows } = await this.sql.query(
-      'select desk_id, kind, key, payload, created_at from desk_effect order by created_at limit $1',
+      `update desk_effect set claimed_until = clock_timestamp() + interval '${RELAY_CLAIM_SECONDS} seconds'
+        where (desk_id, kind, key) in (
+          select desk_id, kind, key from desk_effect
+           where claimed_until is null or claimed_until < clock_timestamp()
+           order by created_at limit $1 for update skip locked)
+        returning desk_id, kind, key, payload, created_at`,
       [limit],
     )
+    const effects: DeskEffectRow[] = rows.map(row => ({
+      deskId: textColumn(row, 'desk_id'), kind: textColumn(row, 'kind'), key: textColumn(row, 'key'),
+      payload: json(row, 'payload'), createdAt: millis(row, 'created_at'),
+    })).sort((a, b) => a.createdAt - b.createdAt)
+    const stuck = new Set<string>()
     let sent = 0
-    for (const row of rows) {
-      const effect: DeskEffectRow = {
-        deskId: textColumn(row, 'desk_id'), kind: textColumn(row, 'kind'), key: textColumn(row, 'key'),
-        payload: json(row, 'payload'), createdAt: millis(row, 'created_at'),
+    for (const effect of effects) {
+      const where = [effect.deskId, effect.kind, effect.key]
+      if (!stuck.has(effect.deskId)) {
+        try {
+          await send(effect)
+          await this.sql.query('delete from desk_effect where desk_id = $1 and kind = $2 and key = $3', where)
+          sent += 1
+          continue
+        } catch {
+          // Its Desk's later rows keep their order behind it; other Desks go on.
+          stuck.add(effect.deskId)
+        }
       }
-      try {
-        await send(effect)
-      } catch {
-        // It stays for the next round; later rows keep their order behind it.
-        break
-      }
-      await this.sql.query('delete from desk_effect where desk_id = $1 and kind = $2 and key = $3', [effect.deskId, effect.kind, effect.key])
-      sent += 1
+      await this.sql.query('update desk_effect set claimed_until = null where desk_id = $1 and kind = $2 and key = $3', where)
     }
     return sent
   }

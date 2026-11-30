@@ -26,7 +26,7 @@ import { toolJobs } from '@tnega/tool-jobs'
 import { ApprovalBroker, mountApprovalReview, mountThreadApprovals, permissionGuard, reviewAutomaticApproval, type PermissionMode } from '@tnega/approval-host'
 import { ptcCapability, runtimeCapabilities, type SandboxNetworkSource } from '@tnega/runtime'
 import type { SystemConfig } from '@tnega/config'
-import { projectLoop } from '@tnega/project-loop'
+import { projectLoop, type SettleRule } from '@tnega/project-loop'
 import { loopGuard } from '@tnega/loop-guard'
 import { projectLocal } from '@tnega/project-local'
 import type { ProjectKind, ProjectRecord, ProjectsService } from '@tnega/project'
@@ -119,6 +119,12 @@ export interface ProjectHostOptions {
 export interface ProjectExtension {
   name: string
   coordinatorTools?: readonly string[]
+  /**
+   * Whether a successful coordinator tool call settles one input of its turn
+   * (see `SettleRule` in `@tnega/project-loop`): the turn's closing words
+   * then stay out of the main conversation.
+   */
+  settles?: SettleRule
   apply(ctx: Context, project: ProjectExtensionTarget): void | Promise<void>
 }
 
@@ -1230,7 +1236,12 @@ export class ProjectHost {
     for (const extension of this.options.extensions ?? []) {
       await ctx.plugin({ name: extension.name, apply: (scope: Context) => extension.apply(scope, { record, workspace: this.workspace }) })
     }
-    await ctx.plugin(projectLoop, { projectId: record.id, isPaused: () => record.paused === true })
+    const extensionSettles = (this.options.extensions ?? []).flatMap(extension => extension.settles ? [extension.settles] : [])
+    await ctx.plugin(projectLoop, {
+      projectId: record.id,
+      isPaused: () => record.paused === true,
+      ...(extensionSettles.length ? { settles: ((call, input) => extensionSettles.some(rule => rule(call, input))) satisfies SettleRule } : {}),
+    })
     const routines = new RoutineRunner({
       blackboard: ctx.get('blackboard'),
       threads,

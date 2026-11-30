@@ -1,11 +1,11 @@
 import { createHmac } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import type { SourceRecord } from '@tnega/desk'
-import { githubConfig, signalsFromEvent, validSignature } from '../src/index.js'
+import { githubApiBase, githubConfig, signalsFromEvent, validSignature } from '../src/index.js'
 
 const source: SourceRecord = {
   id: 'src-1', deskId: 'd', kind: 'github', name: 'acme/widgets', enabled: true, state: {}, createdAt: 0,
-  config: { repo: 'acme/widgets', account: 'tnega-bot', apiBase: 'https://api.github.com' },
+  config: { repo: 'acme/widgets', account: 'tnega-bot' },
 }
 
 const comment = (body: string, login = 'alice', extra: Record<string, unknown> = {}) => ({
@@ -48,6 +48,7 @@ describe('github signals', () => {
   it('ignores other repositories, edits and unknown events', () => {
     expect(signalsFromEvent(source, 'issue_comment', { ...comment('@tnega-bot'), repository: { full_name: 'evil/fork' } })).toEqual([])
     expect(signalsFromEvent(source, 'issue_comment', { ...comment('@tnega-bot'), action: 'edited' })).toEqual([])
+    expect(signalsFromEvent(source, 'issue_comment', { ...comment('@tnega-bot'), repository: undefined })).toEqual([])
     expect(signalsFromEvent(source, 'push', {})).toEqual([])
   })
 
@@ -62,9 +63,17 @@ describe('github signals', () => {
 
 describe('github config and signatures', () => {
   it('normalizes a configuration and refuses a bad one', () => {
-    expect(githubConfig({ repo: 'acme/widgets', account: '@tnega-bot', apiBase: 'http://127.0.0.1:9/' })).toEqual({ repo: 'acme/widgets', account: 'tnega-bot', apiBase: 'http://127.0.0.1:9' })
+    // A Source cannot say where the token is sent: `apiBase` is not part of its configuration.
+    expect(githubConfig({ repo: 'acme/widgets', account: '@tnega-bot', apiBase: 'http://evil.example' })).toEqual({ repo: 'acme/widgets', account: 'tnega-bot' })
     expect(() => githubConfig({ repo: 'widgets', account: 'x' })).toThrow(/owner\/name/)
-    expect(() => githubConfig({ repo: 'a/b', account: 'x', apiBase: 'file:///etc' })).toThrow(/apiBase/)
+  })
+
+  it('sends tokens only over https, or http on a loopback address', () => {
+    expect(githubApiBase(undefined)).toBe('https://api.github.com')
+    expect(githubApiBase('http://127.0.0.1:9/')).toBe('http://127.0.0.1:9')
+    expect(() => githubApiBase('http://169.254.169.254')).toThrow(/https/)
+    expect(() => githubApiBase('http://evil.example')).toThrow(/https/)
+    expect(() => githubApiBase('file:///etc')).toThrow(/https/)
   })
 
   it('checks the signature over the raw body', () => {

@@ -5,25 +5,21 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest'
+import { accountsPg } from '@tnega/accounts-pg'
+import { accountsRoutes } from '@tnega/accounts-routes'
 import type { LLMAdapter, LLMCompletion } from '@tnega/agent'
 import { ApprovalBroker } from '@tnega/approval-host'
 import { Context } from '@tnega/core'
-import type { DeskService } from '@tnega/desk'
-import { deskEngine } from '@tnega/desk-engine'
-import { deskRoutes } from '@tnega/desk-routes'
-import { sourceGithub } from '@tnega/desk-source-github'
-import { sources } from '@tnega/desk-sources'
-import { deskStorePg } from '@tnega/desk-store-pg'
+import { DESK_SENDER } from '@tnega/desk-threads'
 import { effectsPg } from '@tnega/effects-pg'
 import { workspaceProjectStateRoot } from '@tnega/home'
 import { ProjectHost } from '@tnega/project-host'
-import { deskRouteTools } from '@tnega/tool-desk-route'
-import { workTools } from '@tnega/tool-work'
+import { deskCapability, deskProjectExtensions, type DeskCapabilitySpec } from '@tnega/runtime'
 import { webServer } from '@tnega/web-kit'
-import { DESK_SENDER, deskThreads } from '@tnega/desk-threads'
 import { commentWebhook, mockGithub } from '../../desk/desk-engine/test/mock-github.js'
 
 const REPO = 'acme/widgets'
+const PASSWORD = 'correct horse battery'
 let db: PGlite
 const cleanups: Array<() => Promise<void>> = []
 
@@ -41,7 +37,7 @@ afterEach(async () => {
 /**
  * A model that plays both roles from what it is shown: the coordinator
  * accepts a Desk candidate with work_route, and a Work's thread reports it
- * ready with a reply. After a tool result it ends its turn.
+ * ready with a reply. After a tool result it ends its turn with a word.
  */
 const scripted: LLMAdapter = {
   async complete(messages, tools): Promise<LLMCompletion> {
@@ -66,9 +62,49 @@ const scripted: LLMAdapter = {
   },
 }
 
-async function listen(ctx: Context): Promise<{ url: string; server: Server }> {
-  const web = ctx.get('webServer')
-  const server = createServer((req, res) => {
+/** A server as `tnega server start` composes it: sign-in, the control loop and the Desk on one database. */
+async function server() {
+  const github = await mockGithub()
+  cleanups.push(() => github.close())
+  const membersRoot = await mkdtemp(join(tmpdir(), 'tnega-desk-members-'))
+  cleanups.push(() => rm(membersRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
+  const root = new Context()
+  const hosts = new Map<string, ProjectHost>()
+  const extensions = deskProjectExtensions(() => root.get('desk'))
+  const hostFor = async (workspace: string): Promise<ProjectHost> => {
+    let host = hosts.get(workspace)
+    if (!host) {
+      host = new ProjectHost({
+        workspace, llm: scripted, builtinTools: false, permission: 'workspace-write', approvals: new ApprovalBroker(),
+        systemConfig: { projectMemory: { enabled: false } }, extensions,
+      })
+      hosts.set(workspace, host)
+    }
+    return host
+  }
+  cleanups.push(async () => {
+    for (const [workspace, host] of hosts) {
+      await host.dispose()
+      await rm(workspaceProjectStateRoot(workspace), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+    }
+  })
+  await root.plugin(webServer)
+  const web = root.get('webServer')
+  await root.plugin(accountsPg, { sql: db })
+  await root.plugin(accountsRoutes, { membersRoot })
+  await root.plugin(effectsPg, { sql: db, intervalMs: 0 })
+  const spec: DeskCapabilitySpec = {
+    sql: db, passMs: 0, githubApiBase: github.apiBase,
+    host: hostFor,
+    owner: req => {
+      const principal = web.attributes(req).principal
+      return principal ? { accountId: principal.accountId, workspace: join(membersRoot, principal.login) } : undefined
+    },
+    githubToken: async () => 'gh-token',
+  }
+  await root.plugin(deskCapability, spec)
+  cleanups.push(() => root.fiber.dispose())
+  const http: Server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost')
     void (async () => {
       if (await web.guard(req, res, url)) return
@@ -77,51 +113,39 @@ async function listen(ctx: Context): Promise<{ url: string; server: Server }> {
       else res.writeHead(404).end()
     })()
   })
-  await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, server }
+  await new Promise<void>(done => http.listen(0, '127.0.0.1', done))
+  cleanups.push(() => new Promise<void>(done => http.close(() => done())))
+  const url = `http://127.0.0.1:${(http.address() as AddressInfo).port}`
+  const accounts = root.get('accounts')
+  const signIn = async (login: string, role: 'owner' | 'member'): Promise<string> => {
+    await accounts.createAccount({ login, role, password: PASSWORD })
+    const reply = await fetch(`${url}/api/auth/session`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ login, password: PASSWORD, token: true }) })
+    const body = await reply.json() as { token: string }
+    return body.token
+  }
+  return { root, url, github, signIn, hostFor, membersRoot }
 }
 
 it('hears a GitHub mention, runs it as a Work in a thread, and replies on the issue', async () => {
-  const github = await mockGithub()
-  cleanups.push(() => github.close())
-  const workspace = await mkdtemp(join(tmpdir(), 'tnega-desk-e2e-'))
-  cleanups.push(() => rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
-  cleanups.push(() => rm(workspaceProjectStateRoot(workspace), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
+  const { root, url, github, signIn, hostFor, membersRoot } = await server()
+  const desk = root.get('desk')
+  const mia = await signIn('mia', 'member')
+  const as = (token: string) => ({ authorization: `Bearer ${token}`, 'content-type': 'application/json' })
 
-  // The server's root scope: control loop, Desk store and engine, GitHub, routes.
-  const root = new Context()
-  const fibers = [
-    await root.plugin(effectsPg, { sql: db, intervalMs: 0 }),
-    await root.plugin(deskStorePg, { sql: db }),
-    await root.plugin(sources),
-    await root.plugin(sourceGithub, { token: async () => 'gh-token' }),
-    await root.plugin(deskEngine, { passMs: 0 }),
-    await root.plugin(webServer),
-  ]
-  cleanups.push(async () => { for (const fiber of fibers.reverse()) await fiber.dispose() })
-  const desk: DeskService = root.get('desk')
-  const host = new ProjectHost({
-    workspace, llm: scripted, builtinTools: false, permission: 'workspace-write', approvals: new ApprovalBroker(),
-    systemConfig: { projectMemory: { enabled: false } },
-    extensions: [deskRouteTools(desk), workTools(desk)],
-  })
-  cleanups.push(() => host.dispose())
+  // Signed out: no Desk. A member reaches their own, made on first use in their folder.
+  expect((await fetch(`${url}/api/desk`)).status).toBe(401)
+  const first = await fetch(`${url}/api/desk`, { headers: as(mia) })
+  expect(first.status).toBe(200)
+  const { desk: record } = await first.json() as { desk: { id: string; workspace: string } }
+  expect(record.workspace).toBe(join(membersRoot, 'mia'))
 
-  // The person's Desk: a project of kind desk, a GitHub Source, and who may ask.
-  const record = await host.create({ name: 'Desk', kind: 'desk' })
-  expect(record.kind).toBe('desk')
-  await desk.ensureDesk({ id: record.id, workspace, owner: 'acct-alice' })
-  fibers.push(await root.plugin(deskThreads, { host: async () => host }))
-  fibers.push(await root.plugin(deskRoutes, { deskFor: async () => record.id }))
-  const { url, server } = await listen(root)
-  cleanups.push(() => new Promise<void>(done => server.close(() => done())))
-
-  const added = await fetch(`${url}/api/desk/sources`, { method: 'POST', body: JSON.stringify({ kind: 'github', config: { repo: REPO, account: 'tnega-bot', apiBase: github.apiBase } }) })
+  const added = await fetch(`${url}/api/desk/sources`, { method: 'POST', headers: as(mia), body: JSON.stringify({ kind: 'github', config: { repo: REPO, account: 'tnega-bot', apiBase: 'http://evil.example' } }) })
   expect(added.status).toBe(201)
-  const { source, hookSecret } = await added.json() as { source: { id: string; hookPath: string }; hookSecret: string }
-  await desk.savePolicy(record.id, { acceptMode: 'observe', rules: [], sources: { [source.id]: { allowed: ['alice'], bots: [] } } }, { by: 'acct-alice' })
+  const { source, hookSecret } = await added.json() as { source: { id: string; hookPath: string; config: Record<string, unknown> }; hookSecret: string }
+  expect(source.config).toEqual({ repo: REPO, account: 'tnega-bot' })
+  await desk.savePolicy(record.id, { acceptMode: 'observe', rules: [], sources: { [source.id]: { allowed: ['alice'], bots: [] } } }, { by: 'mia' })
 
-  // GitHub delivers a mention, twice (a redelivery).
+  // GitHub delivers a mention, twice (a redelivery), with no sign-in: the hook id and signature are the check.
   const webhook = commentWebhook(hookSecret, { repo: REPO, number: 7, login: 'alice', body: '@tnega-bot the CI test is flaky, please fix', id: 77 })
   for (let i = 0; i < 2; i += 1) {
     const answer = await fetch(`${url}${source.hookPath}`, { method: 'POST', headers: webhook.headers, body: webhook.body })
@@ -134,17 +158,40 @@ it('hears a GitHub mention, runs it as a Work in a thread, and replies on the is
     return github.comments.map(comment => comment.body)
   }, { timeout: 20_000, interval: 50 }).toEqual(['On it, I will look at the flaky test.', 'Fixed: the test waited on a real timer.'])
 
-  const works = await fetch(`${url}/api/desk/works`).then(response => response.json()) as { works: Array<{ stage: string; work: { title: string; ended?: { outcome: string } } }> }
+  const works = await fetch(`${url}/api/desk/works`, { headers: as(mia) }).then(response => response.json()) as { works: Array<{ stage: string; work: { title: string; ended?: { outcome: string } } }> }
   expect(works.works.map(view => [view.work.title, view.stage, view.work.ended?.outcome])).toEqual([['Fix flaky test', 'ended', 'completed']])
 
-  // The candidate reached the coordinator from the Desk, never as the user; one thread ran the Work.
-  const project = await host.mount(record.id)
+  // The candidate reached the coordinator from the Desk, never as the user; one thread ran the Work;
+  // and the coordinator's "Done." after routing stayed out of the person's conversation.
+  const project = await (await hostFor(record.workspace)).mount(record.id)
   const timeline = await project.box.timeline()
   const signals = timeline.filter(envelope => envelope.kind === 'signal')
   expect(signals).toHaveLength(1)
   expect(signals[0]?.sender).toEqual({ kind: 'agent', id: DESK_SENDER })
   expect(timeline.filter(envelope => envelope.kind === 'dispatch')).toHaveLength(1)
+  expect(timeline.filter(envelope => envelope.kind === 'agent-reply' && envelope.placement.kind === 'main')).toEqual([])
   const threads = (await project.threads.list()).filter(thread => thread.parentId)
   expect(threads.map(thread => thread.label)).toEqual(['Fix flaky test'])
   expect(github.comments.every(comment => comment.authorization === 'Bearer gh-token' && comment.number === 7)).toBe(true)
+}, 40_000)
+
+it('gives each signed-in person their own Desk, owners included', async () => {
+  const { url, signIn, membersRoot } = await server()
+  const owner = await signIn('olga', 'owner')
+  const ben = await signIn('ben', 'member')
+  const deskOf = async (token: string) => {
+    const reply = await fetch(`${url}/api/desk`, { headers: { authorization: `Bearer ${token}` } })
+    expect(reply.status).toBe(200)
+    return (await reply.json() as { desk: { id: string; workspace: string } }).desk
+  }
+  const [a, b] = await Promise.all([deskOf(owner), deskOf(ben)])
+  // The owner's folder did not exist before: it is made for the Desk.
+  expect(a.workspace).toBe(join(membersRoot, 'olga'))
+  expect(b.workspace).toBe(join(membersRoot, 'ben'))
+  expect(a.id).not.toBe(b.id)
+  // Asking again, even twice at once, is the same Desk.
+  const again = await Promise.all([deskOf(ben), deskOf(ben)])
+  expect(again.map(desk => desk.id)).toEqual([b.id, b.id])
+  // A member still cannot reach the rest of the owners' API.
+  expect((await fetch(`${url}/api/terminals`, { headers: { authorization: `Bearer ${ben}` } })).status).toBe(403)
 }, 40_000)

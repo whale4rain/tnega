@@ -57,6 +57,13 @@ export interface Route {
   method: HttpMethod
   path: string
   handler: RouteHandler
+  /**
+   * `principal`: the handler serves only the signed-in sender's own data,
+   * found from who they are rather than from a parameter. A sign-in guard may
+   * let any signed-in person reach it; the handler still refuses one it has
+   * nothing for.
+   */
+  scope?: 'principal'
 }
 
 export type RouteMatch =
@@ -65,7 +72,7 @@ export type RouteMatch =
   | { kind: 'fallback'; handler: RouteHandler }
   | { kind: 'not-found' }
 
-function routeKey(method: HttpMethod, path: string): string {
+function routeKey(method: string, path: string): string {
   return `${method}\0${path}`
 }
 
@@ -83,6 +90,7 @@ function routeKey(method: HttpMethod, path: string): string {
  */
 export class WebServerService extends Service {
   private readonly exact = new Map<string, RouteHandler>()
+  private readonly principalExact = new Set<string>()
   private readonly prefixes = new Map<string, Route>()
   private readonly upgrades = new Map<string, UpgradeHandler>()
   private readonly guards: RequestGuard[] = []
@@ -114,8 +122,11 @@ export class WebServerService extends Service {
     if (route.kind === 'exact') {
       if (this.exact.has(key)) throw new Error(`route already registered: ${route.method} ${route.path}`)
       this.exact.set(key, route.handler)
+      if (route.scope === 'principal') this.principalExact.add(key)
       return this.track(() => {
-        if (this.exact.get(key) === route.handler) this.exact.delete(key)
+        if (this.exact.get(key) !== route.handler) return
+        this.exact.delete(key)
+        this.principalExact.delete(key)
       })
     }
     if (this.prefixes.has(key)) throw new Error(`route already registered: ${route.method} ${route.path}`)
@@ -199,6 +210,19 @@ export class WebServerService extends Service {
 
   upgrade(pathname: string): UpgradeHandler | undefined {
     return this.upgrades.get(pathname)
+  }
+
+  /** Whether the route this request reaches serves only its sender's own data (see {@link Route.scope}). */
+  principalScoped(method: string, pathname: string): boolean {
+    const upper = method.toUpperCase()
+    if (this.exact.has(routeKey(upper, pathname))) return this.principalExact.has(routeKey(upper, pathname))
+    if (this.exact.has(routeKey('*', pathname))) return this.principalExact.has(routeKey('*', pathname))
+    let best: Route | undefined
+    for (const entry of this.prefixes.values()) {
+      if (!pathname.startsWith(entry.path) || (entry.method !== upper && entry.method !== '*')) continue
+      if (!best || entry.path.length > best.path.length) best = entry
+    }
+    return best?.scope === 'principal'
   }
 
   match(method: string, pathname: string): RouteMatch {

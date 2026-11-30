@@ -41,12 +41,14 @@ function optionalText(input: Record<string, unknown>, name: string): string | un
  */
 const deskOnly = (): ToolApproval => ({ need: 'none' })
 
-export function workTools(desk: DeskService) {
+/** The extension; the Desk is looked up when a project mounts. */
+export function workTools(deskOf: () => DeskService) {
   return {
     name: 'desk-work-tools',
     apply(ctx: Context, project: DeskProjectTarget): void {
       if (project.record.kind !== 'desk') return
       const deskId = project.record.id
+      const desk = deskOf()
       const tools = ctx.get('tools')
       tools.register({
         approval: deskOnly,

@@ -346,6 +346,8 @@ export async function startWebServer(
   // It needs sign-in (one Desk per account) and the control loop on Postgres.
   if (options.accounts && context.effects && state.sessions.kind === 'postgres' && process.env.TNEGA_DESK === 'on') {
     const membersRoot = options.accounts.membersRoot
+    // Before the engine starts: a Desk effect from before a restart may make a Project host at once.
+    context.projectExtensions = deskProjectExtensions(() => root.get('desk'))
     await root.plugin(deskCapability, {
       url: state.sessions.url,
       host: (workspace: string) => projectHostFor(context, workspace),
@@ -355,8 +357,6 @@ export async function startWebServer(
       },
       githubToken: (workspace: string) => githubToken(secretVault.vault, workspace)(),
     })
-    // Before any Project host exists: each is made with the extensions it will keep.
-    context.projectExtensions = deskProjectExtensions(root.get('desk'))
   }
   await root.plugin(projectApi, { host: (workspace: string) => projectHostFor(context, workspace) })
   if (context.effects) {

@@ -119,10 +119,12 @@ export abstract class DeskStore extends Service {
 
   /**
    * Hands up to `limit` stored effects, oldest first, to `send`, deleting each
-   * once `send` returns. At least once: two relays at the same time may both
-   * send a row, so `send` (the effect queue, keyed by kind and key) and every
-   * handler behind it must take a repeat. A row whose `send` throws stays for
-   * the next round. Answers how many were sent.
+   * once `send` returns. Two relays at the same time take different rows.
+   * At least once: a relay that dies after `send` leaves its rows to be sent
+   * again, so the effect queue (keyed by kind and key) and every handler
+   * behind it must take a repeat. A row whose `send` throws stays for the
+   * next round, and so do the later rows of its Desk; other Desks go on.
+   * Answers how many were sent.
    */
   abstract relayEffects(send: (effect: DeskEffectRow) => Promise<void>, limit?: number): Promise<number>
 }

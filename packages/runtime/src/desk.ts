@@ -1,3 +1,4 @@
+import { mkdir } from 'node:fs/promises'
 import type { IncomingMessage } from 'node:http'
 import type { Context, Plugin } from '@tnega/core'
 import type { DeskService, SourceRecord } from '@tnega/desk'
@@ -5,7 +6,7 @@ import { deskEngine } from '@tnega/desk-engine'
 import { deskRoutes } from '@tnega/desk-routes'
 import { sourceGithub } from '@tnega/desk-source-github'
 import { sources } from '@tnega/desk-sources'
-import { deskStorePg } from '@tnega/desk-store-pg'
+import { deskStorePg, type SqlClient } from '@tnega/desk-store-pg'
 import { deskThreads, type DeskProjectHost } from '@tnega/desk-threads'
 import type { ProjectKind, ProjectRecord } from '@tnega/project'
 import { deskRouteTools } from '@tnega/tool-desk-route'
@@ -19,7 +20,13 @@ export interface DeskHost extends DeskProjectHost {
 
 export interface DeskCapabilitySpec {
   /** The database the Desk lives in: the server's, with its effects queue. */
-  url: string
+  url?: string
+  /** A database client the caller owns, instead of `url` (PGlite in tests). */
+  sql?: SqlClient
+  /** GitHub's REST API, when not `https://api.github.com` (GitHub Enterprise; a test's mock). */
+  githubApiBase?: string
+  /** How often the engine's pass runs; default 2 s. */
+  passMs?: number
   /** The Project host of a folder: the same one the HTTP routes use. */
   host(workspace: string): Promise<DeskHost>
   /** The signed-in person's account and the folder their Desk lives in; `undefined` signed out. */
@@ -41,18 +48,21 @@ export interface DeskCapabilitySpec {
 export const deskCapability: Plugin = {
   name: 'capability:desk',
   async apply(ctx: Context, spec: DeskCapabilitySpec) {
-    await ctx.plugin(deskStorePg, { url: spec.url })
+    await ctx.plugin(deskStorePg, spec.sql ? { sql: spec.sql } : { ...(spec.url ? { url: spec.url } : {}) })
     await ctx.plugin(sources)
     await ctx.plugin(sourceGithub, {
       token: async (source: SourceRecord) => {
         const desk = await ctx.get('desk', false)?.desk(source.deskId)
         return desk ? await spec.githubToken(desk.workspace) : undefined
       },
+      ...(spec.githubApiBase ? { apiBase: spec.githubApiBase } : {}),
     })
-    await ctx.plugin(deskEngine)
+    await ctx.plugin(deskEngine, spec.passMs !== undefined ? { passMs: spec.passMs } : {})
     await ctx.plugin(deskThreads, { host: spec.host })
     const making = new Map<string, Promise<string>>()
     const deskOf = async (accountId: string, workspace: string): Promise<string> => {
+      // An owner's or a new member's folder may not exist yet.
+      await mkdir(workspace, { recursive: true })
       const host = await spec.host(workspace)
       const found = (await host.list()).find(record => record.kind === 'desk')
       const record = found ?? await host.create({ name: 'Desk', kind: 'desk' })
@@ -76,7 +86,11 @@ export const deskCapability: Plugin = {
   },
 }
 
-/** The Desk's coordinator and Work tools, for a Project host's `extensions`. */
-export function deskProjectExtensions(desk: DeskService) {
-  return [deskRouteTools(desk), workTools(desk)]
+/**
+ * The Desk's coordinator and Work tools, for a Project host's `extensions`.
+ * Hand them to the hosts before mounting {@link deskCapability}: a Desk effect
+ * left from before a restart may make a host as soon as the engine starts.
+ */
+export function deskProjectExtensions(deskOf: () => DeskService) {
+  return [deskRouteTools(deskOf), workTools(deskOf)]
 }

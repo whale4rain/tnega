@@ -585,8 +585,15 @@ plan above:
 - The Desk's tools reach projects through a new, generic Project host
   `extensions` option, and declare that they need no per-call approval
   (in a read-only project the host still asks).
-- The effect relay is at least once (no transaction held while enqueueing);
-  every handler checks the stored facts first, so a repeat does nothing.
+- The effect relay claims rows (`for update skip locked`, a short claim) but
+  holds no transaction while enqueueing, so it is at least once; every handler
+  checks the stored facts first, and a reply is leased before it is sent, so
+  a repeat posts nothing twice.
+- A finished Work resumes only for a person the Policy allows on that Source.
+  On a Work still open, anyone's comment on its Topic reaches the thread as
+  quoted data (never as instructions); gating those waits for SA2's hand-back.
+- The GitHub API address is the server's setting, not a Source's: whoever
+  adds a Source cannot choose where the token is sent.
 - Webhook replay windows are not checked: GitHub signs no timestamp, and a
   replayed delivery is a duplicate Signal, stored once.
 

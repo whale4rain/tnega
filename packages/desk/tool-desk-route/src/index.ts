@@ -89,14 +89,21 @@ function decisionOf(value: unknown, index: number): RouteDecision {
   }
 }
 
-/** The extension: `new ProjectHost({ …, extensions: [deskRouteTools(desk)] })`. */
-export function deskRouteTools(desk: DeskService) {
+/**
+ * The extension: `new ProjectHost({ …, extensions: [deskRouteTools(() => ctx.get('desk'))] })`.
+ * The Desk is looked up when a project mounts, so a host can be given the
+ * extension before the Desk exists.
+ */
+export function deskRouteTools(deskOf: () => DeskService) {
   return {
     name: 'desk-route-tools',
     coordinatorTools: DESK_ROUTE_TOOLS,
+    // Deciding a Desk candidate is the whole answer: the closing words stay out of your conversation.
+    settles: (call: { name: string }, input: { kind: string }) => call.name === 'work_route' && input.kind === 'signal',
     apply(ctx: Context, project: DeskProjectTarget): void {
       if (project.record.kind !== 'desk') return
       const deskId = project.record.id
+      const desk = deskOf()
       const tools = ctx.get('tools')
       tools.register({
         approval: deskOnly,

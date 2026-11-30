@@ -26,6 +26,7 @@ also come from outside Sources. Built so far: SA0 (foundations) and SA1
    Source checks the signature with its own secret and makes Signals; the
    engine stores each once (by its GitHub id), and hands a person's message
    on a Topic some Work follows straight to that Work.
+   A finished Work resumes only for a person the Policy allows there.
 2. Otherwise the Gate decides: an allowed person who mentions the account is
    an explicit request; a listed bot is an inferred one (accepted as work only
    in `act` mode, else recorded as a forecast). Everything else is filtered.

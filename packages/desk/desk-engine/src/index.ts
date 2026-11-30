@@ -65,9 +65,16 @@ const ASSESSMENT_TIMEOUT_MS = 10 * 60_000
 const MAX_EXPIRIES = 3
 /** A reply waits behind an earlier one of its Work to the same Topic until that one failed this often. */
 const REPLY_FAILURES_BEFORE_SKIP = 3
+/** How long a send holds its message; a crashed sender's claim lapses after this. */
+const SEND_LEASE_MS = 2 * 60_000
 
 function isHuman(signal: Pick<Signal, 'actor'>): boolean {
   return !signal.actor.bot
+}
+
+/** A person the Policy allows to ask on the Signal's Source. */
+function allowedPerson(signal: Pick<Signal, 'actor' | 'sourceId'>, policy: PolicyBody): boolean {
+  return !signal.actor.bot && policy.sources[signal.sourceId]?.allowed.includes(signal.actor.id) === true
 }
 
 /** How a Signal reads to a Thread: who, where, and the words quoted as data. */
@@ -193,7 +200,11 @@ class DeskEngine extends DeskService {
       const known = await tx.signalByExternal(sourceId, input.externalId)
       if (known) return { status: 'duplicate', signalId: known.id } satisfies ReceiveResult
       const topics: Topic[] = []
-      for (const ref of input.topics) topics.push(await this.topicFor(tx, sourceId, ref))
+      for (const ref of input.topics) {
+        // One Topic per key, even if a Source names it twice.
+        if (topics.some(topic => topic.externalKey === ref.externalKey)) continue
+        topics.push(await this.topicFor(tx, sourceId, ref))
+      }
       const signal: Signal = {
         id: randomUUID(), deskId, sourceId, externalId: input.externalId, at: input.at, actor: input.actor,
         ...(input.addressed ? { addressed: input.addressed } : {}), body: input.body,
@@ -247,12 +258,15 @@ class DeskEngine extends DeskService {
         if (human && !follow.context) owned.push(work.id)
         continue
       }
-      // An ended Work resumes for a person's message on a Topic it owns, under the same Mandate.
+      // An ended Work resumes, under the same Mandate, only for a person the Policy still
+      // allows on this Source: a stranger on a public repository cannot restart it.
       if (!human || follow.context) continue
-      const policy = await tx.policy()
-      if (policy && !this.mandateHolds(work, policy.body)) continue
+      const policy = (await tx.policy())?.body ?? DEFAULT_POLICY
+      if (!allowedPerson(signal, policy) || !this.mandateHolds(work, policy)) continue
       delete work.ended
       delete work.ask
+      // Its last report was about the run that ended.
+      delete work.latestReport
       await this.addInput(tx, work, { kind: 'signal', signalId: signal.id, text: renderSignal(signal, topic) })
       await this.startAssignment(tx, work)
       owned.push(work.id)
@@ -494,7 +508,8 @@ class DeskEngine extends DeskService {
     const next = (await tx.outbox(message.workId))
       .filter(other => other.topicId === message.topicId && other.status === 'pending' && other.queuedAt > message.queuedAt)
       .sort((a, b) => a.queuedAt - b.queuedAt)[0]
-    if (next) await tx.enqueue({ kind: DESK_EFFECTS.reply, key: deskEffectKey(tx.deskId, 'reply', next.id, 'after', message.id), payload: { deskId: tx.deskId, messageId: next.id } })
+    // The message's own key: while its first effect still waits for a retry, this adds nothing.
+    if (next) await tx.enqueue({ kind: DESK_EFFECTS.reply, key: deskEffectKey(tx.deskId, 'reply', next.id), payload: { deskId: tx.deskId, messageId: next.id } })
   }
 
   /**
@@ -503,21 +518,29 @@ class DeskEngine extends DeskService {
    * and is sent when that one settles, or once it has failed three times.
    */
   async sendReply(deskId: string, messageId: string): Promise<void> {
+    // Claim the message under the Desk's lock: two effects (or two servers) never both send it.
     const ready = await this.store.atomic(deskId, async tx => {
       const message = await tx.outboxMessage(messageId)
       if (!message || message.status !== 'pending') return undefined
       if (await this.blocking(tx, message)) return undefined
+      if (message.sendingUntil !== undefined && message.sendingUntil > this.now()) {
+        throw new Error(`message ${message.id} is being sent elsewhere`)
+      }
       const source = await tx.source(message.replyPath.sourceId)
+      if (source?.enabled) {
+        message.sendingUntil = this.now() + SEND_LEASE_MS
+        await tx.putOutbox(message)
+      }
       return { message, source }
-    }, { lock: false })
+    })
     if (!ready) return
     const { message, source } = ready
     const kind = source ? this.sourceKinds.kind(source.kind) : undefined
     if (!source) return await this.settle(deskId, messageId, { status: 'dropped', reason: 'source removed' })
     if (!source.enabled) throw new Error('the Source is off; the message waits')
-    if (!kind) throw new Error(`the ${source.kind} Source kind is not installed here`)
     let result
     try {
+      if (!kind) throw new Error(`the ${source.kind} Source kind is not installed here`)
       result = await kind.send(source, message.replyPath, { text: message.text, purpose: message.purpose })
     } catch (error) {
       await this.store.atomic(deskId, async tx => {
@@ -525,6 +548,7 @@ class DeskEngine extends DeskService {
         if (!current || current.status !== 'pending') return
         current.failures += 1
         current.lastError = error instanceof Error ? error.message : String(error)
+        delete current.sendingUntil
         await tx.putOutbox(current)
         // Failing for good no longer holds the conversation: the next one may go meanwhile.
         if (current.failures === REPLY_FAILURES_BEFORE_SKIP) await this.releaseNext(tx, current)
@@ -542,6 +566,7 @@ class DeskEngine extends DeskService {
       const message = await tx.outboxMessage(messageId)
       if (!message || message.status !== 'pending') return
       message.status = outcome.status
+      delete message.sendingUntil
       if (outcome.status === 'sent') {
         if (outcome.externalId) message.externalId = outcome.externalId
       } else {
@@ -620,6 +645,10 @@ class DeskEngine extends DeskService {
     await tx.putWork(work)
     for (const assignment of await tx.assignmentsOf(work.id)) {
       if (assignment.status === 'ended') continue
+      // Stopped from outside its thread: the thread stops too, instead of running on.
+      if (input.outcome === 'stopped' && assignment.status === 'running' && assignment.threadId && input.by !== assignment.threadId) {
+        await tx.enqueue({ kind: DESK_EFFECTS.halt, key: deskEffectKey(tx.deskId, 'halt', assignment.id), payload: { deskId: tx.deskId, workId: work.id, threadId: assignment.threadId } })
+      }
       assignment.status = 'ended'
       assignment.endedAt = this.now()
       assignment.endReason = input.outcome

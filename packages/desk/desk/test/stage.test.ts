@@ -21,6 +21,7 @@ describe('workStage', () => {
     ['a failed delivery waits on you', work({ delivery: { error: 'down', at: 1 }, ask: { question: 'q', at: 1 } }), assignment('running'), 'you.delivery'],
     ['a question waits on you', work({ ask: { question: 'q', at: 1 } }), assignment('running'), 'you.answer'],
     ['a ready report waits for review', work({ latestReport: { kind: 'ready', text: 'done', at: 200 } }), assignment('running'), 'you.review'],
+    ['a person writing after a ready report hands it back', work({ latestReport: { kind: 'ready', text: 'done', at: 200 }, inputs: [{ id: 'i2', kind: 'signal', text: 'one more', at: 300 }] }), assignment('running'), 'tnega.working'],
     ['a blocked report waits on you', work({ latestReport: { kind: 'blocked', text: 'no key', at: 200 } }), assignment('running'), 'you.blocked'],
     ['a person answering a block hands it back', work({ latestReport: { kind: 'blocked', text: 'no key', at: 200 }, inputs: [{ id: 'i2', kind: 'signal', text: 'here', at: 300 }] }), assignment('running'), 'tnega.working'],
     ['a failure waits on you', work({ latestReport: { kind: 'failed', text: 'x', at: 200 } }), assignment('running'), 'you.failed'],

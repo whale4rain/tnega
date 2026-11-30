@@ -75,6 +75,8 @@ export const deskRoutes = {
     const handle = (method: 'GET' | 'POST', path: string, kind: 'exact' | 'prefix', run: (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<void>): void => {
       ctx.fiber.effect(() => web.register({
         kind, method, path,
+        // The Desk is found from who is signed in; a member reaches only their own.
+        ...(path.startsWith('/api/') ? { scope: 'principal' as const } : {}),
         handler: async (req, res, url) => {
           try {
             await run(req, res, url)

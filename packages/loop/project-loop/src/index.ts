@@ -27,7 +27,16 @@ export interface ProjectLoopConfig {
    * 只覆盖「没有任何事件到达」的情况；设为 0 关闭定时兜底。
    */
   sweepIntervalMs?: number
+  /**
+   * More ways a coordinator's tool call settles what started its turn, from
+   * project extensions (the Desk's `work_route` settles a Desk `signal`).
+   * A settled turn's closing words stay out of the main conversation.
+   */
+  settles?: SettleRule
 }
+
+/** Whether one successful tool call settles one input of the coordinator's turn. */
+export type SettleRule = (call: { name: string; args: Readonly<Record<string, unknown>> }, input: { senderId: string; kind: string }) => boolean
 
 export const DEFAULT_SWEEP_INTERVAL_MS = 15_000
 
@@ -198,13 +207,14 @@ const SETTLING_TOOLS: ReadonlySet<string> = new Set(['decide_thread_approval', '
 export function settledAgentTurn(
   history: readonly SessionEvent[],
   replyId: string,
-  source: (messageId: string) => { senderId: string; approval: boolean } | undefined,
+  source: (messageId: string) => { senderId: string; approval: boolean; kind?: string } | undefined,
+  settles?: SettleRule,
 ): boolean {
   const end = history.findIndex(event => event.id === replyId)
   if (end < 0) return false
   let start = end
   while (start > 0 && history[start]!.type !== 'turn/start') start -= 1
-  const inputs: { id: string; senderId: string; approval: boolean; settled: boolean }[] = []
+  const inputs: { id: string; senderId: string; approval: boolean; kind?: string; settled: boolean }[] = []
   const calls = new Map<string, Extract<SessionEvent, { type: 'tool/call' }>>()
   for (const event of history.slice(start, end)) {
     if (event.type === 'user/message') {
@@ -212,7 +222,7 @@ export function settledAgentTurn(
       const input = id ? source(id) : undefined
       if (!id || !input) return false
       inputs.push({ id, ...input, settled: false })
-    } else if (event.type === 'tool/call' && SETTLING_TOOLS.has(String(event.payload.name))) {
+    } else if (event.type === 'tool/call' && (SETTLING_TOOLS.has(String(event.payload.name)) || settles)) {
       calls.set(event.payload.id, event)
     } else if (event.type === 'tool/result' && event.payload.ok) {
       const call = calls.get(event.payload.toolCallId)
@@ -223,6 +233,7 @@ export function settledAgentTurn(
           && 'request_id' in args && args.request_id === input.id) input.settled = true
         if (call.payload.name === 'send_thread_message' && !input.approval
           && 'thread_id' in args && args.thread_id === input.senderId) input.settled = true
+        if (settles?.({ name: String(call.payload.name), args: Object.fromEntries(Object.entries(args)) }, { senderId: input.senderId, kind: input.kind ?? '' })) input.settled = true
       }
     }
   }
@@ -254,6 +265,7 @@ export class ProjectLoopRuntime {
   private readonly registry: AgentRegistry
   private readonly artifacts: ArtifactIndex | undefined
   private readonly isPaused: () => boolean
+  private readonly settles: SettleRule | undefined
   private readonly attached = new Set<string>()
   /** 子 Thread 最近一次发给父 Agent 的回报正文，用来避免重复补发。 */
   private readonly reported = new Map<string, string>()
@@ -279,6 +291,7 @@ export class ProjectLoopRuntime {
     }
     this.projectId = config.projectId
     this.isPaused = config.isPaused ?? (() => false)
+    this.settles = config.settles
     this.box = box
     this.threads = threads
     this.registry = registry
@@ -684,7 +697,7 @@ export class ProjectLoopRuntime {
       ? { kind: 'main' }
       : { kind: 'thread', threadId: agentId }
     const causationId = lastInboundMessageId(history)
-    let sources: Map<string, { senderId: string; approval: boolean }> | undefined
+    let sources: Map<string, { senderId: string; approval: boolean; kind: string }> | undefined
     for (const event of slice) {
       if (!isReply(event)) continue
       const messageId = publishedMessageId(this.projectId, agentId, event.id)
@@ -699,7 +712,7 @@ export class ProjectLoopRuntime {
           for (const entry of timeline) {
             if (entry.sender.kind !== 'agent' || !inputs.has(entry.messageId)) continue
             if (entry.kind !== 'request') {
-              sources.set(entry.messageId, { senderId: entry.sender.id, approval: false })
+              sources.set(entry.messageId, { senderId: entry.sender.id, approval: false, kind: entry.kind })
               continue
             }
             let ids = approvals.get(entry.sender.id)
@@ -709,11 +722,11 @@ export class ProjectLoopRuntime {
                 .flatMap(item => item.type === 'meta' && typeof item.payload.requestId === 'string' ? [item.payload.requestId] : []))
               approvals.set(entry.sender.id, ids)
             }
-            sources.set(entry.messageId, { senderId: entry.sender.id, approval: ids.has(entry.messageId) })
+            sources.set(entry.messageId, { senderId: entry.sender.id, approval: ids.has(entry.messageId), kind: entry.kind })
           }
         }
         const known = sources
-        if (settledAgentTurn(history, event.id, id => known.get(id))) continue
+        if (settledAgentTurn(history, event.id, id => known.get(id), this.settles)) continue
       }
       const refs = await this.turnArtifacts(agentId, history, event)
       await this.box.send({

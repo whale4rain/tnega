@@ -310,6 +310,8 @@ export interface OutboxMessage {
   lastError?: string
   dropped?: { at: number; reason: string }
   queuedAt: number
+  /** A send is under way until this time: nobody else sends the message meanwhile. */
+  sendingUntil?: number
 }
 
 // Stages ----------------------------------------------------------------------
@@ -341,7 +343,7 @@ export function workStage(work: Work, latest: Assignment | undefined): WorkStage
   if (work.delivery) return 'you.delivery'
   if (work.ask) return 'you.answer'
   const report = work.latestReport
-  if (report?.kind === 'ready') return 'you.review'
+  if (report?.kind === 'ready' && !humanSince(work, report.at)) return 'you.review'
   if ((report?.kind === 'blocked' || report?.kind === 'failed') && !humanSince(work, report.at)) {
     return report.kind === 'blocked' ? 'you.blocked' : 'you.failed'
   }
@@ -417,6 +419,8 @@ export const DESK_EFFECTS = {
   deliver: 'desk.deliver',
   /** Send one outbox message through its Source. Payload: `deskId`, `messageId`. */
   reply: 'desk.reply',
+  /** Stop the thread of a Work that was stopped. Payload: `deskId`, `workId`, `threadId`. */
+  halt: 'desk.halt',
 } as const
 
 /** The key every Desk effect uses: starts with the Desk, so two Desks never share one. */

@@ -306,12 +306,13 @@ export function outbox(value: unknown): OutboxMessage {
   const externalId = optStr(o, 'externalId')
   const lastError = optStr(o, 'lastError')
   const dropped = o.dropped ? obj(o.dropped, 'dropped') : undefined
+  const sendingUntil = optNum(o, 'sendingUntil')
   return {
     id: str(o, 'id'), deskId: str(o, 'deskId'), ...(workId !== undefined ? { workId } : {}), topicId: str(o, 'topicId'),
     replyPath: replyPath(o.replyPath), purpose: oneOf(o, 'purpose', PURPOSES), text: str(o, 'text'),
     status: oneOf(o, 'status', OUTBOX_STATUS), ...(externalId !== undefined ? { externalId } : {}),
     failures: num(o, 'failures'), ...(lastError !== undefined ? { lastError } : {}),
     ...(dropped ? { dropped: { at: num(dropped, 'at'), reason: str(dropped, 'reason') } } : {}),
-    queuedAt: num(o, 'queuedAt'),
+    queuedAt: num(o, 'queuedAt'), ...(sendingUntil !== undefined ? { sendingUntil } : {}),
   }
 }

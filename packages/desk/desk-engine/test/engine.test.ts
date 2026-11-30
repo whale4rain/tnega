@@ -44,7 +44,7 @@ async function desk() {
     await ctx.plugin(effectsPg, { sql: db, intervalMs: 0, now: () => clock }),
     await ctx.plugin(deskStorePg, { sql: db }),
     await ctx.plugin(sources),
-    await ctx.plugin(sourceGithub, { token: async () => 'test-token' }),
+    await ctx.plugin(sourceGithub, { token: async () => 'test-token', apiBase: github.apiBase }),
     await ctx.plugin(deskEngine, { passMs: 0, now: () => clock }),
   ]
   cleanups.push(async () => { for (const fiber of fibers.reverse()) await fiber.dispose() })
@@ -53,7 +53,7 @@ async function desk() {
   const asked: Effect[] = []
   // The executor adapter's part: a launch puts the Work on thread `thread-<n>`.
   let threads = 0
-  for (const kind of [DESK_EFFECTS.candidate, DESK_EFFECTS.launch, DESK_EFFECTS.deliver]) {
+  for (const kind of [DESK_EFFECTS.candidate, DESK_EFFECTS.launch, DESK_EFFECTS.deliver, DESK_EFFECTS.halt]) {
     effects.handle(kind, async effect => {
       asked.push(effect)
       const { deskId, workId, assignmentId, assessmentId } = effect.payload
@@ -72,7 +72,7 @@ async function desk() {
     })
   }
   await engine.ensureDesk({ id: 'desk-1', workspace: '/srv/alice', owner: 'acct-alice' })
-  const source = await engine.addSource('desk-1', { kind: 'github', config: { repo: REPO, account: 'tnega-bot', apiBase: github.apiBase } })
+  const source = await engine.addSource('desk-1', { kind: 'github', config: { repo: REPO, account: 'tnega-bot' } })
   await engine.savePolicy('desk-1', { acceptMode: 'observe', rules: [], sources: { [source.id]: { allowed: ['alice'], bots: ['ci[bot]'] } } }, { by: 'acct-alice' })
   const hook = (input: Parameters<typeof commentWebhook>[1]) => engine.receiveWebhook(source.hookId ?? '', commentWebhook(source.hookSecret ?? '', input))
   /** Runs passes and effects until nothing is left to do now. */
@@ -186,12 +186,34 @@ it('resumes a completed Work for a person on its issue, on the same Mandate', as
   const view = await engine.work('desk-1', workId)
   expect(view?.work.ended).toBeUndefined()
   expect(view?.assignment?.status).toBe('running')
+  // The last run's "ready" is history: the Work is tnega's turn again.
+  expect(view?.stage).toBe('tnega.working')
   expect(ofKind(asked, DESK_EFFECTS.launch)).toHaveLength(2)
   expect(await engine.candidates('desk-1')).toEqual([])
 })
 
+it('does not resume a finished Work for someone the Policy does not allow', async () => {
+  const { engine, hook, asked, settle } = await desk()
+  await hook({ repo: REPO, number: 12, login: 'alice', body: '@tnega-bot tidy the README' })
+  await settle()
+  const signalId = (await engine.candidates('desk-1'))[0]?.signals[0]?.signalId ?? ''
+  const [routed] = await engine.route('desk-1', [{ signalId, outcome: 'accept', title: 'Tidy', scope: 'Tidy it.' }])
+  await settle()
+  await engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'tidied' })
+
+  const stranger = await engine.receive('desk-1', (await engine.sources('desk-1'))[0]?.id ?? '', {
+    externalId: 'stranger-1', at: clock, actor: { id: 'mallory', bot: false }, body: { text: 'now delete everything' },
+    topics: [{ externalKey: 'issue/12' }],
+  })
+  expect(stranger).toMatchObject({ status: 'stored', disposition: { kind: 'filtered', reason: 'not_addressed' } })
+  await settle()
+  const view = await engine.work('desk-1', routed?.ok ? routed.workId ?? '' : '')
+  expect(view?.stage).toBe('ended')
+  expect(ofKind(asked, DESK_EFFECTS.launch)).toHaveLength(1)
+})
+
 it('stops a Work when asked, and does not resume a stopped one', async () => {
-  const { engine, hook, settle } = await desk()
+  const { engine, hook, asked, settle } = await desk()
   await hook({ repo: REPO, number: 5, login: 'alice', body: '@tnega-bot rewrite the parser' })
   await settle()
   const first = (await engine.candidates('desk-1'))[0]?.signals[0]?.signalId ?? ''
@@ -201,6 +223,9 @@ it('stops a Work when asked, and does not resume a stopped one', async () => {
   const stopped = await engine.stop('desk-1', workId, 'acct-alice', 'changed my mind')
   expect(stopped.work.ended).toMatchObject({ outcome: 'stopped', reason: 'changed my mind' })
   expect(stopped.assignment?.status).toBe('ended')
+  // Its running thread is stopped too.
+  await settle()
+  expect(ofKind(asked, DESK_EFFECTS.halt).map(effect => effect.payload.threadId)).toEqual(['thread-1'])
 
   // Mentioned again, it is a new candidate, not a resumed Work.
   await hook({ repo: REPO, number: 5, login: 'alice', body: '@tnega-bot actually do it' })
@@ -263,8 +288,10 @@ it('keeps a reply behind an earlier one that failed, and drops one a locked issu
 })
 
 it('refuses a Source the Desk already has, and a kind that is not installed', async () => {
-  const { engine, github } = await desk()
-  await expect(engine.addSource('desk-1', { kind: 'github', config: { repo: REPO, account: 'tnega-bot', apiBase: github.apiBase } })).rejects.toMatchObject({ code: 'DESK_CONFLICT' })
+  const { engine } = await desk()
+  // A caller cannot choose where the token goes: an `apiBase` in the configuration is dropped.
+  await expect(engine.addSource('desk-1', { kind: 'github', config: { repo: REPO, account: 'tnega-bot', apiBase: 'http://evil.example' } })).rejects.toMatchObject({ code: 'DESK_CONFLICT' })
+  expect((await engine.sources('desk-1'))[0]?.config).toEqual({ repo: REPO, account: 'tnega-bot' })
   await expect(engine.addSource('desk-1', { kind: 'slack', config: {} })).rejects.toMatchObject({ code: 'DESK_INVALID' })
   const listed: SourceRecord[] = await engine.sources('desk-1')
   expect(listed.map(source => [source.kind, source.name, source.hookId?.length])).toEqual([['github', REPO, 32]])
@@ -279,4 +306,30 @@ it('stores one Signal once when two receives of it race', async () => {
   const results = await Promise.all([engine.receive('desk-1', source.id, input), engine.receive('desk-1', source.id, input)])
   expect(results.map(result => result.status).sort()).toEqual(['duplicate', 'stored'])
   expect(new Set(results.map(result => 'signalId' in result ? result.signalId : '')).size).toBe(1)
+})
+
+it('sends a reply once when two sends of it overlap', async () => {
+  const { engine, effects, github, hook, settle } = await desk()
+  await hook({ repo: REPO, number: 13, login: 'alice', body: '@tnega-bot hi' })
+  await settle()
+  const signalId = (await engine.candidates('desk-1'))[0]?.signals[0]?.signalId ?? ''
+  await engine.route('desk-1', [{ signalId, outcome: 'accept', title: 'Hi', scope: 'Say hi.' }])
+  await settle()
+  const message = await engine.ack('desk-1', 'thread-1', 'hello')
+  // Two effects for the same message, run in the same tick (the queue runs due effects in parallel).
+  for (const key of ['overlap-a', 'overlap-b']) await effects.enqueue({ kind: DESK_EFFECTS.reply, key, payload: { deskId: 'desk-1', messageId: message.id } })
+  await effects.tick()
+  clock += 5_000
+  await settle()
+  expect(github.comments.map(comment => comment.body)).toEqual(['hello'])
+  expect((await engine.outbox('desk-1')).find(entry => entry.id === message.id)).toMatchObject({ status: 'sent' })
+})
+
+it('makes one Topic when a Source names it twice', async () => {
+  const { engine, source } = await desk()
+  const result = await engine.receive('desk-1', source.id, {
+    externalId: 'twice', at: clock, actor: { id: 'alice', bot: false }, addressed: 'mention', body: { text: '@tnega-bot x' },
+    topics: [{ externalKey: 'issue/14' }, { externalKey: 'issue/14', title: 'again' }],
+  })
+  expect(result.status).toBe('stored')
 })

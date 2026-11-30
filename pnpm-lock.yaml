@@ -1386,42 +1386,24 @@ importers:
       '@electric-sql/pglite':
         specifier: 0.5.12
         version: 0.5.12
+      '@tnega/accounts-pg':
+        specifier: workspace:*
+        version: link:../accounts/accounts-pg
+      '@tnega/accounts-routes':
+        specifier: workspace:*
+        version: link:../accounts/accounts-routes
       '@tnega/daemon':
         specifier: workspace:*
         version: link:../daemon/daemon
       '@tnega/daemon-protocol':
         specifier: workspace:*
         version: link:../daemon/protocol
-      '@tnega/desk':
-        specifier: workspace:*
-        version: link:../desk/desk
-      '@tnega/desk-engine':
-        specifier: workspace:*
-        version: link:../desk/desk-engine
-      '@tnega/desk-routes':
-        specifier: workspace:*
-        version: link:../desk/desk-routes
-      '@tnega/desk-source-github':
-        specifier: workspace:*
-        version: link:../desk/source-github
-      '@tnega/desk-sources':
-        specifier: workspace:*
-        version: link:../desk/sources
-      '@tnega/desk-store-pg':
-        specifier: workspace:*
-        version: link:../desk/desk-store-pg
       '@tnega/desk-threads':
         specifier: workspace:*
         version: link:../desk/desk-threads
       '@tnega/effects-pg':
         specifier: workspace:*
         version: link:../control/effects-pg
-      '@tnega/tool-desk-route':
-        specifier: workspace:*
-        version: link:../desk/tool-desk-route
-      '@tnega/tool-work':
-        specifier: workspace:*
-        version: link:../desk/tool-work
 
   packages/jobs/jobs:
     dependencies:
