@@ -1,4 +1,4 @@
-import { accountsCapability, BOX_WORKSPACE, GITHUB_TOKEN_SECRET, boxLinkMachine, boxMachine, boxWorkbench, controlCapability, memberLoginOf, daemonDoorCapability, machinesCapability, openSecretVault, stateCapability, stateSpecFromEnv, type AccountsCapabilitySpec, type MachinesCapabilitySpec, type StateCapabilitySpec } from '@tnega/runtime'
+import { accountsCapability, BOX_WORKSPACE, GITHUB_TOKEN_SECRET, boxLinkMachine, boxMachine, boxWorkbench, controlCapability, deskCapability, deskProjectExtensions, memberLoginOf, daemonDoorCapability, machinesCapability, openSecretVault, stateCapability, stateSpecFromEnv, type AccountsCapabilitySpec, type MachinesCapabilitySpec, type StateCapabilitySpec } from '@tnega/runtime'
 import { githubApiForge, githubApiLookup, hasProjectState, prepareThreadClone, threadCloneDir, threadCloneOwner, knownProjectWorkspaces, projectRoutineWakes } from '@tnega/project-host'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { Duplex } from 'node:stream'
@@ -342,6 +342,22 @@ export async function startWebServer(
     // only for the people who run it, and not at all when the work runs in boxes.
     ...(options.accounts ? { machineTools: (req: IncomingMessage) => runsServerMachine(web.attributes(req).principal?.role, Boolean(options.machines)) } : {}),
   })
+  // The super-agent Desk (SA0 + SA1, docs/plans/super-agent-backend.md): opt-in while it is young.
+  // It needs sign-in (one Desk per account) and the control loop on Postgres.
+  if (options.accounts && context.effects && state.sessions.kind === 'postgres' && process.env.TNEGA_DESK === 'on') {
+    const membersRoot = options.accounts.membersRoot
+    await root.plugin(deskCapability, {
+      url: state.sessions.url,
+      host: (workspace: string) => projectHostFor(context, workspace),
+      owner: (req: IncomingMessage) => {
+        const principal = web.attributes(req).principal
+        return principal ? { accountId: principal.accountId, workspace: join(membersRoot, principal.login) } : undefined
+      },
+      githubToken: (workspace: string) => githubToken(secretVault.vault, workspace)(),
+    })
+    // Before any Project host exists: each is made with the extensions it will keep.
+    context.projectExtensions = deskProjectExtensions(root.get('desk'))
+  }
   await root.plugin(projectApi, { host: (workspace: string) => projectHostFor(context, workspace) })
   if (context.effects) {
     const membersRoot = options.accounts?.membersRoot

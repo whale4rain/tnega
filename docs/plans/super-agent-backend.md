@@ -567,6 +567,29 @@ Done when: on a test repo, "@tnega fix the typo in README" from you gets one
 acknowledging comment, a Work with its own box and branch, a PR, and one result
 comment linking it. A webhook delivered twice makes one Work.
 
+**Status (2026-11-30): SA0 and SA1 built in one PR**, tested end to end against
+a mock GitHub server (a real Project host and a scripted model: a signed
+mention becomes one candidate, the coordinator accepts it, a thread runs the
+Work and reports, and the acknowledgement and the result land as comments; a
+redelivered webhook stores nothing new). Where the build differs from the
+plan above:
+
+- `run.wake` did not need a `desk` source: the Desk's own effects
+  (`desk.candidate`, `desk.launch`, `desk.deliver`, `desk.reply`) mount the
+  Desk's project themselves, as `run.wake` does for routines.
+- Polling and `source-app` wait for SA2 and SA3; SA1 is webhooks only.
+- The Mandate is written into the thread's brief (durable in its Session)
+  rather than a separate `work/mandate` event.
+- A Source's hook secret is stored with the Source row, not in the secret
+  store; it is shown once when the Source is added.
+- The Desk's tools reach projects through a new, generic Project host
+  `extensions` option, and declare that they need no per-call approval
+  (in a read-only project the host still asks).
+- The effect relay is at least once (no transaction held while enqueueing);
+  every handler checks the stored facts first, so a repeat does nothing.
+- Webhook replay windows are not checked: GitHub signs no timestamp, and a
+  replayed delivery is a duplicate Signal, stored once.
+
 ### SA2 Follow · 1 PR · ~4 days
 
 - Follows: fan-out, PRs from a Work's branch, CI Signals, Topic close ends a

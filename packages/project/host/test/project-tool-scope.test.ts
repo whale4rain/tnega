@@ -33,6 +33,16 @@ describe('project tool scope', () => {
     expect(toolVisible(deepest, 'spawn_thread')).toBe(false)
   })
 
+  it('admits an extension\'s coordinator tools to the coordinator only', () => {
+    const extra = new Set(['work_route'])
+    const coordinator = projectAgentRole(base, 2, extra)
+    const thread = projectAgentRole({ ...base, id: 't', parentId: 'c', depth: 1 }, 2, extra)
+    expect(toolVisible(coordinator, 'work_route')).toBe(true)
+    expect(toolVisible(coordinator, 'work_report')).toBe(false)
+    expect(toolVisible(thread, 'work_route')).toBe(false)
+    expect(toolVisible(thread, 'work_report')).toBe(true)
+  })
+
   it('refuses a hidden tool called by name, and leaves unknown callers alone', async () => {
     const roles = new Map([['c', projectAgentRole(base, 2)]])
     const guard = projectToolGuard(id => roles.get(id))

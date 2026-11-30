@@ -109,6 +109,8 @@ export type BoxMessageKind =
   | 'blocked'
   | 'failed'
   | 'notice'
+  /** From outside the project (a Desk Source); not shown in the main conversation. */
+  | 'signal'
 
 /** The reactions a message can get; mirrors `REACTIONS` in `@tnega/box`. The name is part of the record id. */
 export const REACTIONS = {

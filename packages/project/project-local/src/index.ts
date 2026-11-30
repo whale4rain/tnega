@@ -7,7 +7,9 @@ import {
   PROJECT_ID_PATTERN,
   ProjectError,
   ProjectsService,
+  isProjectKind,
   normalizeProjectName,
+  type ProjectKind,
   type ProjectPatch,
   type ProjectRecord,
 } from '@tnega/project'
@@ -43,6 +45,7 @@ function toRecord(fact: FactRecord): ProjectRecord {
     updatedAt: fact.updatedAt,
   }
   if (typeof data.goal === 'string') record.goal = data.goal
+  if (isProjectKind(data.kind)) record.kind = data.kind
   if (data.archived === true) record.archived = true
   if (data.paused === true) record.paused = true
   return record
@@ -53,6 +56,7 @@ function toData(record: ProjectRecord): Record<string, unknown> {
     name: record.name,
     coordinatorId: record.coordinatorId,
     ...(record.goal !== undefined ? { goal: record.goal } : {}),
+    ...(record.kind ? { kind: record.kind } : {}),
     ...(record.archived ? { archived: true } : {}),
     ...(record.paused ? { paused: true } : {}),
   }
@@ -93,7 +97,7 @@ export class LocalProjectsService extends ProjectsService {
     this.author = config.author?.trim() || 'user'
   }
 
-  override async create(input: { name: string; goal?: string }): Promise<ProjectRecord> {
+  override async create(input: { name: string; goal?: string; kind?: ProjectKind }): Promise<ProjectRecord> {
     const name = normalizeProjectName(input?.name)
     const goal = input.goal?.trim()
     const id = randomUUID()
@@ -104,6 +108,7 @@ export class LocalProjectsService extends ProjectsService {
       createdAt: Date.now(),
       updatedAt: Date.now(),
       ...(goal ? { goal } : {}),
+      ...(input.kind ? { kind: input.kind } : {}),
     }
     await mkdir(this.directory(id), { recursive: true })
     const fact = await this.board.commit({

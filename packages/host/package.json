@@ -57,7 +57,18 @@
     "@tnega/workspace-prompt": "workspace:*"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.5.12",
     "@tnega/daemon": "workspace:*",
-    "@tnega/daemon-protocol": "workspace:*"
+    "@tnega/daemon-protocol": "workspace:*",
+    "@tnega/desk": "workspace:*",
+    "@tnega/desk-engine": "workspace:*",
+    "@tnega/desk-routes": "workspace:*",
+    "@tnega/desk-source-github": "workspace:*",
+    "@tnega/desk-sources": "workspace:*",
+    "@tnega/desk-store-pg": "workspace:*",
+    "@tnega/desk-threads": "workspace:*",
+    "@tnega/effects-pg": "workspace:*",
+    "@tnega/tool-desk-route": "workspace:*",
+    "@tnega/tool-work": "workspace:*"
   }
 }

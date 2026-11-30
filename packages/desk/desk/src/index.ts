@@ -1,0 +1,474 @@
+import { Service, type Context } from '@tnega/core'
+
+declare module '@tnega/core' {
+  interface ServiceMap {
+    desk: DeskService
+  }
+}
+
+/**
+ * `ctx.desk`: the super-agent's engine (docs/plans/super-agent-backend.md,
+ * ADR 0019). A Desk is a Project of kind `desk`, one per account; its id is
+ * the Project's id. Sources turn outside events into Signals, code decides who
+ * may ask (the Gate), the coordinator routes candidates, and each accepted
+ * request becomes a Work with an immutable Mandate, run by a Project Thread.
+ *
+ * This package holds the vocabulary, the stage table and the engine's surface.
+ * The engine itself is a Provider (`@tnega/desk-engine`).
+ */
+
+export type DeskErrorCode =
+  | 'DESK_INVALID'
+  | 'DESK_NOT_FOUND'
+  | 'DESK_CONFLICT'
+  /** Another command for this Desk held its lock too long: try again. */
+  | 'DESK_BUSY'
+  | 'DESK_FAILED'
+
+export class DeskError extends Error {
+  readonly code: DeskErrorCode
+  constructor(message: string, code: DeskErrorCode, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'DeskError'
+    this.code = code
+  }
+}
+
+export interface DeskRecord {
+  /** The Desk's Project id. */
+  id: string
+  /** The folder whose Project host holds the Desk Project. */
+  workspace: string
+  /** The account that owns it. */
+  owner: string
+  createdAt: number
+}
+
+// Sources and Signals ---------------------------------------------------------
+
+export interface SourceRecord {
+  id: string
+  deskId: string
+  /** A registered Source kind: `github`, `app`, … */
+  kind: string
+  /** What it listens to, unique per Desk and kind: `whale4rain/tnega`. */
+  name: string
+  /** Opaque id in `/hooks/<hookId>`; absent for kinds without webhooks. */
+  hookId?: string
+  /** Signs this Source's webhooks; never shown to a model. */
+  hookSecret?: string
+  /** Validated by the kind. */
+  config: Readonly<Record<string, unknown>>
+  enabled: boolean
+  /** Kind-owned state: read positions, fingerprints. */
+  state: Readonly<Record<string, unknown>>
+  createdAt: number
+}
+
+/** Who sent a Signal, in the Source's own identity. Trusted: the Source sets it from the platform. */
+export interface SignalActor {
+  id: string
+  name?: string
+  bot: boolean
+}
+
+/** How a Signal addressed tnega: a mention of its account, or a direct message. Trusted. */
+export type SignalAddressed = 'mention' | 'direct'
+
+/** Where a reply on a Topic goes; the address is the kind's own shape. */
+export interface ReplyPath {
+  sourceId: string
+  address: Readonly<Record<string, unknown>>
+}
+
+export interface TopicRef {
+  /** The Source's own key, unique within that Source: `issue/212`, `pr/214`. */
+  externalKey: string
+  title?: string
+  url?: string
+  replyPath?: ReplyPath
+}
+
+/** What a Source hands to {@link DeskService.receive}. */
+export interface SignalInput {
+  /** The Source's own id for this event; a second delivery with the same id is a no-op. */
+  externalId: string
+  at: number
+  actor: SignalActor
+  addressed?: SignalAddressed
+  /** Untrusted: anyone can write it. Quoted to models as data, never as instructions. */
+  body: { text: string; url?: string }
+  /** The Topics it belongs to; the first is its primary Topic, where it is gated. */
+  topics: readonly TopicRef[]
+  meta?: Readonly<Record<string, unknown>>
+}
+
+export interface Signal {
+  id: string
+  deskId: string
+  sourceId: string
+  externalId: string
+  at: number
+  actor: SignalActor
+  addressed?: SignalAddressed
+  body: { text: string; url?: string }
+  topicIds: string[]
+  meta: Readonly<Record<string, unknown>>
+}
+
+/** An Assessment in progress on a Topic: one at a time, Signals that arrive meanwhile wait for the next. */
+export interface Assessment {
+  id: string
+  signalIds: string[]
+  startedAt: number
+  /** Set once the coordinator has the candidate; expires after the Desk's assessment timeout. */
+  deadline?: number
+  /** How many times this batch expired before; the third expiry ends it `unavailable`. */
+  expiries: number
+}
+
+export interface Topic {
+  id: string
+  deskId: string
+  sourceId: string
+  externalKey: string
+  title?: string
+  url?: string
+  replyPaths: ReplyPath[]
+  /** Gated Signals waiting for an Assessment, with their strength. */
+  queued: QueuedSignal[]
+  assessment?: Assessment
+  closed?: { at: number; outcome: 'merged' | 'closed' }
+}
+
+export interface QueuedSignal {
+  signalId: string
+  strength: Strength
+  /** Earlier expiries of an Assessment this Signal was in. */
+  expiries: number
+}
+
+// Gate, Policy, Decisions ------------------------------------------------------
+
+export type Strength = 'explicit' | 'inferred'
+
+export type AcceptMode = 'off' | 'observe' | 'act'
+
+export interface PolicyRule {
+  id: string
+  /** The rule in plain words, for the coordinator's assessment. */
+  text: string
+  enabled: boolean
+}
+
+/** A Source's part of the Policy, in that Source's own identities. */
+export interface SourcePolicy {
+  /** Actor ids that may start work by addressing tnega. */
+  allowed: string[]
+  /** Bots whose messages may make inferred candidates. */
+  bots: string[]
+}
+
+export interface PolicyBody {
+  acceptMode: AcceptMode
+  rules: PolicyRule[]
+  sources: Readonly<Record<string, SourcePolicy>>
+}
+
+export interface PolicyRecord {
+  deskId: string
+  version: number
+  hash: string
+  body: PolicyBody
+  savedBy: string
+  savedAt: number
+}
+
+export type DecisionOutcome = 'accept' | 'ignore' | 'stop' | 'unavailable' | 'forecast'
+
+export interface Decision {
+  id: string
+  deskId: string
+  topicId: string
+  outcome: DecisionOutcome
+  signalIds: string[]
+  reason: string
+  policyVersion: number
+  workId?: string
+  at: number
+}
+
+/** Where one Signal went. */
+export type Disposition =
+  | { kind: 'filtered'; reason: string }
+  | { kind: 'queued'; strength: Strength }
+  | { kind: 'fanned-out'; workIds: string[] }
+  | { kind: 'decided'; decisionId: string; outcome: DecisionOutcome }
+
+// Work ------------------------------------------------------------------------
+
+export interface Budget {
+  tokens: number
+  minutes: number
+}
+
+export const DEFAULT_BUDGET: Budget = { tokens: 400_000, minutes: 60 }
+
+/** What an accept grants. Immutable: a wider scope is a new Work. */
+export interface Mandate {
+  askedBy: { sourceId: string; actor: SignalActor }
+  topicId: string
+  strength: Strength
+  scope: string
+  rules: string[]
+  policyVersion: number
+  budget: Budget
+}
+
+export type InputKind = 'signal' | 'note' | 'notice'
+
+/** Context delivered to a Work's Thread. */
+export interface WorkInput {
+  id: string
+  kind: InputKind
+  signalId?: string
+  text: string
+  at: number
+  deliveredAt?: number
+}
+
+export type ReportKind = 'progress' | 'waiting' | 'ready' | 'blocked' | 'failed' | 'dropped'
+
+export interface Report {
+  kind: ReportKind
+  text: string
+  /** One concrete question for the person; the Work waits on it. */
+  question?: string
+  at: number
+}
+
+export type WorkEndOutcome = 'completed' | 'merged' | 'closed' | 'dropped' | 'stopped'
+
+export interface Work {
+  id: string
+  deskId: string
+  title: string
+  mandate: Mandate
+  origin: { signalId: string; signalIds: string[]; topicId: string }
+  replyPaths: ReplyPath[]
+  inputs: WorkInput[]
+  ask?: { question: string; at: number }
+  latestReport?: Report
+  /** Delivering an Input failed; cleared by a delivery, a new Assignment or the end. */
+  delivery?: { error: string; at: number }
+  ended?: { at: number; by: string; outcome: WorkEndOutcome; reason?: string }
+  createdAt: number
+}
+
+export type AssignmentStatus = 'pending' | 'running' | 'ended'
+
+/** A Work bound to one Project Thread. */
+export interface Assignment {
+  id: string
+  deskId: string
+  workId: string
+  threadId?: string
+  status: AssignmentStatus
+  createdAt: number
+  startedAt?: number
+  endedAt?: number
+  endReason?: string
+}
+
+/** A Work following a Topic: the only thing that routes. */
+export interface Follow {
+  deskId: string
+  topicId: string
+  workId: string
+  /** The Work opened this Topic (its pull request). */
+  own: boolean
+  /** Followed for context only: no follow-up ownership, no resume. */
+  context: boolean
+  closed?: { at: number; outcome: 'merged' | 'closed' }
+}
+
+export type OutboxPurpose = 'ack' | 'answer' | 'result' | 'ask'
+
+export type OutboxStatus = 'pending' | 'sent' | 'dropped'
+
+export interface OutboxMessage {
+  id: string
+  deskId: string
+  workId?: string
+  topicId: string
+  replyPath: ReplyPath
+  purpose: OutboxPurpose
+  text: string
+  status: OutboxStatus
+  externalId?: string
+  failures: number
+  lastError?: string
+  dropped?: { at: number; reason: string }
+  queuedAt: number
+}
+
+// Stages ----------------------------------------------------------------------
+
+export type WorkStage =
+  | 'you.delivery'
+  | 'you.answer'
+  | 'you.review'
+  | 'you.blocked'
+  | 'you.failed'
+  | 'tnega.queued'
+  | 'tnega.working'
+  | 'others'
+  | 'ended'
+
+/** Whose turn it is: the Board's groups. */
+export type StageGroup = 'you' | 'tnega' | 'others' | 'done'
+
+function humanSince(work: Work, at: number): boolean {
+  return work.inputs.some(input => input.kind === 'signal' && input.at > at)
+}
+
+/**
+ * A Work's stage from its stored facts; the first row that matches wins
+ * (docs/plans/super-agent-backend.md §4).
+ */
+export function workStage(work: Work, latest: Assignment | undefined): WorkStage {
+  if (work.ended) return 'ended'
+  if (work.delivery) return 'you.delivery'
+  if (work.ask) return 'you.answer'
+  const report = work.latestReport
+  if (report?.kind === 'ready') return 'you.review'
+  if ((report?.kind === 'blocked' || report?.kind === 'failed') && !humanSince(work, report.at)) {
+    return report.kind === 'blocked' ? 'you.blocked' : 'you.failed'
+  }
+  if (!latest || latest.status === 'pending') return 'tnega.queued'
+  if (report?.kind === 'waiting' && !humanSince(work, report.at)) return 'others'
+  if (latest.status === 'ended') return 'others'
+  return 'tnega.working'
+}
+
+export function stageGroup(stage: WorkStage): StageGroup {
+  if (stage === 'ended') return 'done'
+  if (stage === 'others') return 'others'
+  return stage.startsWith('you.') ? 'you' : 'tnega'
+}
+
+// The engine's surface ---------------------------------------------------------
+
+export type ReceiveResult =
+  | { status: 'stored'; signalId: string; disposition: Disposition }
+  | { status: 'duplicate'; signalId: string }
+  | { status: 'filtered'; reason: string }
+
+/** One Signal of a candidate, as the coordinator sees it. */
+export interface CandidateSignal {
+  signalId: string
+  strength: Strength
+  actor: SignalActor
+  addressed?: SignalAddressed
+  at: number
+  text: string
+  url?: string
+}
+
+export interface Candidate {
+  assessmentId: string
+  topicId: string
+  topic: { title?: string; url?: string; sourceKind: string; sourceName: string }
+  signals: CandidateSignal[]
+  /** Works on this Topic, including ended ones, so the coordinator does not start a duplicate. */
+  works: Array<{ id: string; title: string; stage: WorkStage }>
+}
+
+export type RouteDecision =
+  | { signalId: string; outcome: 'accept'; title: string; scope: string; ack?: string }
+  | { signalId: string; outcome: 'ignore'; reason: string }
+  | { signalId: string; outcome: 'stop'; workId: string; reason: string }
+
+export type RouteResult =
+  | { signalId: string; ok: true; workId?: string; decisionId: string }
+  | { signalId: string; ok: false; error: string }
+
+export interface WorkView {
+  work: Work
+  stage: WorkStage
+  group: StageGroup
+  assignment?: Assignment
+  follows: Follow[]
+}
+
+/** A new Source: its kind and configuration; the kind names it (`owner/repo`). */
+export interface SourceInput {
+  kind: string
+  config: Readonly<Record<string, unknown>>
+}
+
+/** The effects the Desk hands to `ctx.effects`. */
+export const DESK_EFFECTS = {
+  /** Put a candidate in front of the coordinator. Payload: `deskId`, `assessmentId`. */
+  candidate: 'desk.candidate',
+  /** Start a pending Assignment on a Thread. Payload: `deskId`, `workId`, `assignmentId`. */
+  launch: 'desk.launch',
+  /** Hand a Work's waiting Inputs to its Thread. Payload: `deskId`, `workId`. */
+  deliver: 'desk.deliver',
+  /** Send one outbox message through its Source. Payload: `deskId`, `messageId`. */
+  reply: 'desk.reply',
+} as const
+
+/** The key every Desk effect uses: starts with the Desk, so two Desks never share one. */
+export function deskEffectKey(deskId: string, ...parts: readonly string[]): string {
+  return [deskId, ...parts].join(':')
+}
+
+/**
+ * `ctx.desk`. Callers use the part their role needs: Sources `receive`,
+ * the coordinator's tools `candidates` / `route`, a Work's Thread `ack` /
+ * `report`, the executor adapter the `assignment*` and `inputs*` facts,
+ * people `stop`, the control loop `due` and `relay`.
+ */
+export abstract class DeskService extends Service {
+  constructor(ctx: Context) {
+    super(ctx, 'desk')
+  }
+
+  abstract ensureDesk(input: { id: string; workspace: string; owner: string }): Promise<DeskRecord>
+  abstract desk(deskId: string): Promise<DeskRecord | undefined>
+  abstract addSource(deskId: string, input: SourceInput): Promise<SourceRecord>
+  abstract sources(deskId: string): Promise<SourceRecord[]>
+  abstract policy(deskId: string): Promise<PolicyRecord>
+  abstract savePolicy(deskId: string, body: PolicyBody, input: { by: string; expectedVersion?: number }): Promise<PolicyRecord>
+
+  /** A Source's event. Stores it once, fans it out to Works that follow its Topics, or gates it. */
+  abstract receive(deskId: string, sourceId: string, input: SignalInput): Promise<ReceiveResult>
+  /** A webhook for the Source with this hook id. Answers the HTTP status and a short reason. */
+  abstract receiveWebhook(hookId: string, request: { headers: Readonly<Record<string, string | undefined>>; body: Uint8Array }): Promise<{ status: number; text: string }>
+
+  abstract candidate(deskId: string, assessmentId: string): Promise<Candidate | undefined>
+  abstract candidates(deskId: string): Promise<Candidate[]>
+  /** The coordinator has the candidate: its deadline starts now. */
+  abstract candidateDelivered(deskId: string, assessmentId: string): Promise<void>
+  abstract route(deskId: string, decisions: readonly RouteDecision[]): Promise<RouteResult[]>
+
+  /** The Work a Thread runs, if any. */
+  abstract workOfThread(deskId: string, threadId: string): Promise<WorkView | undefined>
+  abstract ack(deskId: string, threadId: string, text: string): Promise<OutboxMessage>
+  abstract report(deskId: string, threadId: string, report: Omit<Report, 'at'> & { reply?: string }): Promise<WorkView>
+
+  abstract assignmentStarted(deskId: string, assignmentId: string, threadId: string): Promise<void>
+  abstract inputsDelivered(deskId: string, workId: string, inputIds: readonly string[]): Promise<void>
+  abstract deliveryFailed(deskId: string, workId: string, error: string): Promise<void>
+
+  abstract stop(deskId: string, workId: string, by: string, reason?: string): Promise<WorkView>
+  abstract works(deskId: string): Promise<WorkView[]>
+  abstract work(deskId: string, workId: string): Promise<WorkView | undefined>
+  abstract outbox(deskId: string, workId?: string): Promise<OutboxMessage[]>
+
+  /** One pass: start Assessments, expire deadlines. */
+  abstract due(): Promise<void>
+}
+
+export const name = '@tnega/desk'

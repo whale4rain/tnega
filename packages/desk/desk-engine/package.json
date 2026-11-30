@@ -1,0 +1,23 @@
+{
+  "name": "@tnega/desk-engine",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tnega/core": "workspace:*",
+    "@tnega/desk": "workspace:*",
+    "@tnega/desk-policy": "workspace:*",
+    "@tnega/desk-store": "workspace:*",
+    "@tnega/desk-sources": "workspace:*",
+    "@tnega/effects": "workspace:*"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.12",
+    "@tnega/desk-source-github": "workspace:*",
+    "@tnega/desk-store-pg": "workspace:*",
+    "@tnega/effects-pg": "workspace:*"
+  }
+}

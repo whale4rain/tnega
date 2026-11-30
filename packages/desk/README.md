@@ -1,0 +1,52 @@
+# Desk
+
+The super-agent's backend (`docs/plans/super-agent-backend.md`, ADR 0019):
+one Desk per account on a server, a Project of kind `desk` whose work can
+also come from outside Sources. Built so far: SA0 (foundations) and SA1
+(hear GitHub, explicit requests only). Mounted by `packages/runtime`'s
+`deskCapability` when the server has sign-in, Postgres and `TNEGA_DESK=on`.
+
+| Package | Role |
+|---|---|
+| `desk` (`@tnega/desk`) | Service Definition of `ctx.desk`: the domain types, stage table, effect kinds |
+| `policy` (`@tnega/desk-policy`) | Pure library: the Gate, Policy hash and validation |
+| `desk-store` (`@tnega/desk-store`) | Service Definition of `ctx.deskStore`: one transaction per command under the Desk's lock |
+| `desk-store-pg` (`@tnega/desk-store-pg`) | Postgres Provider of `ctx.deskStore` (PGlite in tests) |
+| `sources` (`@tnega/desk-sources`) | `ctx.sources`: the registry of Source kinds |
+| `source-github` (`@tnega/desk-source-github`) | The GitHub kind: signed webhooks in, issue comments out |
+| `desk-engine` (`@tnega/desk-engine`) | Provider of `ctx.desk`: intake, Gate, assessments, accept, Works, the ordered reply outbox |
+| `desk-threads` (`@tnega/desk-threads`) | Executor adapter: candidates to the coordinator, Works to threads, Inputs to running threads |
+| `tool-desk-route` (`@tnega/tool-desk-route`) | Coordinator tools `desk_read`, `work_route` (a project extension) |
+| `tool-work` (`@tnega/tool-work`) | Work thread tools `work_ack`, `work_report` (a project extension) |
+| `desk-routes` (`@tnega/desk-routes`) | `POST /hooks/<hookId>`, `GET /api/desk`, `POST /api/desk/sources`, `GET /api/desk/works` |
+
+## How a mention becomes a reply
+
+1. GitHub posts a signed webhook to the Source's own `/hooks/<hookId>`. The
+   Source checks the signature with its own secret and makes Signals; the
+   engine stores each once (by its GitHub id), and hands a person's message
+   on a Topic some Work follows straight to that Work.
+2. Otherwise the Gate decides: an allowed person who mentions the account is
+   an explicit request; a listed bot is an inferred one (accepted as work only
+   in `act` mode, else recorded as a forecast). Everything else is filtered.
+3. A pass groups a Topic's queued Signals into one Assessment and stores a
+   `desk.candidate` effect; the adapter puts it in front of the coordinator
+   as a `signal` envelope from `desk` (never from the user).
+4. The coordinator answers with `work_route`. Accept is one transaction: the
+   Work, its Mandate, its Follow, its first Assignment and the optional
+   acknowledgement. The adapter spawns the Work's thread with the Mandate as
+   its brief.
+5. The thread uses `work_ack` and `work_report`; replies leave through the
+   outbox, in order per Work and Topic, as GitHub comments.
+
+Every command writes the outside actions it causes in the same transaction
+(`desk_effect`); the relay hands them to `ctx.effects` after commit. Every
+handler checks the stored facts before acting, so a repeated effect does
+nothing new.
+
+## Not yet (SA2 and later)
+
+Polling for servers without a public URL, following a Work's pull request
+and CI, the app Source (your own messages as Signals), Slack and Feishu, the
+Desk view in the app, budgets and slots. A Desk's coordinator can have at most
+`maxChildren` threads at once, as any project.

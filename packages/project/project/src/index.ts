@@ -36,8 +36,20 @@ export interface ProjectRecord {
   /** Scheduling and inbox execution wait for explicit resume. */
   paused?: boolean
   coordinatorId: string
+  /**
+   * What the project is for. Absent is an ordinary project; `desk` is an
+   * account's Desk (docs/plans/super-agent-backend.md): its work comes from
+   * outside Sources as well as from the person. Set at creation, never changed.
+   */
+  kind?: ProjectKind
   createdAt: number
   updatedAt: number
+}
+
+export type ProjectKind = 'desk'
+
+export function isProjectKind(value: unknown): value is ProjectKind {
+  return value === 'desk'
 }
 
 export interface ProjectPatch {
@@ -85,7 +97,7 @@ export abstract class ProjectsService extends Service {
   }
 
   /** 在某个文件夹里建立 Project 身份与数据目录；同名 Project 允许存在。 */
-  abstract create(input: { name: string; goal?: string }): Promise<ProjectRecord>
+  abstract create(input: { name: string; goal?: string; kind?: ProjectKind }): Promise<ProjectRecord>
 
   /** 目录里的 Project，按创建时间升序。 */
   abstract list(): Promise<ProjectRecord[]>
