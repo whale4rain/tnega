@@ -5,7 +5,10 @@ import type { Context, Plugin } from '@tnega/core'
 import { accountsPg, bootstrapAccountTables, poolClient, type SqlClient } from '@tnega/accounts-pg'
 import { gateway } from '@tnega/gateway'
 import { bootstrapLeaseTables, leasesPg } from '@tnega/leases-pg'
-import { peerRole, type NodeTls } from '@tnega/mtls'
+import { peerRole, serverTlsOptions, type NodeTls } from '@tnega/mtls'
+import type { TlsOptions } from 'node:tls'
+
+export type { NodeTls } from '@tnega/mtls'
 import { ownerGuard, type OwnerGuardConfig } from '@tnega/owner-guard'
 
 /**
@@ -34,6 +37,11 @@ export interface NodeSpec {
 /** Whether a request reached this agent node from a gateway: a connection with a gateway's certificate. */
 export function fromGateway(req: IncomingMessage): boolean {
   return peerRole(req.socket) === 'gateway'
+}
+
+/** An agent node's door: only connections with a certificate from the private CA. */
+export function agentNodeTlsOptions(tls: NodeTls): TlsOptions {
+  return serverTlsOptions(tls)
 }
 
 /**

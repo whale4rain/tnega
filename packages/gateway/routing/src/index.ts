@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto'
-import { resolve } from 'node:path'
 import { leaseKeys, type NodeInfo } from '@tnega/leases'
 
 /**
@@ -28,7 +27,8 @@ export function ownerKey(url: URL, accountId: string | undefined): string | unde
   if (!accountId || !url.pathname.startsWith('/api/')) return undefined
   const workspace = url.searchParams.get('workspace')
   if (!workspace) return undefined
-  return leaseKeys.box(accountId, resolve(workspace))
+  // Spelled as the request names it, as the box pool keys the box: the two must meet on one node.
+  return leaseKeys.box(accountId, workspace)
 }
 
 /** Nodes a gateway may send work to: live agent nodes with a private door that are not draining. */

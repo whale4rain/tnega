@@ -8,9 +8,9 @@ const node = (id: string, extra: Partial<NodeInfo> = {}): NodeInfo => ({ id, int
 it('keys a workspace request by the person\'s box for that workspace', () => {
   const folder = resolve('/srv/members/mia/app')
   const key = ownerKey(new URL(`http://x/api/sessions/s1/runs?workspace=${encodeURIComponent(folder)}`), 'acc-1')
+  // The box pool's key for the person's own box in that folder: a run and its box meet on one node.
   expect(key).toBe(`box:acc-1/${folder}/`)
-  // Spelled differently, the same folder has the same key.
-  expect(ownerKey(new URL(`http://x/api/files?workspace=${encodeURIComponent(`${folder}/./`)}`), 'acc-1')).toBe(key)
+  expect(ownerKey(new URL(`http://x/api/files?workspace=${encodeURIComponent(folder)}`), 'acc-1')).toBe(key)
 })
 
 it('needs no owner without a workspace, a signed-in person, or outside the API', () => {

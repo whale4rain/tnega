@@ -6,7 +6,9 @@ import { join } from 'node:path'
 import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { startGatewayServer, startWebServer, type WebServer } from '@tnega/host'
-import { memoryNodeTls } from '@tnega/mtls'
+import { clientTlsOptions, memoryNodeTls } from '@tnega/mtls'
+import { request as httpsRequest } from 'node:https'
+import { encodePrincipal, PRINCIPAL_HEADER } from '@tnega/accounts'
 import { openAccounts, provisionGatewayRole } from '@tnega/runtime'
 import { readFile, stat } from 'node:fs/promises'
 import { CliError } from '../src/commands.js'
@@ -124,6 +126,57 @@ describe.skipIf(!url)('a gateway in front of two agent nodes', () => {
     const detail = await (await call(`/api/sessions/${session.id}`)).json() as { events: Array<{ type: string; payload: { content?: string } }> }
     expect(detail.events.filter(event => event.type === 'user/message').map(event => event.payload.content)).toEqual(['remember the word kestrel', 'which word was it?'])
     expect(b.url).toMatch(/^https:/u)
+  }, 60_000)
+
+  it('lets a quiet workspace go while its node keeps running, so another node can serve its session at once', async () => {
+    const llmAddress = llm.address()
+    const configFile = join(dir, 'config-move.json')
+    await writeFile(configFile, JSON.stringify({ apiKey: 'test', model: 'mock-model', protocol: 'openai', baseUrl: `http://127.0.0.1:${typeof llmAddress === 'object' && llmAddress ? llmAddress.port : 0}/v1` }))
+    const tls = memoryNodeTls()
+    const membersRoot = join(dir, 'members')
+    const workspace = join(dir, 'quiet')
+    const agent = async (): Promise<WebServer> => {
+      const port = await freePort()
+      const server = await startWebServer({
+        port, configFile, browser: false,
+        state: { sessions: { kind: 'postgres', url: scoped }, membersRoot },
+        accounts: { url: scoped, membersRoot },
+        agentNode: { tls: tls.agent, internalUrl: `https://127.0.0.1:${port}`, owner: { idleMs: 200, renewMs: 100 } },
+      })
+      servers.push(server)
+      return server
+    }
+    const a = await agent()
+    const b = await agent()
+    const { accounts, close } = await openAccounts(scoped)
+    const owner = await accounts.findAccount('owner')
+    await close()
+    if (!owner) throw new Error('no owner')
+    const principal = encodePrincipal({ account: owner, device: { id: '00000000-0000-0000-0000-0000000000e2', accountId: owner.id, kind: 'client', name: 'e2e', revoked: false } })
+    // Straight to one node, as a gateway would send it.
+    const direct = (node: WebServer, path: string, body?: unknown): Promise<{ status: number; text: string }> => new Promise((done, fail) => {
+      const req = httpsRequest(new URL(`${path}?workspace=${encodeURIComponent(workspace)}`, node.url), {
+        method: body === undefined ? 'GET' : 'POST', ...clientTlsOptions(tls.gateway, 'agent'),
+        headers: { 'x-tnega-client': '1', 'content-type': 'application/json', [PRINCIPAL_HEADER]: principal },
+      }, res => {
+        let text = ''
+        res.on('data', chunk => { text += String(chunk) })
+        res.on('end', () => done({ status: res.statusCode ?? 0, text }))
+      })
+      req.once('error', fail)
+      req.end(body === undefined ? undefined : JSON.stringify(body))
+    })
+    const created = await direct(a, '/api/sessions', {})
+    const { session } = JSON.parse(created.text) as { session: { id: string } }
+    expect((await direct(a, `/api/sessions/${session.id}/runs`, { prompt: 'first on A' })).text).toContain('noted')
+    // While A holds the workspace, B sends callers to A.
+    expect((await direct(b, `/api/sessions/${session.id}/runs`, { prompt: 'too early' })).status).toBe(421)
+    // A goes quiet and lets the workspace go, dropping its resident agent and the Session's writer lease.
+    await expect.poll(async () => (await admin.query(`select count(*)::int as n from ${schema}.lease where until > now() and key like 'box:%quiet%'`)).rows[0]?.n, { timeout: 5_000 }).toBe(0)
+    const moved = await direct(b, `/api/sessions/${session.id}/runs`, { prompt: 'then on B' })
+    expect(moved.status).toBe(200)
+    expect(moved.text).toContain('noted')
+    expect(prompts.at(-1)?.some(text => text.includes('first on A'))).toBe(true)
   }, 60_000)
 
   it('prepares the gateway tier with tnega server init --gateway, and keeps its login on a second run', async () => {

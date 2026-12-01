@@ -5,7 +5,7 @@ import { Context } from '@tnega/core'
 import { leasesPg, type SqlClient } from '@tnega/leases-pg'
 import { sendJson, webServer } from '@tnega/web-kit'
 import { MISDIRECTED, OWNER_HEADER, ownerKey } from '@tnega/gateway-routing'
-import { ownerGuard, type OwnerGuardConfig } from '../src/index.js'
+import { ownerGuard, type GoneKey, type OwnerGuardConfig } from '../src/index.js'
 
 let db: PGlite
 const cleanups: Array<() => Promise<void>> = []
@@ -107,12 +107,37 @@ it('lets a quiet key go after the idle time, but keeps one with a request open',
 it('announces a key it lost and stops counting it as held', async () => {
   const a = await node('a')
   const keys = a.ctx.get('ownedKeys')
-  const lost: string[] = []
-  keys.onLost(key => lost.push(key))
+  const gone: GoneKey[] = []
+  keys.onGone(event => { gone.push(event) })
   await ask(a)
   // Someone took the key over (its lease ran out while this node was cut off).
   await db.query(`update lease set node_id = 'z', epoch = epoch + 1`)
   await keys.tick()
-  expect(lost).toEqual([ownerKey(new URL('http://x/api/sessions?workspace=/w'), 'acc')])
+  expect(gone).toEqual([{ key: ownerKey(new URL('http://x/api/sessions?workspace=/w'), 'acc'), workspace: '/w', reason: 'lost' }])
   expect(keys.keys()).toEqual([])
+})
+
+it('keeps a quiet key while the node says the workspace is busy, and lets go only after its listeners finish', async () => {
+  const a = await node('a', { idleMs: 1_000 })
+  const keys = a.ctx.get('ownedKeys')
+  let busy = true
+  keys.keepWhile((_key, workspace) => busy && workspace === '/w')
+  const order: string[] = []
+  keys.onGone(async event => {
+    order.push(`${event.reason} ${event.workspace ?? ''}`)
+    // The node drops what it keeps for the workspace; the key is still this node's meanwhile.
+    order.push(`owner ${(await a.ctx.get('leases').owner(event.key))?.nodeId ?? 'none'}`)
+  })
+  await ask(a)
+  a.clock.at += 5_000
+  await keys.tick()
+  expect(keys.keys()).toHaveLength(1)
+  busy = false
+  await keys.tick()
+  expect(keys.keys()).toHaveLength(1)
+  a.clock.at += 1_500
+  await keys.tick()
+  expect(keys.keys()).toEqual([])
+  expect(order).toEqual(['released /w', 'owner a'])
+  expect(await a.ctx.get('leases').owner(ownerKey(new URL('http://x/api/sessions?workspace=/w'), 'acc') ?? '')).toBeUndefined()
 })

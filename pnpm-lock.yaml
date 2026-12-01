@@ -1244,9 +1244,6 @@ importers:
       '@tnega/memory-local':
         specifier: workspace:*
         version: link:../memory/memory-local
-      '@tnega/mtls':
-        specifier: workspace:*
-        version: link:../gateway/mtls
       '@tnega/persona':
         specifier: workspace:*
         version: link:../persona

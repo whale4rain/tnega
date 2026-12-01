@@ -1,4 +1,5 @@
 import { Agent, request as httpsRequest } from 'node:https'
+import { pipeline } from 'node:stream'
 import type { IncomingHttpHeaders, IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http'
 import type { Context } from '@tnega/core'
 import { encodePrincipal, isPublicRoute, PRINCIPAL_HEADER, requestToken, type AccountService, type Principal } from '@tnega/accounts'
@@ -24,7 +25,8 @@ import { sendError } from '@tnega/web-kit'
  *   does not own the key answers 421 naming the owner, and the gateway asks
  *   that one, once.
  *
- * Bodies are read whole before forwarding, so a 421 can be retried.
+ * Bodies are read whole before forwarding, so a 421 can be retried (64 KiB
+ * for someone not signed in, 64 MiB otherwise).
  * WebSocket upgrades (daemons) and repairing a cut SSE stream are the next
  * step (§2.5, §2.6).
  */
@@ -41,6 +43,8 @@ export interface GatewayConfig {
 }
 
 export const DEFAULT_MAX_BODY_BYTES = 64 * 1024 * 1024
+/** The largest body from someone not signed in. */
+export const ANONYMOUS_BODY_BYTES = 64 * 1024
 
 /** Headers about one hop of a connection, never forwarded (RFC 9110 §7.6.1). */
 const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'proxy-connection', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade'])
@@ -123,7 +127,7 @@ export const gateway = {
         if (owner?.node && owner.node.id !== not && servingNodes([{ ...owner.node, draining: false }]).length) return owner.node
         return placeKey(key, (await nodes()).filter(node => node.id !== not))
       }
-      const choices = servingNodes(await nodes())
+      const choices = servingNodes(await nodes()).filter(node => node.id !== not)
       return choices[Math.floor(Math.random() * choices.length)]
     }
 
@@ -148,7 +152,8 @@ export const gateway = {
       const person = principal?.device.kind === 'client' ? principal : undefined
       let body: Buffer
       try {
-        body = await readBody(req, limit)
+        // Someone not signed in gets a small body: sign-in and pairing need little, and the edge is public.
+        body = await readBody(req, person ? limit : Math.min(limit, ANONYMOUS_BODY_BYTES))
       } catch (error) {
         if (error instanceof BodyTooLarge) return sendError(res, 413, 'request body too large')
         throw error
@@ -186,7 +191,8 @@ export const gateway = {
         res.writeHead(upstream.statusCode ?? 502, responseHeaders(upstream.headers))
         // Server-sent events go out as they come.
         res.flushHeaders()
-        upstream.pipe(res)
+        // A node that stops mid-stream ends the caller's response too, so the client sees the cut and recovers.
+        pipeline(upstream, res, error => { if (error && !res.destroyed) res.destroy() })
         return
       }
     }

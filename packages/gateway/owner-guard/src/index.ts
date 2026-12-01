@@ -17,10 +17,14 @@ declare module '@tnega/core' {
  * harmless: only one claim wins.
  *
  * A key is kept (renewed) while requests on it are open (a run's stream, a
- * Workbench call) and for `idleMs` after the last one ends, then let go, so
- * a quiet workspace can move to another node. A key this node loses (its
- * renewal failed, or its local deadline passed) is announced on
- * {@link OwnedKeys.onLost}, so whatever this node keeps for it can be dropped.
+ * Workbench call), while something on this node says it is still busy
+ * ({@link OwnedKeys.keepWhile}: a run, a Project working in the background),
+ * and for `idleMs` after all of that ends; then it is let go, so a quiet
+ * workspace can move to another node. Whenever this node stops owning a key,
+ * let go or lost (its renewal failed, or its local deadline passed),
+ * {@link OwnedKeys.onGone} says so, so whatever this node keeps for the
+ * workspace (resident agents, their Session writer leases) is dropped before
+ * another node needs it.
  */
 
 export interface OwnerGuardConfig {
@@ -34,8 +38,17 @@ export const DEFAULT_OWNER_IDLE_MS = 5 * 60_000
 
 interface Held {
   grant: LeaseGrant
+  /** The workspace the key was claimed for, as the request named it. */
+  workspace: string | undefined
   open: number
   lastUsed: number
+}
+
+/** Why this node no longer owns a key: let go after it went quiet, or lost. */
+export interface GoneKey {
+  key: string
+  workspace: string | undefined
+  reason: 'released' | 'lost'
 }
 
 type Claimed = { held: true; entry: Held } | { held: false; owner?: string }
@@ -44,7 +57,8 @@ type Claimed = { held: true; entry: Held } | { held: false; owner?: string }
 export class OwnedKeys extends Service {
   private readonly held = new Map<string, Held>()
   private readonly claiming = new Map<string, Promise<Claimed>>()
-  private readonly lost = new Set<(key: string) => void>()
+  private readonly gone = new Set<(event: GoneKey) => void | Promise<void>>()
+  private readonly keepers = new Set<(key: string, workspace: string | undefined) => boolean>()
   private readonly leases: LeaseService
 
   constructor(ctx: Context, private readonly idleMs: number) {
@@ -57,22 +71,42 @@ export class OwnedKeys extends Service {
     return [...this.held.keys()]
   }
 
-  /** Hear about each key this node lost while holding it. Returns the unsubscribe. */
-  onLost(listener: (key: string) => void): () => void {
-    this.lost.add(listener)
-    return () => { this.lost.delete(listener) }
+  /**
+   * Hear about each key this node stops owning, let go or lost. Returns the
+   * unsubscribe. A key let go waits for the listeners before its lease ends.
+   */
+  onGone(listener: (event: GoneKey) => void | Promise<void>): () => void {
+    this.gone.add(listener)
+    return () => { this.gone.delete(listener) }
+  }
+
+  /** Keep a quiet key while `busy` says its workspace still has work here. Returns the unsubscribe. */
+  keepWhile(busy: (key: string, workspace: string | undefined) => boolean): () => void {
+    this.keepers.add(busy)
+    return () => { this.keepers.delete(busy) }
+  }
+
+  private busy(key: string, entry: Held): boolean {
+    for (const keeper of this.keepers) {
+      try {
+        if (keeper(key, entry.workspace)) return true
+      } catch {
+        return true
+      }
+    }
+    return false
   }
 
   /** Claim `key` for a request, or learn who has it. */
-  async claim(key: string): Promise<Claimed> {
+  async claim(key: string, workspace?: string): Promise<Claimed> {
     const entry = this.held.get(key)
     if (entry && this.leases.valid(entry.grant)) return { held: true, entry }
-    if (entry) this.drop(key)
+    if (entry) this.drop(key, 'lost')
     let pending = this.claiming.get(key)
     if (!pending) {
       pending = this.leases.claim(key).then((result): Claimed => {
         if (!result.held) return { held: false, owner: result.owner.nodeId }
-        const fresh: Held = { grant: result.grant, open: 0, lastUsed: this.leases.monotonic() }
+        const fresh: Held = { grant: result.grant, workspace, open: 0, lastUsed: this.leases.monotonic() }
         this.held.set(key, fresh)
         return { held: true, entry: fresh }
       }).finally(() => { this.claiming.delete(key) })
@@ -93,23 +127,32 @@ export class OwnedKeys extends Service {
     }
   }
 
-  private drop(key: string): void {
-    if (!this.held.delete(key)) return
-    for (const listener of [...this.lost]) {
+  private drop(key: string, reason: GoneKey['reason']): void {
+    const entry = this.held.get(key)
+    if (!entry) return
+    this.held.delete(key)
+    void this.announce({ key, workspace: entry.workspace, reason })
+  }
+
+  private async announce(event: GoneKey): Promise<void> {
+    await Promise.all([...this.gone].map(async listener => {
       try {
-        listener(key)
+        await listener(event)
       } catch (error) {
-        console.warn(`[tnega] a listener for lost key ${key} failed:`, error)
+        console.warn(`[tnega] a listener for key ${event.key} failed:`, error)
       }
-    }
+    }))
   }
 
   /** Renew what is in use, let go of what has been quiet for `idleMs`. */
   async tick(): Promise<void> {
     const now = this.leases.monotonic()
     await Promise.all([...this.held].map(async ([key, entry]) => {
-      if (entry.open === 0 && now - entry.lastUsed >= this.idleMs) {
+      if (this.busy(key, entry)) entry.lastUsed = now
+      else if (entry.open === 0 && now - entry.lastUsed >= this.idleMs) {
+        // Drop what this node keeps for the workspace first, then let the key go.
         this.held.delete(key)
+        await this.announce({ key, workspace: entry.workspace, reason: 'released' })
         await this.leases.release(entry.grant).catch(() => undefined)
         return
       }
@@ -118,12 +161,12 @@ export class OwnedKeys extends Service {
         renewed = await this.leases.renew(entry.grant)
       } catch {
         // The store did not answer: keep the key until its deadline passes.
-        if (!this.leases.valid(entry.grant)) this.drop(key)
+        if (!this.leases.valid(entry.grant)) this.drop(key, 'lost')
         return
       }
       if (this.held.get(key) !== entry) return
       if (renewed) entry.grant = renewed
-      else this.drop(key)
+      else this.drop(key, 'lost')
     }))
   }
 
@@ -145,7 +188,7 @@ export const ownerGuard = {
     ctx.fiber.effect(() => web.registerGuard(async (req, res, url) => {
       const key = ownerKey(url, web.attributes(req).principal?.accountId)
       if (!key) return false
-      const claimed = await keys.claim(key)
+      const claimed = await keys.claim(key, url.searchParams.get('workspace') ?? undefined)
       if (!claimed.held) {
         res.writeHead(MISDIRECTED, { 'content-type': 'application/json; charset=utf-8', ...(claimed.owner ? { [OWNER_HEADER]: claimed.owner } : {}) })
         res.end(JSON.stringify({ error: 'another node serves this workspace', ...(claimed.owner ? { owner: claimed.owner } : {}) }))

@@ -90,6 +90,15 @@ async function agentNode(id: string): Promise<AgentNode> {
       sendJson(res, 200, { node: id, login: web.attributes(req).principal?.login, history: rows.map(row => `${row.node}:${row.prompt}`) })
     },
   })
+  // A stream whose node goes away after the first event.
+  web.register({
+    kind: 'exact', method: 'GET', path: '/api/stream',
+    handler: (_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write('data: {"type":"first"}\n\n')
+      setTimeout(() => res.socket?.destroy(), 50)
+    },
+  })
   let stopped = false
   const stop = async (): Promise<void> => {
     if (stopped) return
@@ -228,4 +237,26 @@ it('tries the next node when the one it remembered has stopped', async () => {
   const next = await run(base, token, 'again')
   expect(next.status).toBe(200)
   expect(next.body.node).not.toBe(served.id)
+})
+
+it('ends the caller\'s stream when its node goes away mid-stream', async () => {
+  await agentNode('a')
+  const base = await startGateway()
+  const token = await signIn(base)
+  const response = await fetch(`${base}/api/stream`, { headers: { 'x-tnega-client': '1', authorization: `Bearer ${token}` } })
+  expect(response.status).toBe(200)
+  // The body ends (with an error or not) instead of hanging.
+  const outcome = await response.text().then(text => text, () => 'cut')
+  expect(outcome === 'cut' || outcome.includes('first')).toBe(true)
+}, 10_000)
+
+it('takes only a small body from someone not signed in', async () => {
+  await agentNode('a')
+  const base = await startGateway()
+  const response = await fetch(`${base}/api/auth/session`, {
+    method: 'POST',
+    headers: { 'x-tnega-client': '1', 'content-type': 'application/json' },
+    body: JSON.stringify({ login: 'owner', password: 'x'.repeat(100 * 1024) }),
+  })
+  expect(response.status).toBe(413)
 })

@@ -92,6 +92,11 @@ tnega server start --role gateway             # the public port
   the next request moves it to another node, which rebuilds the session from
   Postgres.
 
+The gateway's login assumes Postgres 15 or later, where nobody may create
+tables in the `public` schema by default; on an older Postgres run
+`revoke create on schema public from public` once. Behind gateways a
+device's "last seen" time on the Devices page is not updated yet.
+
 Not yet: boxes on an agent node (their daemons dial the gateway, which does
 not pass them on yet), repairing a live event stream when its node stops
 (the client reconnects), and rolling deploys. Until then, `tnega server

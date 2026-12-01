@@ -1,8 +1,8 @@
-import { accountsCapability, agentNodeCapability, fromGateway, BOX_WORKSPACE, GITHUB_TOKEN_SECRET, boxLinkMachine, boxMachine, boxWorkbench, controlCapability, memberLoginOf, daemonDoorCapability, machinesCapability, openSecretVault, stateCapability, stateSpecFromEnv, type AccountsCapabilitySpec, type MachinesCapabilitySpec, type StateCapabilitySpec } from '@tnega/runtime'
+import { accountsCapability, agentNodeCapability, agentNodeTlsOptions, fromGateway, type NodeTls, BOX_WORKSPACE, GITHUB_TOKEN_SECRET, boxLinkMachine, boxMachine, boxWorkbench, controlCapability, memberLoginOf, daemonDoorCapability, machinesCapability, openSecretVault, stateCapability, stateSpecFromEnv, type AccountsCapabilitySpec, type MachinesCapabilitySpec, type StateCapabilitySpec } from '@tnega/runtime'
 import { githubApiForge, githubApiLookup, hasProjectState, prepareThreadClone, threadCloneDir, threadCloneOwner, knownProjectWorkspaces, projectRoutineWakes } from '@tnega/project-host'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createServer as createTlsServer } from 'node:https'
-import { serverTlsOptions, type NodeTls } from '@tnega/mtls'
+import { leaveWorkspace, workspaceBusy } from './ownership.js'
 import type { Duplex } from 'node:stream'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { readdir } from 'node:fs/promises'
@@ -117,8 +117,8 @@ export interface AgentNodeOptions {
   tls: NodeTls
   /** Where gateways reach this node: `https://10.0.0.5:8766`. */
   internalUrl: string
-  /** How long a workspace stays on this node after its last request. Default 5 minutes. */
-  ownerIdleMs?: number
+  /** How long a workspace stays on this node after its last request (default 5 minutes), and how often its key is renewed. */
+  owner?: { idleMs?: number; renewMs?: number }
 }
 
 /**
@@ -313,7 +313,7 @@ export async function startWebServer(
   // Effects and schedules live with the state: on Postgres, routines run with no window open.
   await root.plugin(controlCapability, agentNode ? { ...state, node: { role: 'agent', internalUrl: agentNode.internalUrl } } : state)
   // A workspace is served by the node that owns its key (after sign-in, which names the person).
-  if (agentNode) await root.plugin(agentNodeCapability, agentNode.ownerIdleMs === undefined ? {} : { idleMs: agentNode.ownerIdleMs })
+  if (agentNode) await root.plugin(agentNodeCapability, agentNode.owner ?? {})
   // One session index per host, in the tnega home; it opens on the first search.
   const sessionIndex = new SqliteSessionIndex({ sessions: root.get('sessionStore') })
   const web = root.get('webServer')
@@ -355,6 +355,14 @@ export async function startWebServer(
     // On Postgres, Project Thread logs are rows too, not files on the server's disk.
     ...(state.sessions.kind === 'postgres' ? { projectThreadLogs: root.get('sessionStore') } : {}),
     ...(root.get('effects', false) ? { effects: root.get('effects') } : {}),
+  }
+
+  // An agent node serves a workspace while it owns its key: keep the key while work runs here,
+  // and drop what this node keeps for the workspace when the key goes.
+  const owned = root.get('ownedKeys', false)
+  if (owned) {
+    root.fiber.effect(() => owned.keepWhile((_key, workspace) => workspace !== undefined && workspaceBusy(context, workspace)), 'agent node: busy workspaces')
+    root.fiber.effect(() => owned.onGone(event => event.workspace === undefined ? undefined : leaveWorkspace(context, event.workspace)), 'agent node: leave workspaces')
   }
 
   // Files, terminals, browser view and setup hints act on this machine: the
@@ -443,7 +451,7 @@ export async function startWebServer(
     void handleRequest(req, res, context)
   }
   // An agent node's only door is the private network's: callers need a certificate from its CA.
-  const server = agentNode ? createTlsServer(serverTlsOptions(agentNode.tls), onRequest) : createServer(onRequest)
+  const server = agentNode ? createTlsServer(agentNodeTlsOptions(agentNode.tls), onRequest) : createServer(onRequest)
   // WebSocket upgrades go to whichever plugin registered the path (a daemon dialling in).
   server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     const pathname = new URL(req.url ?? '/', 'http://localhost').pathname

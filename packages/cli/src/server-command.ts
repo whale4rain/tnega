@@ -105,7 +105,7 @@ export type ServerRole = 'gateway' | 'agent' | 'all'
 
 /** The role `start` runs as: `--role`, else `TNEGA_SERVER_ROLE`, else `all` (one process, as before). */
 async function serverRole(dir: string, flag: string | undefined, env: NodeJS.ProcessEnv): Promise<ServerRole> {
-  const value = flag ?? (env.TNEGA_SERVER_ROLE?.trim() || (await readServerEnv(dir)).TNEGA_SERVER_ROLE?.trim()) ?? 'all'
+  const value = flag ?? (env.TNEGA_SERVER_ROLE?.trim() || (await readServerEnv(dir)).TNEGA_SERVER_ROLE?.trim() || 'all')
   if (value !== 'gateway' && value !== 'agent' && value !== 'all') throw new CliError('--role must be gateway, agent or all')
   return value
 }
