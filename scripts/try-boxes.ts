@@ -10,12 +10,17 @@
  *   pnpm try:boxes gvisor [--template <name>] [--keep]
  *                                   check this host for gVisor boxes (no KVM needed), then
  *                                   start, pause, resume and stop one (as root)
+ *   pnpm try:boxes bench [--template <name>] [--sizes 256,1024,2048] [--rounds 5] [--out <file>]
+ *                                   time what box scheduling costs on this host (as root):
+ *                                   freeze / thaw, checkpoint / restore, for boxes holding
+ *                                   that many MiB; writes a profile simulate.py reads
  *
  * See docs/test/try-boxes.md for what each part shows and what to look for.
  */
 import { execSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { availableParallelism } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Context } from '../packages/core/src/index.js'
 import { startEgressProxy, createRootCertificate, tokenPolicies } from '../packages/machine/egress-proxy/src/index.js'
@@ -284,6 +289,93 @@ Stop it afterwards with: pnpm try:boxes gvisor-stop ${ref}`)
   await step('status', () => machines.status(ref))
 }
 
+interface Timing { p50: number; p95: number; max: number }
+
+function timing(samples: readonly number[]): Timing {
+  const sorted = [...samples].sort((a, b) => a - b)
+  const at = (p: number): number => sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))] ?? 0
+  return { p50: Math.round(at(0.5) * 10) / 10, p95: Math.round(at(0.95) * 10) / 10, max: Math.round((sorted.at(-1) ?? 0) * 10) / 10 }
+}
+
+/**
+ * What box scheduling costs on this host (v2 box scheduling §3.7, S2): for
+ * boxes holding a given amount of touched memory, the time to freeze and thaw
+ * (a doze), to checkpoint (a sleep) and to restore, the checkpoint's size and
+ * the box's resident memory. The JSON it writes is a profile for
+ * docs/research/2026-11-28-box-scheduling/simulate.py (`--profile`).
+ */
+async function bench(args: readonly string[]): Promise<void> {
+  const probe = await probeGvisorHost()
+  if (!probe.ready) {
+    for (const problem of probe.problems) console.log(`missing  ${problem}`)
+    process.exitCode = 1
+    return
+  }
+  const sizes = (option(args, '--sizes') ?? '256,1024,2048').split(',').map(Number).filter(size => Number.isInteger(size) && size > 0)
+  const rounds = Math.max(1, Number(option(args, '--rounds') ?? 5))
+  const out = resolve(option(args, '--out') ?? join(OUT, 'bench.json'))
+  const stateDir = '/var/lib/tnega/machines'
+  const runscRoot = '/run/tnega-runsc'
+  const machines = new GvisorMachines(new Context(), { stateDir, runscRoot })
+  const runsc = (command: string): string => execSync(`runsc --root ${runscRoot} ${command}`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  const time = async (run: () => Promise<unknown>): Promise<number> => {
+    const started = performance.now()
+    await run()
+    return performance.now() - started
+  }
+  const results = []
+  for (const mib of sizes) {
+    const key = `bench-${mib}-${Date.now()}`
+    const spec: BoxSpec = {
+      template: option(args, '--template') ?? 'tnega-box',
+      daemon: { serverUrl: 'wss://192.0.2.1/daemon', token: randomBytes(16).toString('hex') },
+      workspacePath: '/workspace',
+      network: { mode: 'none' },
+      isolation: 'gvisor',
+      resources: { memoryMb: mib + 512 },
+      specHash: 'bench',
+      labels: { purpose: 'tnega-bench' },
+    }
+    const { ref } = await machines.start(key, spec)
+    try {
+      // Touch the memory: random bytes in the box's /tmp, a tmpfs in the sandbox's own memory.
+      runsc(`exec ${ref} sh -c "dd if=/dev/urandom of=/tmp/fill bs=1M count=${mib} 2>/dev/null"`)
+      const resident = (await machines.stats(ref)).memoryBytes
+      const freeze: number[] = []
+      const thaw: number[] = []
+      for (let round = 0; round < rounds; round++) {
+        freeze.push(await time(() => machines.freeze(ref)))
+        thaw.push(await time(() => machines.thaw(ref)))
+      }
+      const checkpoint: number[] = []
+      const restore: number[] = []
+      let imageBytes = 0
+      for (let round = 0; round < Math.min(rounds, 3); round++) {
+        checkpoint.push(await time(() => machines.pause(ref)))
+        imageBytes = Number(execSync(`du -sb ${join(stateDir, 'boxes', ref, 'checkpoint')}`, { encoding: 'utf8' }).split('\t')[0] ?? 0)
+        restore.push(await time(() => machines.start(key, spec)))
+      }
+      const row = { mib, residentBytes: resident ?? null, freezeMs: timing(freeze), thawMs: timing(thaw), checkpointMs: timing(checkpoint), restoreMs: timing(restore), imageBytes }
+      results.push(row)
+      console.log(`${String(mib).padStart(5)} MiB  freeze ${row.freezeMs.p50} ms  thaw ${row.thawMs.p50} ms  checkpoint ${row.checkpointMs.p50} ms  restore ${row.restoreMs.p50} ms  image ${(imageBytes / 2 ** 20).toFixed(0)} MiB  resident ${resident === undefined ? '?' : (resident / 2 ** 20).toFixed(0)} MiB`)
+    } finally {
+      await machines.stop(ref)
+    }
+  }
+  const profile = {
+    host: execSync('uname -a', { encoding: 'utf8' }).trim(),
+    runsc: runsc('--version').split('\n')[0] ?? '',
+    cpus: availableParallelism(),
+    rounds,
+    at: new Date().toISOString(),
+    sizes: results,
+  }
+  await mkdir(join(out, '..'), { recursive: true })
+  await writeFile(out, `${JSON.stringify(profile, null, 2)}\n`)
+  console.log(`\nProfile written to ${out}. Replay real runs against it:
+  python3 -I docs/research/2026-11-28-box-scheduling/simulate.py runs.json --profile ${out}`)
+}
+
 async function gvisorStop(args: readonly string[]): Promise<void> {
   const ref = args[0]
   if (!ref) {
@@ -295,10 +387,10 @@ async function gvisorStop(args: readonly string[]): Promise<void> {
 }
 
 const [command, ...rest] = process.argv.slice(2)
-const commands: Record<string, (args: readonly string[]) => Promise<void>> = { proxy, setup, template, box, gvisor, 'gvisor-stop': gvisorStop }
+const commands: Record<string, (args: readonly string[]) => Promise<void>> = { proxy, setup, template, box, gvisor, bench, 'gvisor-stop': gvisorStop }
 const run = command ? commands[command] : undefined
 if (!run) {
-  console.log('Usage: pnpm try:boxes proxy | setup [folder] | template [--name <name>] | box --template <name> [--keep] | gvisor [--template <name>] [--keep]\nSee docs/test/try-boxes.md.')
+  console.log('Usage: pnpm try:boxes proxy | setup [folder] | template [--name <name>] | box --template <name> [--keep] | gvisor [--template <name>] [--keep] | bench [--sizes 256,1024] [--rounds 5] [--out <file>]\nSee docs/test/try-boxes.md.')
   process.exitCode = 1
 } else {
   await run(rest)
