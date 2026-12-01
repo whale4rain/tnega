@@ -104,6 +104,14 @@ export interface MachinePoolConfig {
   leaseTtlMs?: number
   /** How often to look for boxes idle past `idlePauseMs`, whichever node let go of them last. Default 30 s. */
   idleSweepMs?: number
+  /**
+   * Freeze a running box this long after its last daemon call ends, when no
+   * call, background process or open stream holds it, and thaw it on the next
+   * call (v2 box scheduling §3.5: a doze, milliseconds each way). Only for a
+   * Provider that can freeze and a daemon that announces `doze`. `false` turns
+   * it off. Default 1 s.
+   */
+  dozeAfterMs?: number | false
   /** How often the box meter writes its numbers. Default one minute. */
   metricsFlushMs?: number
   /** The meter's clock, for tests. Default `Date.now`. */
@@ -271,6 +279,13 @@ export class MachinePool extends Service {
   private readonly locks = new Map<string, Promise<unknown>>()
   /** Egress policies by the SHA-256 of their token. */
   private readonly policies = new Map<string, EgressPolicy>()
+  /** Boxes frozen between calls (a doze), with the link that was told. */
+  private readonly frozen = new Map<string, { ref: string; link: MeteredLink }>()
+  private readonly dozeTimers = new Map<string, NodeJS.Timeout>()
+  /** Freezes and thaws of one box run one after another. */
+  private readonly dozeChains = new Map<string, Promise<unknown>>()
+  /** The metered link a box's daemon is on now. */
+  private readonly current = new Map<string, MeteredLink>()
   /** One metered wrapper per daemon link, so a link keeps its identity across leases. */
   private readonly metered = new WeakMap<DaemonLink, MeteredLink>()
   private flushTimer: NodeJS.Timeout | undefined
@@ -378,14 +393,105 @@ export class MachinePool extends Service {
     let metered = this.metered.get(link)
     if (!metered) {
       metered = new MeteredLink(link, {
+        beforeCall: () => {
+          this.cancelDoze(id)
+          return this.frozen.has(id) || this.dozeChains.has(id) ? this.serialDoze(id, () => this.thaw(id)) : undefined
+        },
+        onHolds: () => this.dozeLater(id),
         onStart: () => this.meter.callStarted(id),
-        onEnd: () => this.meter.callEnded(id),
+        onEnd: () => {
+          this.meter.callEnded(id)
+          this.dozeLater(id)
+        },
         slots: this.slots,
         onSlotWait: (ms, waited) => this.meter.slotWaited(ms, waited),
       })
       this.metered.set(link, metered)
+      const made = metered
+      link.onClose(() => {
+        if (this.current.get(id) !== made) return
+        this.current.delete(id)
+        this.frozen.delete(id)
+        this.cancelDoze(id)
+      })
     }
+    this.current.set(id, metered)
     return metered
+  }
+
+  private cancelDoze(id: string): void {
+    const timer = this.dozeTimers.get(id)
+    if (timer) clearTimeout(timer)
+    this.dozeTimers.delete(id)
+  }
+
+  /** Whether the box may doze now: nothing runs in it and nothing holds it. */
+  private canDoze(id: string): MeteredLink | undefined {
+    if (this.config.dozeAfterMs === false || !this.machines.freeze || !this.machines.thaw) return undefined
+    const link = this.current.get(id)
+    if (!link || link.closed || !link.capabilities.doze || this.frozen.has(id)) return undefined
+    if (this.meter.inflight(id) > 0 || link.holdCount > 0) return undefined
+    return link
+  }
+
+  /** Freeze the box after `dozeAfterMs` unless a call or a hold comes first. */
+  private dozeLater(id: string): void {
+    this.cancelDoze(id)
+    if (!this.canDoze(id)) return
+    const timer = setTimeout(() => {
+      this.dozeTimers.delete(id)
+      void this.serialDoze(id, () => this.freeze(id)).catch(() => undefined)
+    }, typeof this.config.dozeAfterMs === 'number' ? this.config.dozeAfterMs : 1_000)
+    timer.unref()
+    this.dozeTimers.set(id, timer)
+  }
+
+  private serialDoze<T>(id: string, work: () => Promise<T>): Promise<T> {
+    const run = (this.dozeChains.get(id) ?? Promise.resolve()).catch(() => undefined).then(work)
+    this.dozeChains.set(id, run)
+    const clear = (): void => { if (this.dozeChains.get(id) === run) this.dozeChains.delete(id) }
+    run.then(clear, clear)
+    return run
+  }
+
+  private fence(id: string): { epoch: number } | undefined {
+    const grant = this.owned.get(id)
+    return grant ? { epoch: grant.epoch } : undefined
+  }
+
+  private async freeze(id: string): Promise<void> {
+    const link = this.canDoze(id)
+    if (!link || !this.machines.freeze) return
+    const row = await this.row(id)
+    if (row?.state !== 'running' || !row.ref) return
+    // A call may have begun while the row was read.
+    if (this.meter.inflight(id) > 0 || this.dozeTimers.has(id)) return
+    // Tell the daemon first, so its own timer does not count the frozen time.
+    link.doze()
+    const began = performance.now()
+    try {
+      await this.machines.freeze(row.ref, this.fence(id))
+    } catch {
+      link.wake()
+      return
+    }
+    this.frozen.set(id, { ref: row.ref, link })
+    this.meter.transition(id, 'freeze', performance.now() - began)
+  }
+
+  private async thaw(id: string): Promise<void> {
+    const entry = this.frozen.get(id)
+    if (!entry || !this.machines.thaw) return
+    const began = performance.now()
+    await this.machines.thaw(entry.ref, this.fence(id))
+    this.frozen.delete(id)
+    entry.link.wake()
+    this.meter.transition(id, 'thaw', performance.now() - began)
+  }
+
+  /** Whether the box is frozen between calls right now. */
+  dozing(id: string): boolean {
+    return this.frozen.has(id)
   }
 
   private get network(): 'egress' | 'none' | 'open' {
@@ -506,6 +612,11 @@ export class MachinePool extends Service {
     for (const raw of rows) {
       const row = rowFrom(raw)
       if (row.egressHash) this.policies.set(row.egressHash, await this.policyFor(row))
+      // A box frozen when the server stopped runs again: nobody here knows when its next call comes.
+      if (row.state === 'running' && row.ref && await this.machines.status(row.ref) === 'frozen') {
+        await this.machines.thaw?.(row.ref).catch(() => undefined)
+        this.frozen.delete(row.id)
+      }
       if (row.state === 'running' && row.ref && await this.machines.status(row.ref) !== 'running') {
         await this.setState(row.id, 'cold')
         continue
@@ -980,6 +1091,10 @@ export class MachinePool extends Service {
         return found
       })
       if (!ref) return false
+      // A doze in progress settles first; the Provider lets a frozen box run before its checkpoint.
+      this.cancelDoze(id)
+      await this.dozeChains.get(id)?.catch(() => undefined)
+      this.frozen.delete(id)
       try {
         const began = performance.now()
         await this.machines.pause(ref)
@@ -1033,6 +1148,8 @@ export class MachinePool extends Service {
       const hash = rows[0] === undefined ? undefined : optionalText(rows[0], 'egress_hash')
       if (hash) this.policies.delete(hash)
       this.held.delete(id)
+      this.frozen.delete(id)
+      this.cancelDoze(id)
       await this.disown(id)
       this.meter.forget(id)
     })
@@ -1055,7 +1172,8 @@ export class MachinePool extends Service {
   /** Timers, and a last write of the meter; boxes keep running so their daemons reconnect to the next server. */
   dispose(): Promise<void> {
     if (this.disposed) return this.disposed
-    for (const timer of this.idleTimers.values()) clearTimeout(timer)
+    for (const timer of [...this.idleTimers.values(), ...this.dozeTimers.values()]) clearTimeout(timer)
+    this.dozeTimers.clear()
     this.idleTimers.clear()
     for (const timer of [this.flushTimer, this.renewTimer, this.idleSweep]) if (timer) clearInterval(timer)
     this.flushTimer = undefined

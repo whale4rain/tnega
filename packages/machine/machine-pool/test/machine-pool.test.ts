@@ -9,7 +9,7 @@ import { accountsPg } from '@tnega/accounts-pg'
 import type { DaemonLink } from '@tnega/daemon-protocol'
 import { daemons, type DaemonRegistry } from '@tnega/daemons'
 import { createRootCertificate } from '@tnega/egress-proxy'
-import { MachineService, type BoxSpec, type MachineRef, type MachineState } from '@tnega/machine'
+import { MachineService, type BoxSpec, type MachineFence, type MachineRef, type MachineState } from '@tnega/machine'
 import { leaseKeys } from '@tnega/leases'
 import { MemoryLeaseBoard, leasesMemory } from '@tnega/leases-memory'
 import { machinePool, MachinePoolError, type MachinePool, type MachinePoolConfig } from '../src/index.js'
@@ -19,23 +19,36 @@ const linkCalls: string[] = []
 let links = 0
 /** While set, calls wait for it before answering: a call in flight. */
 let callGate: Promise<void> | undefined
+/** Links made while set announce `doze` and record `$/doze` and the wake. */
+let dozeLinks = false
+/** Send a notification from a link's daemon. */
+const notifyFrom = new Map<string, (method: string, params: unknown) => void>()
 
 function fakeLink(deviceId: string): DaemonLink {
   const listeners = new Set<(reason?: string) => void>()
+  const notified = new Map<string, Set<(params: unknown) => void>>()
   let closed = false
   const serial = ++links
-  return {
+  notifyFrom.set(deviceId, (method, params) => { for (const listener of notified.get(method) ?? []) listener(params) })
+  const link: DaemonLink = {
     deviceId,
     protocolVersion: 2,
-    capabilities: { fs: true, process: true, http: true, platform: 'linux' },
+    capabilities: { fs: true, process: true, http: true, platform: 'linux', ...(dozeLinks ? { doze: true } : {}) },
     workspaces: [{ id: 'ws_box', path: '/workspace' }],
     get closed() { return closed },
     call: method => {
       linkCalls.push(`${serial} ${method}`)
+      // The wire answer, parsed as a daemon's would be.
+      if (method === 'process/start' && !closed) return Promise.resolve(JSON.parse('{"handle":"job-1"}'))
       const answer = closed ? new Error('link closed') : new Error('answered')
       return (callGate ?? Promise.resolve()).then(() => { throw answer })
     },
-    onNotification: () => () => undefined,
+    onNotification: (method, listener) => {
+      const set = notified.get(method) ?? new Set()
+      set.add(listener)
+      notified.set(method, set)
+      return () => { set.delete(listener) }
+    },
     onClose(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
     close(reason) {
       if (closed) return
@@ -43,6 +56,11 @@ function fakeLink(deviceId: string): DaemonLink {
       for (const listener of listeners) listener(reason)
     },
   }
+  if (dozeLinks) {
+    link.doze = () => { linkCalls.push(`${serial} $/doze`) }
+    link.wake = () => { linkCalls.push(`${serial} wake`) }
+  }
+  return link
 }
 
 interface Box { key: string; spec: BoxSpec; state: MachineState; token: string; link?: DaemonLink }
@@ -98,6 +116,18 @@ class FakeMachines extends MachineService {
 
   async status(ref: string): Promise<MachineState> {
     return this.boxes.get(ref)?.state ?? 'missing'
+  }
+
+  override async freeze(ref: string, fence?: MachineFence): Promise<void> {
+    this.calls.push(`freeze ${ref}${fence ? ` @${fence.epoch}` : ''}`)
+    const box = this.boxes.get(ref)
+    if (box?.state === 'running') box.state = 'frozen'
+  }
+
+  override async thaw(ref: string, fence?: MachineFence): Promise<void> {
+    this.calls.push(`thaw ${ref}${fence ? ` @${fence.epoch}` : ''}`)
+    const box = this.boxes.get(ref)
+    if (box?.state === 'frozen') box.state = 'running'
   }
 }
 
@@ -722,5 +752,75 @@ describe('machine pool budgets (v2 box scheduling §3.2)', () => {
     held()
     expect(pool.metrics().slotWait.count).toBe(1)
     lease.release()
+  })
+})
+
+describe('machine pool doze (v2 box scheduling §3.5)', () => {
+  afterEach(() => { dozeLinks = false })
+  const settle = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
+
+  it('freezes a leased box between calls, and thaws it before the next call', async () => {
+    dozeLinks = true
+    const board = new MemoryLeaseBoard()
+    await ctx.plugin(leasesMemory, { board, nodeId: 'node-a' })
+    const pool = await openPool({ dozeAfterMs: 20 })
+    const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+    await lease.link.call('fs/stat', { workspaceId: 'ws_box', path: '.' }).catch(() => undefined)
+    await settle(60)
+    expect(pool.dozing(lease.machineId)).toBe(true)
+    const ref = [...machines.boxes.keys()][0] ?? ''
+    expect(machines.boxes.get(ref)?.state).toBe('frozen')
+    // The daemon heard `$/doze` before the freeze; the epoch fences the call.
+    expect(machines.calls.at(-1)).toMatch(new RegExp(`^freeze ${ref} @\\d+$`))
+    const serial = linkCalls.at(-1)?.split(' ')[0]
+    expect(linkCalls.at(-1)).toBe(`${serial} $/doze`)
+    await lease.link.call('fs/stat', { workspaceId: 'ws_box', path: '.' }).catch(() => undefined)
+    expect(machines.calls.at(-1)).toMatch(/^thaw /)
+    expect(linkCalls.slice(-2)).toEqual([`${serial} wake`, `${serial} fs/stat`])
+    expect(pool.dozing(lease.machineId)).toBe(false)
+    expect(pool.metrics().transitions.map(entry => entry.kind)).toEqual(expect.arrayContaining(['freeze', 'thaw']))
+    lease.release()
+  })
+
+  it('keeps a box hot while a background process runs in it', async () => {
+    dozeLinks = true
+    const pool = await openPool({ dozeAfterMs: 20 })
+    const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+    await lease.link.call('process/start', { workspaceId: 'ws_box', cwd: '.', command: 'npm run dev' })
+    await settle(60)
+    expect(pool.dozing(lease.machineId)).toBe(false)
+    notifyFrom.get(lease.deviceId)?.('process/exit', { handle: 'job-1', exitCode: 0 })
+    await settle(60)
+    expect(pool.dozing(lease.machineId)).toBe(true)
+    lease.release()
+  })
+
+  it('never freezes a box whose daemon does not announce doze', async () => {
+    const pool = await openPool({ dozeAfterMs: 10 })
+    const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+    await lease.link.call('fs/stat', { workspaceId: 'ws_box', path: '.' }).catch(() => undefined)
+    await settle(50)
+    expect(pool.dozing(lease.machineId)).toBe(false)
+    expect(machines.calls.some(call => call.startsWith('freeze'))).toBe(false)
+    lease.release()
+  })
+
+  it('checkpoints a dozing box when it pauses, and lets one frozen at a restart run again', async () => {
+    dozeLinks = true
+    const pool = await openPool({ dozeAfterMs: 10, idlePauseMs: 60_000 })
+    const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+    await lease.link.call('fs/stat', { workspaceId: 'ws_box', path: '.' }).catch(() => undefined)
+    await settle(40)
+    expect(pool.dozing(lease.machineId)).toBe(true)
+    const ref = [...machines.boxes.keys()][0] ?? ''
+    // The server stops while the box is frozen; the next one lets it run.
+    await pool.dispose()
+    await pool.restore()
+    expect(machines.boxes.get(ref)?.state).toBe('running')
+    lease.release()
+    await settle(20)
+    await pool.pause(lease.machineId)
+    expect((await pool.row(lease.machineId))?.state).toBe('paused')
+    expect(pool.dozing(lease.machineId)).toBe(false)
   })
 })

@@ -18,7 +18,10 @@ export type BoxPhase = 'tool' | 'wait' | 'idle' | 'paused' | 'cold'
 
 export const BOX_PHASES: readonly BoxPhase[] = ['tool', 'wait', 'idle', 'paused', 'cold']
 
-export type BoxTransitionKind = 'start' | 'resume' | 'pause' | 'stop'
+/** `freeze` / `thaw`: a doze between tool calls (§3.5); a thaw's time is what the next call waited. */
+export type BoxTransitionKind = 'start' | 'resume' | 'pause' | 'stop' | 'freeze' | 'thaw'
+
+const TRANSITION_KINDS: readonly BoxTransitionKind[] = ['start', 'resume', 'pause', 'stop', 'freeze', 'thaw']
 
 export interface BoxTransition {
   machineId: string
@@ -167,6 +170,11 @@ export class BoxMeter {
     this.settle(track)
   }
 
+  /** Daemon calls in flight on the box. */
+  inflight(id: string): number {
+    return this.boxes.get(id)?.inflight ?? 0
+  }
+
   phase(id: string): BoxPhase | undefined {
     return this.boxes.get(id)?.phase
   }
@@ -182,7 +190,7 @@ export class BoxMeter {
       tool += track.totals.tool
     }
     const transitions: TransitionSummary[] = []
-    for (const kind of ['start', 'resume', 'pause', 'stop'] as const) {
+    for (const kind of TRANSITION_KINDS) {
       const times = this.recent.filter(entry => entry.kind === kind).map(entry => entry.ms).sort((a, b) => a - b)
       if (!times.length) continue
       transitions.push({ kind, count: times.length, p50: percentile(times, 0.5), p95: percentile(times, 0.95), max: times.at(-1) ?? 0 })
@@ -260,9 +268,11 @@ export const METER_TABLES = [
   )`,
   `create table if not exists box_transition (
     id bigserial primary key, machine_id uuid not null,
-    kind text not null check (kind in ('start','resume','pause','stop')),
+    kind text not null,
     ms int not null, at timestamptz not null
   )`,
+  // Doze added `freeze` and `thaw`; the first tables listed only four kinds.
+  `alter table box_transition drop constraint if exists box_transition_kind_check`,
   `create index if not exists box_transition_at on box_transition (at)`,
 ]
 
@@ -271,12 +281,24 @@ export const METER_TABLES = [
  * Opening or resuming a stream, starting a background process and killing
  * one return at once (a background process is a hold, §3.5, not a call).
  */
+function field(value: unknown, key: string): string {
+  const found = value && typeof value === 'object' ? Reflect.get(value, key) : undefined
+  return typeof found === 'string' ? found : ''
+}
+
 const SLOT_METHODS: ReadonlySet<DaemonMethod> = new Set<DaemonMethod>([
   'fs/realRoot', 'fs/resolve', 'fs/stat', 'fs/read', 'fs/write', 'fs/list', 'fs/mkdir', 'fs/remove', 'fs/rename',
   'process/shell', 'process/run', 'http/fetch', 'service/call',
 ])
 
 export interface MeteredLinkHooks {
+  /**
+   * Before anything else in a call: a dozing box is thawed first (the call
+   * waits for the returned promise).
+   */
+  beforeCall?(): Promise<void> | undefined
+  /** Holds opened or closed (background processes, open streams): a box with one is never frozen. */
+  onHolds?(count: number): void
   onStart(): void
   onEnd(): void
   /** The host's active slots; calls that work wait for one. */
@@ -290,7 +312,35 @@ export interface MeteredLinkHooks {
  * whoever compares links by identity still can.
  */
 export class MeteredLink implements DaemonLink {
-  constructor(private readonly inner: DaemonLink, private readonly hooks: MeteredLinkHooks) {}
+  /** Background processes and streams open on this link: what keeps a box hot between calls. */
+  private readonly holds = new Set<string>()
+
+  constructor(private readonly inner: DaemonLink, private readonly hooks: MeteredLinkHooks) {
+    inner.onNotification('process/exit', params => this.drop(`process:${field(params, 'handle')}`))
+    inner.onNotification('stream/end', params => this.drop(`stream:${field(params, 'stream')}`))
+  }
+
+  get holdCount(): number {
+    return this.holds.size
+  }
+
+  private hold(key: string): void {
+    if (this.holds.has(key)) return
+    this.holds.add(key)
+    this.hooks.onHolds?.(this.holds.size)
+  }
+
+  private drop(key: string): void {
+    if (this.holds.delete(key)) this.hooks.onHolds?.(this.holds.size)
+  }
+
+  doze(): void {
+    this.inner.doze?.()
+  }
+
+  wake(): void {
+    this.inner.wake?.()
+  }
 
   get deviceId(): string { return this.inner.deviceId }
   get protocolVersion(): number { return this.inner.protocolVersion }
@@ -299,6 +349,7 @@ export class MeteredLink implements DaemonLink {
   get closed(): boolean { return this.inner.closed }
 
   async call<M extends DaemonMethod>(method: M, params: ParamsOf<M>, options?: RequestOptions): Promise<ResultOf<M>> {
+    await this.hooks.beforeCall?.()
     const slots = SLOT_METHODS.has(method) ? this.hooks.slots : undefined
     let giveBack: (() => void) | undefined
     if (slots) {
@@ -309,7 +360,11 @@ export class MeteredLink implements DaemonLink {
     }
     this.hooks.onStart()
     try {
-      return await this.inner.call(method, params, options)
+      const result = await this.inner.call(method, params, options)
+      if (method === 'process/start') this.hold(`process:${field(result, 'handle')}`)
+      if (method === 'stream/open') this.hold(`stream:${field(params, 'stream')}`)
+      if (method === 'stream/close') this.drop(`stream:${field(params, 'stream')}`)
+      return result
     } finally {
       this.hooks.onEnd()
       giveBack?.()
