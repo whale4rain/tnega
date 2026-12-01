@@ -4,9 +4,14 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import type { Context } from '@tnega/core'
 import {
   AccountError,
+  decodePrincipal,
   isAccountRole,
+  isPublicRoute,
   mayManage,
+  PRINCIPAL_HEADER,
+  requestToken,
   runsHost,
+  TOKEN_COOKIE,
   type Account,
   type AccountErrorCode,
   type AccountService,
@@ -18,6 +23,7 @@ import { HttpError, readJsonBody, sendError, sendJson, workspaceParam } from '@t
 import { DEFAULT_RATE_LIMIT, FailureLimiter, type RateLimit } from './limiter.js'
 
 export { DEFAULT_RATE_LIMIT, FailureLimiter, type RateLimit } from './limiter.js'
+export { requestToken, TOKEN_COOKIE } from '@tnega/accounts'
 
 /**
  * `ctx.accounts` Consumer: sign-in over HTTP and the guard every API request
@@ -36,7 +42,6 @@ export { DEFAULT_RATE_LIMIT, FailureLimiter, type RateLimit } from './limiter.js
  * `x-tnega-client` header, which a page on another site cannot send.
  */
 
-export const TOKEN_COOKIE = 'tnega_token'
 const COOKIE_MAX_AGE_S = 30 * 24 * 60 * 60
 
 export interface AccountsRoutesConfig {
@@ -50,6 +55,14 @@ export interface AccountsRoutesConfig {
   /** Read the client address and scheme from `X-Forwarded-*` (behind a reverse proxy only). */
   trustProxy?: boolean
   rateLimit?: RateLimit
+  /**
+   * Whether this request came from a gateway, which already checked the
+   * caller's token and vouches for the person in `x-tnega-principal` (an agent
+   * node behind gateways: a connection with a gateway's certificate). Such a
+   * request is never authenticated again here, and its `X-Forwarded-*`
+   * headers are the gateway's. On any other request that header is refused.
+   */
+  forwarded?: (req: IncomingMessage) => boolean
 }
 
 /** Routes a member may use, each scoped by its `workspace` query parameter. */
@@ -66,8 +79,6 @@ const MEMBER_WORKSPACE_ROUTES = [
   // Browsing and making folders, for opening a workspace inside their own folder.
   '/api/folders',
 ]
-
-const PUBLIC_ROUTES = new Set(['POST /api/auth/session', 'POST /api/auth/pair', 'POST /api/auth/invite', 'GET /api/health', 'GET /api/info'])
 
 /** The folders directly inside `folder`, hidden ones left out, by name. */
 async function childFolders(folder: string): Promise<string[]> {
@@ -95,22 +106,6 @@ const STATUS: Record<AccountErrorCode, number> = {
   LAST_OWNER: 409,
   FORBIDDEN: 403,
   ACCOUNTS_FAILED: 500,
-}
-
-function cookieToken(req: IncomingMessage): string | undefined {
-  const header = req.headers.cookie
-  if (!header) return undefined
-  for (const part of header.split(';')) {
-    const [key, ...rest] = part.trim().split('=')
-    if (key === TOKEN_COOKIE) return decodeURIComponent(rest.join('='))
-  }
-  return undefined
-}
-
-export function requestToken(req: IncomingMessage): string | undefined {
-  const auth = req.headers.authorization
-  if (auth?.startsWith('Bearer ')) return auth.slice(7).trim()
-  return cookieToken(req)
 }
 
 function field(body: Record<string, unknown>, key: string): string | undefined {
@@ -171,15 +166,18 @@ export const accountsRoutes = {
     const principals = new WeakMap<IncomingMessage, Principal>()
     const membersRoot = resolve(config.membersRoot)
 
+    const fromGateway = (req: IncomingMessage): boolean => config.forwarded?.(req) === true
     const address = (req: IncomingMessage): string => {
       // The last entry is the one our proxy added; earlier ones are whatever the client sent.
-      const forwarded = config.trustProxy ? req.headers['x-forwarded-for'] : undefined
+      const forwarded = config.trustProxy || fromGateway(req) ? req.headers['x-forwarded-for'] : undefined
       const header = Array.isArray(forwarded) ? forwarded.join(',') : forwarded
       const last = header?.split(',').map(entry => entry.trim()).filter(Boolean).at(-1)
       return last || req.socket.remoteAddress || 'unknown'
     }
     const secure = (req: IncomingMessage): boolean => {
       if (config.secureCookie === true || config.secureCookie === false) return config.secureCookie
+      // The gateway's link to this node is always TLS; what counts is how the person reached the gateway.
+      if (fromGateway(req)) return req.headers['x-forwarded-proto'] === 'https'
       if ('encrypted' in req.socket && req.socket.encrypted === true) return true
       return config.trustProxy === true && req.headers['x-forwarded-proto'] === 'https'
     }
@@ -254,12 +252,22 @@ export const accountsRoutes = {
     ctx.fiber.effect(() => web.registerGuard(async (req, res, url) => {
       if (!url.pathname.startsWith('/api/')) return false
       const method = (req.method ?? 'GET').toUpperCase()
-      const token = requestToken(req)
-      const principal = token ? await accounts.authenticate(token) : undefined
+      const vouched = req.headers[PRINCIPAL_HEADER]
+      const gateway = fromGateway(req)
+      if (vouched !== undefined && !gateway) {
+        sendError(res, 403, `${PRINCIPAL_HEADER} is only accepted from a gateway`)
+        return true
+      }
+      let principal: Principal | undefined
+      if (gateway) principal = typeof vouched === 'string' ? decodePrincipal(vouched) : undefined
+      else {
+        const token = requestToken(req)
+        principal = token ? await accounts.authenticate(token) : undefined
+      }
       const attributes = web.attributes(req)
       // Every request here reaches a host people sign in to, signed in or not (a folder dialog never opens for it).
       attributes.signInRequired = true
-      if (PUBLIC_ROUTES.has(`${method} ${url.pathname}`)) {
+      if (isPublicRoute(method, url.pathname)) {
         if (principal) {
           principals.set(req, principal)
           // `GET /api/info` answers per person: an owner's terminal, a member's folders.

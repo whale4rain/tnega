@@ -1,3 +1,4 @@
+import type { IncomingMessage } from 'node:http'
 import { Service, type Context } from '@tnega/core'
 
 declare module '@tnega/core' {
@@ -246,6 +247,77 @@ export abstract class AccountService extends Service {
   abstract issueCode(input: IssueCodeInput): Promise<IssuedCode>
   /** Spend a code: a pairing code gives a device, an invite an account and its first device. */
   abstract redeemCode(code: string, input: RedeemInput): Promise<IssuedToken>
+}
+
+/** The cookie a browser keeps its token in; the CLI and the TUI send `Authorization: Bearer`. */
+export const TOKEN_COOKIE = 'tnega_token'
+
+/** The token a request carries: a bearer token, else the cookie. */
+export function requestToken(req: IncomingMessage): string | undefined {
+  const auth = req.headers.authorization
+  if (auth?.startsWith('Bearer ')) return auth.slice(7).trim()
+  const header = req.headers.cookie
+  if (!header) return undefined
+  for (const part of header.split(';')) {
+    const [key, ...rest] = part.trim().split('=')
+    if (key === TOKEN_COOKIE) return decodeURIComponent(rest.join('='))
+  }
+  return undefined
+}
+
+const PUBLIC_ROUTES = new Set(['POST /api/auth/session', 'POST /api/auth/pair', 'POST /api/auth/invite', 'GET /api/health', 'GET /api/info'])
+
+/** API routes anyone may call before signing in: sign-in, pairing, invites, health and info. */
+export function isPublicRoute(method: string, pathname: string): boolean {
+  return PUBLIC_ROUTES.has(`${method.toUpperCase()} ${pathname}`)
+}
+
+/**
+ * The header a gateway puts the signed-in person in when it forwards a
+ * request to an agent node (v2 gateway design §2.4). The gateway removes any
+ * copy the caller sent; an agent node believes it only on a connection whose
+ * certificate is a gateway's, and refuses it on any other.
+ */
+export const PRINCIPAL_HEADER = 'x-tnega-principal'
+
+/** {@link PRINCIPAL_HEADER}'s value for a principal: base64url JSON. */
+export function encodePrincipal(principal: Principal): string {
+  return Buffer.from(JSON.stringify(principal), 'utf8').toString('base64url')
+}
+
+function stringField(value: object, key: string): string | undefined {
+  const field: unknown = Reflect.get(value, key)
+  return typeof field === 'string' ? field : undefined
+}
+
+/** A principal read back from {@link encodePrincipal}; undefined when it is not one. */
+export function decodePrincipal(text: string): Principal | undefined {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(Buffer.from(text, 'base64url').toString('utf8'))
+  } catch {
+    return undefined
+  }
+  if (typeof parsed !== 'object' || parsed === null) return undefined
+  const account: unknown = Reflect.get(parsed, 'account')
+  const device: unknown = Reflect.get(parsed, 'device')
+  if (typeof account !== 'object' || account === null || typeof device !== 'object' || device === null) return undefined
+  const id = stringField(account, 'id')
+  const login = stringField(account, 'login')
+  const name = stringField(account, 'name')
+  const role = stringField(account, 'role')
+  const createdAt = stringField(account, 'createdAt')
+  const deviceId = stringField(device, 'id')
+  const accountId = stringField(device, 'accountId')
+  const kind = stringField(device, 'kind')
+  const deviceName = stringField(device, 'name')
+  const lastSeen = stringField(device, 'lastSeen')
+  if (!id || !login || name === undefined || !isAccountRole(role) || createdAt === undefined) return undefined
+  if (!deviceId || accountId !== id || (kind !== 'client' && kind !== 'daemon') || deviceName === undefined) return undefined
+  return {
+    account: { id, login, name, role, disabled: Reflect.get(account, 'disabled') === true, createdAt },
+    device: { id: deviceId, accountId, kind, name: deviceName, revoked: Reflect.get(device, 'revoked') === true, ...(lastSeen ? { lastSeen } : {}) },
+  }
 }
 
 export const name = '@tnega/accounts'

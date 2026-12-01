@@ -14,6 +14,12 @@ export interface AccountsPgConfig {
   sql?: SqlClient
   /** Create missing tables at mount. Default true. */
   bootstrap?: boolean
+  /**
+   * Only look people up, never write: no tables made, `last_seen` never
+   * touched. A gateway's database login can read the token tables and
+   * nothing else (v2 gateway design §2.1); it only calls `authenticate`.
+   */
+  readOnly?: boolean
 }
 
 /**
@@ -26,12 +32,12 @@ export const accountsPg = {
     const sql = config.sql ?? (pool ? poolClient(pool) : undefined)
     if (!sql) throw new TypeError('accounts-pg needs a url or a sql client')
     try {
-      if (config.bootstrap !== false) await bootstrapAccountTables(sql)
+      if (config.bootstrap !== false && !config.readOnly) await bootstrapAccountTables(sql)
     } catch (error) {
       await pool?.end()
       throw error
     }
-    new PgAccountService(ctx, { sql })
+    new PgAccountService(ctx, { sql, ...(config.readOnly ? { touchMs: Number.POSITIVE_INFINITY } : {}) })
     if (pool) ctx.fiber.effect(() => () => pool.end(), 'accounts-pg/pool')
   },
 }
