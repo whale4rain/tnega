@@ -1,0 +1,24 @@
+{
+  "name": "@tnega/gateway",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tnega/accounts": "workspace:*",
+    "@tnega/core": "workspace:*",
+    "@tnega/gateway-routing": "workspace:*",
+    "@tnega/leases": "workspace:*",
+    "@tnega/mtls": "workspace:*",
+    "@tnega/web-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.12",
+    "@tnega/accounts-pg": "workspace:*",
+    "@tnega/accounts-routes": "workspace:*",
+    "@tnega/leases-pg": "workspace:*",
+    "@tnega/owner-guard": "workspace:*"
+  }
+}
