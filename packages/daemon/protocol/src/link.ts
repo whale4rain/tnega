@@ -29,6 +29,13 @@ export interface DaemonLink {
   onNotification(method: string, listener: (params: unknown) => void): () => void
   onClose(listener: (reason?: string) => void): () => void
   close(reason?: string): void
+  /**
+   * Before the daemon's box is frozen: send `$/doze` and stop counting its
+   * silence. Only for a daemon that announced `capabilities.doze`.
+   */
+  doze?(): void
+  /** After a thaw: count its silence from now and speak first. */
+  wake?(): void
 }
 
 export interface AcceptOptions extends Omit<PeerOptions, 'handle'> {
@@ -124,6 +131,8 @@ function linkFor(peer: Peer, init: InitializeParams): DaemonLink {
     onNotification: (method, listener) => peer.onNotification(method, listener),
     onClose: listener => peer.onClose(listener),
     close: reason => peer.close(reason),
+    doze: () => peer.doze(),
+    wake: () => peer.wake(),
   }
 }
 

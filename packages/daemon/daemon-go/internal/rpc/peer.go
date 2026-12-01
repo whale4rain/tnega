@@ -85,6 +85,9 @@ type Peer struct {
 
 	nextID    atomic.Int64
 	lastHeard atomic.Int64
+	// dozing: the other side said it is about to freeze this process ($/doze);
+	// silence does not count until anything is heard again.
+	dozing atomic.Bool
 
 	mu          sync.Mutex
 	pending     map[int64]*pendingCall
@@ -209,11 +212,23 @@ func (p *Peer) heartbeat() {
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	lastTick := time.Now()
 	for {
 		select {
 		case <-p.closedCh:
 			return
 		case <-ticker.C:
+			now := time.Now()
+			late := now.Sub(lastTick) > 2*interval
+			lastTick = now
+			if late {
+				// A tick this late means this process was frozen (a doze, a host
+				// suspend), not that the other side went quiet: count from now.
+				p.lastHeard.Store(now.UnixNano())
+			}
+			if p.dozing.Load() {
+				continue
+			}
 			if time.Since(time.Unix(0, p.lastHeard.Load())) > timeout {
 				p.Close("heartbeat lost")
 				return
@@ -246,6 +261,7 @@ func (e *CloseError) Error() string { return e.Reason }
 
 func (p *Peer) receive(text []byte) {
 	p.lastHeard.Store(time.Now().UnixNano())
+	p.dozing.Store(false)
 	if len(text) > MaxMessageBytes {
 		_ = p.send(outError{JSONRPC: "2.0", Error: &wireError{Code: InvalidRequest, Message: "message too large"}})
 		return
@@ -280,6 +296,12 @@ func (p *Peer) receive(text []byte) {
 }
 
 func (p *Peer) notified(method string, params json.RawMessage) {
+	if method == "$/doze" {
+		// The runtime is about to freeze this box: wait for it to speak again
+		// before judging silence (receive clears the flag on the next message).
+		p.dozing.Store(true)
+		return
+	}
 	if method != "$/cancel" {
 		// The daemon listens to no other notification from the runtime; heartbeats only refresh lastHeard.
 		return

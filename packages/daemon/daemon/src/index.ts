@@ -103,6 +103,8 @@ export function daemonCapabilities(services: readonly string[] = []): DaemonCapa
     shell: describeShell(systemShell()),
     platform: process.platform,
     ...(services.length ? { services: [...services] } : {}),
+    // Its peer honours `$/doze` and a late heartbeat tick, so the runtime may freeze its box.
+    doze: true,
   }
 }
 

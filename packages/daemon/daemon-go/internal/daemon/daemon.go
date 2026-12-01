@@ -83,6 +83,7 @@ func (d *Daemon) Capabilities() rpc.Capabilities {
 		Shell:    DescribeShell(d.service.Shell()),
 		Platform: NodePlatform(),
 		Services: d.service.Services(),
+		Doze:     true,
 	}
 }
 
