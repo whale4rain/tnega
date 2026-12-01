@@ -25,6 +25,13 @@ const BOX_STATE: Record<AdminBox['state'], string> = { running: 'Running', pause
  * One quiet page: a summary, the people who can sign in, every device signed
  * in (and which daemons are connected now), and the boxes the server runs.
  */
+/** "2 of 3 running", or "2 running · 6144 MiB for boxes" when the host has a memory budget instead of a count cap. */
+export function boxSummary(running: number, boxes: { provider: string; maxRunning?: number; memoryBudgetMb?: number }): string {
+  const count = boxes.maxRunning === undefined ? `${running} running` : `${running} of ${boxes.maxRunning} running`
+  const memory = boxes.memoryBudgetMb === undefined ? '' : ` · ${boxes.memoryBudgetMb} MiB for boxes`
+  return `${count}${memory} · ${boxes.provider}`
+}
+
 export function ServerAdmin({ me }: { me: AccountInfo }) {
   const [overview, setOverview] = useState<AdminOverview>()
   const [error, setError] = useState<string>()
@@ -91,7 +98,7 @@ export function ServerAdmin({ me }: { me: AccountInfo }) {
       <div className="effective-card">
         <div className="effective-row"><span className="muted">People</span><span>{overview ? overview.people.filter(person => !person.disabled).length : '…'}</span></div>
         <div className="effective-row"><span className="muted">Connected daemons</span><span>{overview ? connected : '…'}</span></div>
-        <div className="effective-row"><span className="muted">Boxes</span><span>{overview ? boxes ? `${running} of ${boxes.maxRunning} running · ${boxes.provider}` : 'Off' : '…'}</span></div>
+        <div className="effective-row"><span className="muted">Boxes</span><span>{overview ? boxes ? boxSummary(running, boxes) : 'Off' : '…'}</span></div>
       </div>
       <button type="button" className="icon-button small" aria-label="Refresh" title="Refresh" disabled={busy !== undefined} onClick={() => void load()}>
         <RefreshCw size={14} aria-hidden />

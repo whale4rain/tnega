@@ -24,6 +24,7 @@
     "@tnega/daemon-protocol": "workspace:*",
     "@tnega/daemons": "workspace:*",
     "@tnega/effects-pg": "workspace:*",
+    "@tnega/leases-pg": "workspace:*",
     "@tnega/egress-proxy": "workspace:*",
     "@tnega/environment": "workspace:*",
     "@tnega/execution-sandbox": "workspace:*",

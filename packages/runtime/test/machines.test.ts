@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { loadEgressRoot, machinesSpecFromEnv } from '../src/machines.js'
+import { defaultBoxMemoryBudgetMb, loadEgressRoot, machinesSpecFromEnv } from '../src/machines.js'
 
 const dirs: string[] = []
 async function tempDir(): Promise<string> {
@@ -39,6 +39,23 @@ describe('boxes from the server settings', () => {
       template: 'tnega-box',
       egress: { listen: { host: '172.16.0.4', port: 7778 }, advertise: '172.16.0.4' },
     })
+  })
+
+  it('gives gVisor boxes a memory budget and active slots, with TNEGA_BOX_MAX only as an extra cap', async () => {
+    const dir = await tempDir()
+    const base = { TNEGA_MACHINE: 'gvisor', TNEGA_BOX_ADDRESS: '172.16.0.4' }
+    const plain = (await machinesSpecFromEnv(base, host(dir)))?.pool
+    expect(plain?.memoryBudgetMb).toBe(defaultBoxMemoryBudgetMb())
+    expect(plain).not.toHaveProperty('maxRunning')
+    expect(plain).not.toHaveProperty('activeSlots')
+    const set = (await machinesSpecFromEnv({ ...base, TNEGA_BOX_MEMORY_MB: '6144', TNEGA_BOX_SLOTS: '4' }, host(dir)))?.pool
+    expect(set).toMatchObject({ memoryBudgetMb: 6144, activeSlots: 4 })
+    await expect(machinesSpecFromEnv({ ...base, TNEGA_BOX_MEMORY_MB: 'lots' }, host(dir))).rejects.toThrow(/TNEGA_BOX_MEMORY_MB/)
+    await expect(machinesSpecFromEnv({ ...base, TNEGA_BOX_SLOTS: '0.5' }, host(dir))).rejects.toThrow(/TNEGA_BOX_SLOTS must be a whole number/)
+    await expect(machinesSpecFromEnv({ ...base, TNEGA_BOX_MEMORY_MB: '0.5' }, host(dir))).rejects.toThrow(/TNEGA_BOX_MEMORY_MB must be a whole number/)
+    // 8 GiB: 1 GiB for the server, three quarters of the rest.
+    expect(defaultBoxMemoryBudgetMb(8 * 2 ** 30)).toBe(5376)
+    expect(defaultBoxMemoryBudgetMb(2 ** 30)).toBe(768)
   })
 
   it('hands gVisor boxes to boxd when TNEGA_BOXD_SOCKET names its socket', async () => {

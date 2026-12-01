@@ -4,6 +4,7 @@ import { accountsPg } from '@tnega/accounts-pg'
 import { accountsRoutes } from '@tnega/accounts-routes'
 import { serverAdmin } from '@tnega/server-admin'
 import { blobsLocal } from '@tnega/blobs-local'
+import { leasesPg } from '@tnega/leases-pg'
 import { effectsPg } from '@tnega/effects-pg'
 import { sessionStoreJsonl } from '@tnega/session-store-jsonl'
 import { LOCAL_ACCOUNT_ID, ownedLocalWorkspaces, sessionStorePg } from '@tnega/session-store-pg'
@@ -88,6 +89,8 @@ export const controlCapability: Plugin = {
   async apply(ctx: Context, spec: StateCapabilitySpec) {
     if (spec.sessions.kind !== 'postgres') return
     await ctx.plugin(effectsPg, { url: spec.sessions.url })
+    // Which process owns what (v2 gateway §2.3): this process joins as a node.
+    await ctx.plugin(leasesPg, { url: spec.sessions.url, role: 'all' })
   },
 }
 

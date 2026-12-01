@@ -139,7 +139,9 @@ TNEGA_BOX_TEMPLATE=tnega-box  # built with deploy/gvisor/build-rootfs.sh
 | --- | --- | --- |
 | `TNEGA_BOX_NETWORK` | `egress` | `egress`: out only through the egress proxy, to allowed hosts; `none`: only the server; `open`: anywhere |
 | `TNEGA_BOX_ADDRESS` | first private IPv4 | where boxes reach this host: the daemon door (`TNEGA_BOX_DAEMON_PORT`, 7779) and the egress proxy (`TNEGA_EGRESS_PORT`, 7778) listen here |
-| `TNEGA_BOX_MAX` | `3` | boxes running at once; a new one pauses the least recently used idle box, or waits until one is free |
+| `TNEGA_BOX_MEMORY_MB` | ¾ of the host's memory after 1 GiB for the server | gVisor: memory the host's boxes may hold together (each box counts its memory limit, 768 MiB by default). A box waiting for the model still holds its memory. When a new box does not fit, the least recently used idle box is paused; if every box is busy, the run is refused for now |
+| `TNEGA_BOX_SLOTS` | CPU count | boxes running a tool call at once; a box waiting for the model holds no slot, and a call waits for a free slot instead of failing |
+| `TNEGA_BOX_MAX` | none on gVisor, `3` on E2B | an extra cap on boxes running at once, whatever their size |
 | `TNEGA_BOX_IDLE_MINUTES` | `10` | a box with no run pauses after this long (memory and processes kept) |
 | `TNEGA_BOX_RECLAIM_DAYS` | `7` | a box unused this long is stopped and forgotten (a gVisor box's workspace is the person's folder, which stays) |
 | `TNEGA_BOX_SERVER_URL` | see below | where a box's daemon dials |

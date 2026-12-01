@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { networkInterfaces } from 'node:os'
+import { networkInterfaces, totalmem } from 'node:os'
 import { join } from 'node:path'
 import type { Context, Plugin } from '@tnega/core'
 import { daemonGateway } from '@tnega/daemon-gateway'
@@ -10,7 +10,7 @@ import { createRootCertificate, type KeyPairPem } from '@tnega/egress-proxy'
 export { GITHUB_TOKEN_SECRET } from '@tnega/environment'
 import { machineE2B, type E2BMachineConfig } from '@tnega/machine-e2b'
 import { machineGvisor, type GvisorMachineConfig } from '@tnega/machine-gvisor'
-import { machinePool, type MachineLease, type MachinePoolConfig } from '@tnega/machine-pool'
+import { DEFAULT_BOX_MEMORY_MB, machinePool, type MachineLease, type MachinePoolConfig } from '@tnega/machine-pool'
 import { MAX_PAYLOAD_BYTES, type DaemonLink } from '@tnega/daemon-protocol'
 import { MCP_CONFIG_FILE, parseMcpConfig, type McpLaunchOptions } from '@tnega/coding-agent'
 import { RemoteWorkspaceFs, announcedWorkspace } from '@tnega/fs-remote'
@@ -164,6 +164,22 @@ export interface MachinesEnvContext {
   publicUrl?: string
 }
 
+/**
+ * The memory gVisor boxes may use on this host when `TNEGA_BOX_MEMORY_MB` is
+ * unset: three quarters of what is left after 1 GiB for the server and
+ * Postgres, and never less than one box.
+ */
+export function defaultBoxMemoryBudgetMb(totalBytes = totalmem()): number {
+  return Math.max(DEFAULT_BOX_MEMORY_MB, Math.floor((totalBytes / 2 ** 20 - 1024) * 0.75))
+}
+
+/** A whole number of at least 1, or the fallback when unset. */
+function wholePositive(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const value = positive(env, name, fallback)
+  if (!Number.isInteger(value)) throw new Error(`${name} must be a whole number of at least 1`)
+  return value
+}
+
 function positive(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
   const raw = env[name]?.trim()
   if (!raw) return fallback
@@ -183,7 +199,10 @@ function positive(env: NodeJS.ProcessEnv, name: string, fallback: number): numbe
  *   for E2B the `wss://` form of `TNEGA_PUBLIC_URL`.
  * - `TNEGA_BOX_DAEMON_PORT` (default 7779) and `TNEGA_EGRESS_PORT` (default 7778) on the box address.
  * - `TNEGA_BOX_DAEMON`: `node` (default) or `go`, the daemon a box starts (the Go one needs a template built with it).
- * - `TNEGA_BOX_MAX` (default 3), `TNEGA_BOX_IDLE_MINUTES` (default 10), `TNEGA_BOX_RECLAIM_DAYS` (default 7).
+ * - Host budgets (v2 box scheduling §3.2): `TNEGA_BOX_MEMORY_MB`, the memory gVisor boxes may hold on
+ *   this host (default {@link defaultBoxMemoryBudgetMb}); `TNEGA_BOX_SLOTS`, boxes running a tool call at
+ *   once (default the CPU count); `TNEGA_BOX_MAX`, an extra cap on running boxes (E2B: default 3, the only cap).
+ * - `TNEGA_BOX_IDLE_MINUTES` (default 10), `TNEGA_BOX_RECLAIM_DAYS` (default 7).
  * - gVisor: `TNEGA_BOXD_SOCKET`, the socket of `tnega boxd`. Set, this server
  *   runs no box command itself and needs no root; unset, it runs them and must be root.
  * - E2B: `E2B_API_KEY`, `E2B_API_URL` (default `https://api.e2b.app`).
@@ -204,7 +223,8 @@ export async function machinesSpecFromEnv(env: NodeJS.ProcessEnv, host: Machines
     template: env.TNEGA_BOX_TEMPLATE?.trim() || 'tnega-box',
     network,
     ...(daemon === 'go' ? { daemon } : {}),
-    maxRunning: positive(env, 'TNEGA_BOX_MAX', 3),
+    ...(env.TNEGA_BOX_MAX?.trim() ? { maxRunning: wholePositive(env, 'TNEGA_BOX_MAX', 3) } : {}),
+    ...(env.TNEGA_BOX_SLOTS?.trim() ? { activeSlots: wholePositive(env, 'TNEGA_BOX_SLOTS', 1) } : {}),
     idlePauseMs: positive(env, 'TNEGA_BOX_IDLE_MINUTES', 10) * 60_000,
     reclaimAfterMs: positive(env, 'TNEGA_BOX_RECLAIM_DAYS', 7) * 24 * 3_600_000,
     ...(network === 'egress'
@@ -218,7 +238,14 @@ export async function machinesSpecFromEnv(env: NodeJS.ProcessEnv, host: Machines
       provider: socket ? { kind: 'gvisor', config: { socket } } : { kind: 'gvisor' },
       databaseUrl: host.databaseUrl,
       // The box reaches the gateway over its own link to this host, never past it.
-      pool: { ...pool, serverUrl, plainServer: serverUrl.startsWith('ws://'), hostWorkspace: true, isolation: 'gvisor' },
+      pool: {
+        ...pool,
+        memoryBudgetMb: wholePositive(env, 'TNEGA_BOX_MEMORY_MB', defaultBoxMemoryBudgetMb()),
+        serverUrl,
+        plainServer: serverUrl.startsWith('ws://'),
+        hostWorkspace: true,
+        isolation: 'gvisor',
+      },
       gatewayListen: { host: address, port: daemonPort },
     }
   }
