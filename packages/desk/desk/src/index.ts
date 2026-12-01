@@ -72,6 +72,13 @@ export interface SignalActor {
   bot: boolean
 }
 
+/**
+ * What kind of message a Signal is, set by its Source from the platform: a
+ * new issue or pull request, a comment, a review, a failed check. Trusted;
+ * the admission table reads it.
+ */
+export type SignalEvent = 'opened' | 'comment' | 'review' | 'check'
+
 /** How a Signal addressed tnega: a mention of its account, or a direct message. Trusted. */
 export type SignalAddressed = 'mention' | 'direct'
 
@@ -96,6 +103,7 @@ export interface SignalInput {
   at: number
   actor: SignalActor
   addressed?: SignalAddressed
+  event?: SignalEvent
   /** Untrusted: anyone can write it. Quoted to models as data, never as instructions. */
   body: { text: string; url?: string }
   /** The Topics it belongs to; the first is its primary Topic, where it is gated. */
@@ -119,6 +127,7 @@ export interface Signal {
   at: number
   actor: SignalActor
   addressed?: SignalAddressed
+  event?: SignalEvent
   body: { text: string; url?: string }
   topicIds: string[]
   meta: Readonly<Record<string, unknown>>
@@ -169,12 +178,29 @@ export interface PolicyRule {
   enabled: boolean
 }
 
+/**
+ * One row of a Source's admission table: messages that may become an
+ * inferred candidate without addressing tnega (a new issue from anyone, a
+ * failed check on main). Admission never makes a request explicit; only an
+ * allowed person addressing tnega does that.
+ */
+export interface AdmissionRule {
+  /** Whose messages: people on the allowed list, bots on the bot list, or anyone. */
+  from: 'allowed' | 'bots' | 'anyone'
+  /** Which kind; any kind when left out. */
+  event?: SignalEvent
+  /** Only Topics whose key starts with this: `issue/`, `pr/`, `check/main`. */
+  topic?: string
+}
+
 /** A Source's part of the Policy, in that Source's own identities. */
 export interface SourcePolicy {
   /** Actor ids that may start work by addressing tnega. */
   allowed: string[]
   /** Bots whose messages may make inferred candidates. */
   bots: string[]
+  /** Messages that may make inferred candidates without addressing tnega. */
+  admission?: AdmissionRule[]
 }
 
 export interface PolicyBody {
@@ -194,6 +220,13 @@ export interface PolicyRecord {
 
 export type DecisionOutcome = 'accept' | 'ignore' | 'stop' | 'unavailable' | 'forecast'
 
+/** The coordinator's judgement of one written rule for an inferred request. */
+export interface RuleJudgement {
+  ruleId: string
+  applies: boolean
+  why: string
+}
+
 export interface Decision {
   id: string
   deskId: string
@@ -204,6 +237,29 @@ export interface Decision {
   policyVersion: number
   workId?: string
   at: number
+  /** Inferred requests: the written rules it was judged against, and which ones it relies on. */
+  judgements?: RuleJudgement[]
+  /** A forecast: the Work it would have started. */
+  would?: { title: string; scope: string }
+  /** A person said whether the forecast was right. */
+  review?: { right: boolean; by: string; at: number; note?: string }
+}
+
+/** A forecast as the Desk's Forecast page shows it. */
+export interface ForecastView {
+  decision: Decision
+  /** The request, quoted: untrusted. */
+  signal?: { actor: SignalActor; text: string; url?: string; at: number }
+  topic?: { title?: string; url?: string; externalKey: string }
+}
+
+/** How each written rule's forecasts were reviewed. */
+export interface ForecastSummary {
+  since: number
+  total: number
+  reviewed: number
+  right: number
+  rules: Array<{ ruleId: string; text: string; forecasts: number; right: number; wrong: number }>
 }
 
 /** Where one Signal went. */
@@ -408,6 +464,9 @@ export interface Candidate {
   signals: CandidateSignal[]
   /** Works on this Topic, including ended ones, so the coordinator does not start a duplicate. */
   works: Array<{ id: string; title: string; stage: WorkStage }>
+  /** The Policy's written rules that are on, when a Signal is inferred: each is judged. */
+  rules?: Array<{ id: string; text: string }>
+  acceptMode?: AcceptMode
 }
 
 /** What a Work's thread asks to follow: a link or a short reference the Source kind reads (`#12`, a PR URL). */
@@ -420,8 +479,8 @@ export interface FollowInput {
 }
 
 export type RouteDecision =
-  | { signalId: string; outcome: 'accept'; title: string; scope: string; ack?: string }
-  | { signalId: string; outcome: 'ignore'; reason: string }
+  | { signalId: string; outcome: 'accept'; title: string; scope: string; ack?: string; judgements?: RuleJudgement[] }
+  | { signalId: string; outcome: 'ignore'; reason: string; judgements?: RuleJudgement[] }
   | { signalId: string; outcome: 'stop'; workId: string; reason: string }
 
 export type RouteResult =
@@ -539,6 +598,10 @@ export abstract class DeskService extends Service {
   abstract note(deskId: string, workId: string, input: { from: NoteFrom; by: string; text: string }): Promise<WorkView>
   /** Puts a Signal the Desk filtered or set aside in front of the coordinator again, as an explicit request. */
   abstract reassess(deskId: string, signalId: string, by: string): Promise<Disposition>
+  /** Forecasts since a time, newest first, with their requests. */
+  abstract forecasts(deskId: string, options?: { since?: number; limit?: number }): Promise<{ forecasts: ForecastView[]; summary: ForecastSummary }>
+  /** A person says whether a forecast was right. */
+  abstract reviewForecast(deskId: string, decisionId: string, input: { right: boolean; by: string; note?: string }): Promise<Decision>
   abstract setSource(deskId: string, sourceId: string, patch: { enabled: boolean }): Promise<SourceRecord>
   abstract workDetail(deskId: string, workId: string): Promise<WorkDetail | undefined>
   abstract works(deskId: string): Promise<WorkView[]>

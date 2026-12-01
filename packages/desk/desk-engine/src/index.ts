@@ -16,6 +16,10 @@ import {
   type Follow,
   type FollowInput,
   type NoteFrom,
+  type QueuedSignal,
+  type RuleJudgement,
+  type ForecastSummary,
+  type ForecastView,
   type TopicView,
   type WorkDetail,
   type OutboxMessage,
@@ -36,7 +40,7 @@ import {
   type Work,
   type WorkView,
 } from '@tnega/desk'
-import { DEFAULT_POLICY, acceptsInferred, gate, normalizePolicy, policyHash } from '@tnega/desk-policy'
+import { DEFAULT_POLICY, acceptsInferred, gate, mandateHolds, normalizePolicy, policyEffects, policyHash } from '@tnega/desk-policy'
 import type { DeskTx } from '@tnega/desk-store'
 import type { EffectService } from '@tnega/effects'
 import type { SourcesService } from '@tnega/desk-sources'
@@ -73,11 +77,27 @@ const MAX_EXPIRIES = 3
 const REPLY_FAILURES_BEFORE_SKIP = 3
 /** How long a send holds its message; a crashed sender's claim lapses after this. */
 const SEND_LEASE_MS = 2 * 60_000
+/** The Forecast page shows the last week by default: what a week of Observe would have done. */
+const FORECAST_WINDOW_MS = 7 * 24 * 60 * 60_000
 
 /** How a Work ends once all its own pull requests are closed: merged if one merged; nothing while one is open. */
 function ownOutcome(own: readonly Follow[]): 'merged' | 'closed' | undefined {
   if (own.length === 0 || own.some(entry => !entry.closed)) return undefined
   return own.some(entry => entry.closed?.outcome === 'merged') ? 'merged' : 'closed'
+}
+
+/** The coordinator's rule judgements, each naming a rule of the current Policy once; an applying rule must be on. */
+function judged(input: readonly RuleJudgement[] | undefined, policy: PolicyBody): RuleJudgement[] {
+  const out: RuleJudgement[] = []
+  for (const entry of input ?? []) {
+    const rule = policy.rules.find(candidate => candidate.id === entry.ruleId)
+    if (!rule) throw new DeskError(`there is no rule ${entry.ruleId} in the Policy`, 'DESK_INVALID')
+    if (entry.applies && !rule.enabled) throw new DeskError(`rule ${entry.ruleId} is off`, 'DESK_INVALID')
+    if (out.some(other => other.ruleId === entry.ruleId)) throw new DeskError(`rule ${entry.ruleId} is judged twice`, 'DESK_INVALID')
+    if (!entry.why.trim()) throw new DeskError(`say why rule ${entry.ruleId} applies or not`, 'DESK_INVALID')
+    out.push({ ruleId: entry.ruleId, applies: entry.applies, why: entry.why.trim() })
+  }
+  return out
 }
 
 function isHuman(signal: Pick<Signal, 'actor'>): boolean {
@@ -187,7 +207,7 @@ class DeskEngine extends DeskService {
     } catch (error) {
       throw new DeskError(error instanceof Error ? error.message : String(error), 'DESK_INVALID', { cause: error })
     }
-    return await this.store.atomic(deskId, async tx => {
+    const saved = await this.store.atomic(deskId, async tx => {
       await this.requireDesk(tx)
       const current = await tx.policy()
       const version = current?.version ?? 0
@@ -196,8 +216,53 @@ class DeskEngine extends DeskService {
       }
       const record: PolicyRecord = { deskId, version: version + 1, hash: policyHash(normal), body: normal, savedBy: input.by, savedAt: this.now() }
       await tx.putPolicy(record)
+      await this.policyChanged(tx, current?.body ?? DEFAULT_POLICY, record)
       return record
     })
+    this.kick()
+    return saved
+  }
+
+  /**
+   * A Policy change is delivered, not enforced by cancelling: each open Work
+   * it bears on gets one notice saying why, and requests waiting for the
+   * coordinator are gated again under the new version.
+   */
+  private async policyChanged(tx: DeskTx, before: PolicyBody, after: PolicyRecord): Promise<void> {
+    for (const work of await tx.works({ open: true })) {
+      const reasons = policyEffects(work.mandate, before, after.body)
+      if (reasons.length === 0) continue
+      await this.addInput(tx, work, {
+        kind: 'notice',
+        text: `The Desk's Policy changed (version ${after.version}), and it bears on this Work: ${reasons.join('; ')}. `
+          + 'Finish only what is still within your mandate, or report blocked and say what you need.',
+      })
+    }
+    for (const topic of await tx.activeTopics()) {
+      const waiting = [...(topic.assessment?.signalIds ?? []), ...topic.queued.map(entry => entry.signalId)]
+      const queued: QueuedSignal[] = []
+      for (const signalId of waiting) {
+        const signal = await tx.signal(signalId)
+        const disposition = await tx.disposition(signalId)
+        if (!signal || disposition?.kind !== 'queued') continue
+        // The person's own call (reassess) and a Work's hand-back keep their place.
+        if (disposition.reassessedBy || disposition.handedBack) {
+          queued.push({ signalId, strength: disposition.strength, expiries: 0 })
+          continue
+        }
+        const verdict = gate(signal, after.body, topic.externalKey)
+        if (!verdict.admitted) {
+          await tx.putDisposition(signalId, { kind: 'filtered', reason: `policy_v${after.version}_${verdict.reason}` })
+          continue
+        }
+        queued.push({ signalId, strength: verdict.strength, expiries: 0 })
+        if (verdict.strength !== disposition.strength) await tx.putDisposition(signalId, { kind: 'queued', strength: verdict.strength })
+      }
+      // The Assessment in progress restarts under the new version.
+      delete topic.assessment
+      topic.queued = queued
+      await tx.putTopic(topic)
+    }
   }
 
   // Intake ---------------------------------------------------------------------
@@ -219,7 +284,7 @@ class DeskEngine extends DeskService {
       }
       const signal: Signal = {
         id: randomUUID(), deskId, sourceId, externalId: input.externalId, at: input.at, actor: input.actor,
-        ...(input.addressed ? { addressed: input.addressed } : {}), body: input.body,
+        ...(input.addressed ? { addressed: input.addressed } : {}), ...(input.event ? { event: input.event } : {}), body: input.body,
         topicIds: topics.map(topic => topic.id), meta: input.meta ?? {},
       }
       if (!await tx.insertSignal(signal)) {
@@ -279,7 +344,7 @@ class DeskEngine extends DeskService {
       // allows on this Source: a stranger on a public repository cannot restart it.
       if (!human || follow.context) continue
       const policy = (await tx.policy())?.body ?? DEFAULT_POLICY
-      if (!allowedPerson(signal, policy) || !this.mandateHolds(work, policy)) continue
+      if (!allowedPerson(signal, policy) || !await this.mandateHolds(tx, work, policy)) continue
       delete work.ended
       delete work.ask
       // Its last report was about the run that ended.
@@ -296,7 +361,7 @@ class DeskEngine extends DeskService {
   private async toGate(tx: DeskTx, signal: Signal, primary: Topic | undefined, handedBack?: { workId: string; reason: string }): Promise<Disposition> {
     const policy = (await tx.policy())?.body ?? DEFAULT_POLICY
     // A Work handing a message back addresses the Desk on the writer's behalf; who wrote it is still checked.
-    const verdict = gate(handedBack && !signal.addressed ? { ...signal, addressed: 'direct' } : signal, policy)
+    const verdict = gate(handedBack && !signal.addressed ? { ...signal, addressed: 'direct' } : signal, policy, primary?.externalKey)
     if (!verdict.admitted) return { kind: 'filtered', reason: verdict.reason }
     if (!primary) return { kind: 'filtered', reason: 'no_topic' }
     primary.queued.push({ signalId: signal.id, strength: verdict.strength, expiries: 0 })
@@ -347,11 +412,10 @@ class DeskEngine extends DeskService {
     return { kind: 'topic-state', state, workIds: ended }
   }
 
-  /** A Mandate still holds when its requester may still ask on that Source. */
-  private mandateHolds(work: Work, policy: PolicyBody): boolean {
-    if (work.mandate.strength === 'inferred') return acceptsInferred(policy.acceptMode)
-    const part = policy.sources[work.mandate.askedBy.sourceId]
-    return part?.allowed.includes(work.mandate.askedBy.actor.id) === true
+  /** Whether a Work's Mandate holds under the current Policy, against the version it was granted under. */
+  private async mandateHolds(tx: DeskTx, work: Work, policy: PolicyBody): Promise<boolean> {
+    const granted = await tx.policyAt(work.mandate.policyVersion)
+    return mandateHolds(work.mandate, policy, granted?.body)
   }
 
   async receiveWebhook(hookId: string, request: { headers: Readonly<Record<string, string | undefined>>; body: Uint8Array }): Promise<{ status: number; text: string }> {
@@ -431,7 +495,13 @@ class DeskEngine extends DeskService {
       assessmentId: assessment.id, topicId: topic.id,
       topic: { ...(topic.title ? { title: topic.title } : {}), ...(topic.url ? { url: topic.url } : {}), sourceKind: source?.kind ?? 'unknown', sourceName: source?.name ?? topic.sourceId },
       signals, works,
+      ...(signals.some(entry => entry.strength === 'inferred') ? await this.rulesFor(tx) : {}),
     }
+  }
+
+  private async rulesFor(tx: DeskTx): Promise<Pick<Candidate, 'rules' | 'acceptMode'>> {
+    const policy = (await tx.policy())?.body ?? DEFAULT_POLICY
+    return { rules: policy.rules.filter(rule => rule.enabled).map(rule => ({ id: rule.id, text: rule.text })), acceptMode: policy.acceptMode }
   }
 
   async candidateDelivered(deskId: string, assessmentId: string): Promise<void> {
@@ -477,13 +547,21 @@ class DeskEngine extends DeskService {
       reason: input.outcome === 'accept' ? input.scope : input.reason, policyVersion: policy.version, at: this.now(),
     }
     let workId: string | undefined
+    const judgements = input.outcome === 'accept' || input.outcome === 'ignore' ? judged(input.judgements, policy.body) : []
+    if (judgements.length) decision.judgements = judgements
     if (input.outcome === 'accept') {
       if (!input.title.trim() || !input.scope.trim()) throw new DeskError('an accept needs a title and a scope', 'DESK_INVALID')
+      const rules = judgements.filter(entry => entry.applies).map(entry => entry.ruleId)
+      // Nobody asked for an inferred request: a written rule that applies is what grants it.
+      if (disposition.strength === 'inferred' && rules.length === 0) {
+        throw new DeskError('an inferred request is accepted only under a written rule: judge the rules and name one that applies', 'DESK_INVALID')
+      }
       if (disposition.strength === 'inferred' && !acceptsInferred(policy.body.acceptMode)) {
         // Outside Act mode, proactive work is only recorded as what it would have done.
         decision.outcome = 'forecast'
+        decision.would = { title: input.title.trim(), scope: input.scope.trim() }
       } else {
-        const work = await this.accept(tx, policy, signal, topic, disposition.strength, input, disposition.reassessedBy)
+        const work = await this.accept(tx, policy, signal, topic, disposition.strength, input, disposition.reassessedBy, disposition.strength === 'inferred' ? rules : [])
         workId = work.id
         decision.workId = work.id
       }
@@ -505,13 +583,13 @@ class DeskEngine extends DeskService {
   }
 
   /** Accept is atomic: the Work, its Mandate, its Follow, its first Assignment and its acknowledgement. */
-  private async accept(tx: DeskTx, policy: PolicyRecord, signal: Signal, topic: Topic, strength: 'explicit' | 'inferred', input: Extract<RouteDecision, { outcome: 'accept' }>, grantedBy?: string): Promise<Work> {
+  private async accept(tx: DeskTx, policy: PolicyRecord, signal: Signal, topic: Topic, strength: 'explicit' | 'inferred', input: Extract<RouteDecision, { outcome: 'accept' }>, grantedBy: string | undefined, rules: string[]): Promise<Work> {
     const now = this.now()
     const work: Work = {
       id: randomUUID(), deskId: tx.deskId, title: input.title.trim(),
       mandate: {
         askedBy: { sourceId: signal.sourceId, actor: signal.actor }, topicId: topic.id, strength, scope: input.scope.trim(),
-        rules: [], policyVersion: policy.version, budget: DEFAULT_BUDGET, ...(grantedBy ? { grantedBy } : {}),
+        rules, policyVersion: policy.version, budget: DEFAULT_BUDGET, ...(grantedBy ? { grantedBy } : {}),
       },
       origin: { signalId: signal.id, signalIds: [signal.id], topicId: topic.id },
       replyPaths: [...topic.replyPaths],
@@ -951,6 +1029,55 @@ class DeskEngine extends DeskService {
     })
     this.kick()
     return disposition
+  }
+
+  async forecasts(deskId: string, options: { since?: number; limit?: number } = {}): Promise<{ forecasts: ForecastView[]; summary: ForecastSummary }> {
+    const since = options.since ?? this.now() - FORECAST_WINDOW_MS
+    const limit = Math.min(Math.max(options.limit ?? 100, 1), 500)
+    return await this.store.atomic(deskId, async tx => {
+      const decisions = await tx.decisions({ outcome: 'forecast', since, limit })
+      const policy = (await tx.policy())?.body ?? DEFAULT_POLICY
+      const forecasts: ForecastView[] = []
+      const rules = new Map<string, ForecastSummary['rules'][number]>()
+      for (const decision of decisions) {
+        const signal = decision.signalIds[0] ? await tx.signal(decision.signalIds[0]) : undefined
+        const topic = await tx.topic(decision.topicId)
+        forecasts.push({
+          decision,
+          ...(signal ? { signal: { actor: signal.actor, text: signal.body.text, at: signal.at, ...(signal.body.url ? { url: signal.body.url } : {}) } } : {}),
+          ...(topic ? { topic: { externalKey: topic.externalKey, ...(topic.title ? { title: topic.title } : {}), ...(topic.url ? { url: topic.url } : {}) } } : {}),
+        })
+        for (const judgement of decision.judgements ?? []) {
+          if (!judgement.applies) continue
+          const row = rules.get(judgement.ruleId) ?? { ruleId: judgement.ruleId, text: policy.rules.find(rule => rule.id === judgement.ruleId)?.text ?? '(rule removed)', forecasts: 0, right: 0, wrong: 0 }
+          row.forecasts += 1
+          if (decision.review?.right === true) row.right += 1
+          if (decision.review?.right === false) row.wrong += 1
+          rules.set(judgement.ruleId, row)
+        }
+      }
+      const reviewed = decisions.filter(decision => decision.review)
+      return {
+        forecasts,
+        summary: {
+          since, total: decisions.length, reviewed: reviewed.length,
+          right: reviewed.filter(decision => decision.review?.right).length,
+          rules: [...rules.values()].sort((a, b) => b.forecasts - a.forecasts),
+        },
+      }
+    }, { lock: false })
+  }
+
+  async reviewForecast(deskId: string, decisionId: string, input: { right: boolean; by: string; note?: string }): Promise<Decision> {
+    return await this.store.atomic(deskId, async tx => {
+      const decision = await tx.decision(decisionId)
+      if (!decision) throw new DeskError(`no Decision ${decisionId}`, 'DESK_NOT_FOUND')
+      if (decision.outcome !== 'forecast') throw new DeskError(`Decision ${decisionId} is not a forecast`, 'DESK_INVALID')
+      const note = input.note?.trim()
+      decision.review = { right: input.right, by: input.by, at: this.now(), ...(note ? { note } : {}) }
+      await tx.putDecision(decision)
+      return decision
+    })
   }
 
   async setSource(deskId: string, sourceId: string, patch: { enabled: boolean }): Promise<SourceRecord> {

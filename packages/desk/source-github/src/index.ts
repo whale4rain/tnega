@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { Context } from '@tnega/core'
-import type { ReplyPath, SignalInput, SourceRecord, TopicRef, TopicState } from '@tnega/desk'
+import type { ReplyPath, SignalEvent, SignalInput, SourceRecord, TopicRef, TopicState } from '@tnega/desk'
 import type { OutgoingMessage, SendResult, SourceKind, WebhookRequest, WebhookResult } from '@tnega/desk-sources'
 
 /**
@@ -149,6 +149,12 @@ function checkRunSignals(source: SourceRecord, config: GithubSourceConfig, body:
     if (number === undefined || (baseRepo !== undefined && !baseRepo.toLowerCase().endsWith(`/repos/${config.repo.toLowerCase()}`))) return []
     return [prTopic(source, config, number)]
   })
+  const branch = str(obj(run.check_suite), 'head_branch')
+  // A run for no pull request (a push to main, a schedule) is a Topic of its own: the branch's checks.
+  // It has no reply path; a Work it starts reports where it opens a pull request.
+  if (pulls.length === 0 && branch) {
+    topics.push({ externalKey: `check/${branch}`, title: `Checks on ${branch}`, url: `https://github.com/${config.repo}/tree/${branch}` })
+  }
   if (topics.length === 0) return []
   const app = obj(run.app)
   const appName = str(app, 'name') ?? 'CI'
@@ -160,6 +166,7 @@ function checkRunSignals(source: SourceRecord, config: GithubSourceConfig, body:
     externalId: `check-run:${id}:${conclusion}`,
     at: time(str(run, 'completed_at')),
     actor: { id: str(app, 'slug') ?? 'ci', name: appName, bot: true },
+    event: 'check',
     body: { text, ...(url ? { url } : {}) },
     topics,
     meta: { event: 'check_run', action: 'completed', conclusion },
@@ -187,6 +194,7 @@ export function signalsFromEvent(source: SourceRecord, event: string, payload: u
   let text: string
   let topicState: TopicState | undefined
   let actorUser: Obj | undefined
+  let kind: SignalEvent | undefined = 'comment'
   if (event === 'issue_comment' && action === 'created') {
     issue = obj(body?.issue)
     item = obj(body?.comment)
@@ -201,6 +209,7 @@ export function signalsFromEvent(source: SourceRecord, event: string, payload: u
     issue = pullAsIssue(obj(body?.pull_request))
     item = obj(body?.review)
     externalId = `review:${String(num(item, 'id'))}`
+    kind = 'review'
     const state = str(item, 'state')?.toLowerCase().replace(/_/g, ' ')
     // An approval with no words is still news to the Work.
     text = str(item, 'body')?.trim() || `Review: ${state ?? 'submitted'}.`
@@ -210,11 +219,13 @@ export function signalsFromEvent(source: SourceRecord, event: string, payload: u
     issue = event === 'issues' ? obj(body?.issue) : pullAsIssue(obj(body?.pull_request))
     item = issue
     externalId = `${event === 'issues' ? 'issue' : 'pull'}:${String(num(issue, 'id'))}:opened`
+    kind = 'opened'
     text = [str(issue, 'title'), str(issue, 'body')].filter(Boolean).join('\n\n')
   } else if ((event === 'issues' || event === 'pull_request') && (action === 'closed' || action === 'reopened')) {
     issue = event === 'issues' ? obj(body?.issue) : pullAsIssue(obj(body?.pull_request))
     const merged = event === 'pull_request' && obj(body?.pull_request)?.merged === true
     topicState = action === 'reopened' ? 'open' : merged ? 'merged' : 'closed'
+    kind = undefined
     // The one who did it is the event's sender; the item is the issue itself.
     actorUser = obj(body?.sender)
     item = issue ? { ...issue, created_at: str(issue, merged ? 'merged_at' : action === 'closed' ? 'closed_at' : 'updated_at') } : issue
@@ -236,6 +247,7 @@ export function signalsFromEvent(source: SourceRecord, event: string, payload: u
     at: time(str(item, 'created_at')),
     actor,
     ...(addressed ? { addressed } : {}),
+    ...(kind ? { event: kind } : {}),
     body: { text, ...(url ? { url } : {}) },
     topics: [topic],
     ...(topicState ? { topicState } : {}),

@@ -19,7 +19,7 @@ and CI). Mounted by `packages/runtime`'s
 | `desk-threads` (`@tnega/desk-threads`) | Executor adapter: candidates to the coordinator, Works to threads, Inputs to running threads |
 | `tool-desk-route` (`@tnega/tool-desk-route`) | Coordinator tools `desk_read`, `work_route`, `work_note` (a project extension) |
 | `tool-work` (`@tnega/tool-work`) | Work thread tools `work_ack`, `work_report`, `topic_follow`, `topic_unrelated`, `signal_hand_back` (a project extension) |
-| `desk-routes` (`@tnega/desk-routes`) | `POST /hooks/<hookId>`; `GET /api/desk`; Sources (`GET`/`POST /api/desk/sources`, `PUT /api/desk/sources/<id>`); `PUT /api/desk/policy`; Works (`GET /api/desk/works`, `GET /api/desk/works/<id>`, `POST …/<id>/messages`, `/stop`, `/retry`); `POST /api/desk/signals/<id>/reassess` |
+| `desk-routes` (`@tnega/desk-routes`) | `POST /hooks/<hookId>`; `GET /api/desk`; Sources (`GET`/`POST /api/desk/sources`, `PUT /api/desk/sources/<id>`); `PUT /api/desk/policy`; Works (`GET /api/desk/works`, `GET /api/desk/works/<id>`, `POST …/<id>/messages`, `/stop`, `/retry`); `POST /api/desk/signals/<id>/reassess`; Forecast (`GET /api/desk/forecast`, `POST /api/desk/forecast/<id>/review`) |
 
 ## How a mention becomes a reply
 
@@ -29,8 +29,13 @@ and CI). Mounted by `packages/runtime`'s
    on a Topic some Work follows straight to that Work.
    A finished Work resumes only for a person the Policy allows there.
 2. Otherwise the Gate decides: an allowed person who mentions the account is
-   an explicit request; a listed bot is an inferred one (accepted as work only
-   in `act` mode, else recorded as a forecast). Everything else is filtered.
+   an explicit request; a listed bot, or a message the Source's admission
+   table lets in, is an inferred one. The coordinator may accept an inferred
+   request only under a written rule it judges to apply, and outside `act`
+   mode that accept is recorded as a forecast (`GET /api/desk/forecast`,
+   reviewed right or wrong). Everything else is filtered. Saving the Policy
+   gates waiting Signals again and tells each open Work, once, when a rule it
+   relies on or its asker changed.
 3. A pass groups a Topic's queued Signals into one Assessment and stores a
    `desk.candidate` effect; the adapter puts it in front of the coordinator
    as a `signal` envelope from `desk` (never from the user).
@@ -58,7 +63,7 @@ nothing new.
 The app reads all of this through `@tnega/client` (`api.desk*`, and
 `deskDock` for the dock's groups).
 
-## Not yet (SA3 and later)
+## Not yet (SA5 and later)
 
 Polling for servers without a public URL, following a pull request a thread
 opened without saying so (by its branch), the Desk view in the app (the client API is ready), SSE for Desk changes, Slack and Feishu, budgets and slots. A Desk's coordinator can have at most

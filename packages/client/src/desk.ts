@@ -118,7 +118,7 @@ export interface DeskPolicy {
   body: {
     acceptMode: 'off' | 'observe' | 'act'
     rules: Array<{ id: string; text: string; enabled: boolean }>
-    sources: Readonly<Record<string, { allowed: string[]; bots: string[] }>>
+    sources: Readonly<Record<string, { allowed: string[]; bots: string[]; admission?: DeskAdmissionRule[] }>>
   }
   savedBy: string
   savedAt: number
@@ -131,6 +131,50 @@ export type DeskDisposition =
   | { kind: 'fanned-out'; workIds: string[] }
   | { kind: 'decided'; decisionId: string; outcome: 'accept' | 'ignore' | 'stop' | 'unavailable' | 'forecast' }
   | { kind: 'topic-state'; state: 'merged' | 'closed' | 'open'; workIds: string[] }
+
+/** A row of a Source's admission table: messages that may become inferred requests without a mention. */
+export interface DeskAdmissionRule {
+  from: 'allowed' | 'bots' | 'anyone'
+  event?: 'opened' | 'comment' | 'review' | 'check'
+  /** Topic key prefix: `issue/`, `pr/`, `check/main`. */
+  topic?: string
+}
+
+export interface DeskRuleJudgement {
+  ruleId: string
+  applies: boolean
+  why: string
+}
+
+export interface DeskDecision {
+  id: string
+  topicId: string
+  outcome: 'accept' | 'ignore' | 'stop' | 'unavailable' | 'forecast'
+  signalIds: string[]
+  reason: string
+  policyVersion: number
+  workId?: string
+  at: number
+  judgements?: DeskRuleJudgement[]
+  would?: { title: string; scope: string }
+  review?: { right: boolean; by: string; at: number; note?: string }
+}
+
+/** `GET /api/desk/forecast`: what the Desk would have taken on, and how each rule did. */
+export interface DeskForecast {
+  forecasts: Array<{
+    decision: DeskDecision
+    signal?: { actor: DeskActor; text: string; url?: string; at: number }
+    topic?: { title?: string; url?: string; externalKey: string }
+  }>
+  summary: {
+    since: number
+    total: number
+    reviewed: number
+    right: number
+    rules: Array<{ ruleId: string; text: string; forecasts: number; right: number; wrong: number }>
+  }
+}
 
 /** `GET /api/desk`. */
 export interface DeskSnapshot {

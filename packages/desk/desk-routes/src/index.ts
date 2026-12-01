@@ -23,6 +23,9 @@ import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJ
  * - `POST /api/desk/signals/<id>/reassess`: a Signal the Desk set aside goes to
  *   the coordinator again.
  * - `GET /api/desk/sources`, `PUT /api/desk/sources/<id>` (`{ enabled }`).
+ * - `GET /api/desk/forecast?since=<ms>`: what the Desk would have taken on,
+ *   with a summary per written rule; `POST /api/desk/forecast/<id>/review`
+ *   (`{ right, note? }`) says whether it was right.
  */
 
 export interface DeskRoutesConfig {
@@ -65,6 +68,7 @@ export function publicSource(source: SourceRecord): Record<string, unknown> {
 const WORKS = '/api/desk/works/'
 const SIGNALS = '/api/desk/signals/'
 const SOURCES = '/api/desk/sources/'
+const FORECAST = '/api/desk/forecast/'
 
 /** `<prefix><id>` or `<prefix><id>/<action>`; ids are opaque and never hold a slash. */
 function pathParts(pathname: string, prefix: string): { id: string; action?: string } {
@@ -211,6 +215,23 @@ export const deskRoutes = {
       await readJsonBody(req)
       const disposition = await desk.reassess(deskId, id, await owner(deskId))
       sendJson(res, 200, { ok: true, disposition })
+    })
+    handle('GET', '/api/desk/forecast', 'exact', async (req, res, url) => {
+      const deskId = await signedIn(req)
+      const since = url.searchParams.get('since')
+      const sinceMs = since === null ? undefined : Number(since)
+      if (sinceMs !== undefined && !Number.isFinite(sinceMs)) throw new HttpError(400, 'since must be a time in milliseconds')
+      sendJson(res, 200, await desk.forecasts(deskId, sinceMs !== undefined ? { since: sinceMs } : {}))
+    })
+    handle('POST', FORECAST, 'prefix', async (req, res, url) => {
+      const deskId = await signedIn(req)
+      const { id, action } = pathParts(url.pathname, FORECAST)
+      if (action !== 'review') throw new HttpError(404, 'not found')
+      const body = await readJsonBody(req)
+      if (typeof body.right !== 'boolean') throw new HttpError(400, 'right must be true or false')
+      const note = optionalText(body, 'note')
+      const decision = await desk.reviewForecast(deskId, id, { right: body.right, by: await owner(deskId), ...(note ? { note } : {}) })
+      sendJson(res, 200, { decision })
     })
     handle('GET', '/api/desk/sources', 'exact', async (req, res) => {
       const deskId = await signedIn(req)

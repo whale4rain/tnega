@@ -1,6 +1,6 @@
 import pg from 'pg'
 import type { Context } from '@tnega/core'
-import { DeskError, type Assignment, type Decision, type DeskRecord, type Disposition, type Follow, type OutboxMessage, type PolicyRecord, type Signal, type SourceRecord, type Topic, type Work } from '@tnega/desk'
+import { DeskError, type Assignment, type Decision, type DecisionOutcome, type DeskRecord, type Disposition, type Follow, type OutboxMessage, type PolicyRecord, type Signal, type SourceRecord, type Topic, type Work } from '@tnega/desk'
 import { DeskStore, type AtomicOptions, type DeskEffectRow, type DeskTx } from '@tnega/desk-store'
 import * as decode from './decode.js'
 import { column, json, millis, poolClient, sqlState, textColumn, type SqlClient, type SqlQueryable } from './sql.js'
@@ -122,6 +122,10 @@ class PgDeskTx implements DeskTx {
     return first(await this.rows('select data from desk_policy where desk_id = $1 order by version desc limit 1', [this.deskId]), decode.policy)
   }
 
+  async policyAt(version: number): Promise<PolicyRecord | undefined> {
+    return first(await this.rows('select data from desk_policy where desk_id = $1 and version = $2', [this.deskId, version]), decode.policy)
+  }
+
   async putPolicy(record: PolicyRecord): Promise<void> {
     await this.sql.query('insert into desk_policy (desk_id, version, data) values ($1, $2, $3)', [this.deskId, record.version, record])
   }
@@ -188,7 +192,23 @@ class PgDeskTx implements DeskTx {
   }
 
   async putDecision(decision: Decision): Promise<void> {
-    await this.sql.query('insert into desk_decision (id, desk_id, topic_id, at, data) values ($1, $2, $3, $4, $5)', [decision.id, this.deskId, decision.topicId, iso(decision.at), decision])
+    await this.sql.query(
+      `insert into desk_decision (id, desk_id, topic_id, at, data) values ($1, $2, $3, $4, $5)
+       on conflict (id) do update set data = excluded.data`,
+      [decision.id, this.deskId, decision.topicId, iso(decision.at), decision],
+    )
+  }
+
+  async decision(id: string): Promise<Decision | undefined> {
+    return first(await this.rows('select data from desk_decision where desk_id = $1 and id = $2', [this.deskId, id]), decode.decision)
+  }
+
+  async decisions(options: { outcome: DecisionOutcome; since: number; limit: number }): Promise<Decision[]> {
+    const rows = await this.rows(
+      `select data from desk_decision where desk_id = $1 and data->>'outcome' = $2 and at >= $3 order by at desc limit $4`,
+      [this.deskId, options.outcome, iso(options.since), options.limit],
+    )
+    return data(rows).map(decode.decision)
   }
 
   async work(id: string): Promise<Work | undefined> {

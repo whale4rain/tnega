@@ -22,6 +22,7 @@ describe('github signals', () => {
       at: Date.parse('2026-11-30T09:00:00Z'),
       actor: { id: 'alice', name: 'alice', bot: false },
       addressed: 'mention',
+      event: 'comment',
       body: { text: 'Hey @tnega-bot, can you look?', url: 'https://github.com/acme/widgets/issues/12#issuecomment-555' },
       topics: [{ externalKey: 'issue/12', title: 'Flaky test', url: 'https://github.com/acme/widgets/issues/12', replyPath: { sourceId: 'src-1', address: { repo: 'acme/widgets', number: 12 } } }],
       meta: { event: 'issue_comment', action: 'created' },
@@ -109,8 +110,21 @@ describe('github follow-up events', () => {
       body: { text: 'Check "test" ended failure on abcdef1.\n2 tests failed', url: 'https://github.com/acme/widgets/runs/900' },
     })
     expect(failed?.topics).toHaveLength(1)
+    expect(failed?.event).toBe('check')
     expect(run('success', [ours])).toEqual([])
+    // No pull request and no branch: nowhere to put it.
     expect(run('failure', [])).toEqual([])
+    // Only a fork's pull request: not this repository's.
+    expect(run('failure', [fork])).toEqual([])
+  })
+
+  it('puts a failed run on a branch on that branch\'s checks', () => {
+    const [signal] = signalsFromEvent(source, 'check_run', {
+      action: 'completed', repository,
+      check_run: { id: 901, name: 'build', conclusion: 'failure', head_sha: 'ffff0000', app: { slug: 'github-actions', name: 'GitHub Actions' }, pull_requests: [], check_suite: { head_branch: 'main' } },
+    })
+    expect(signal).toMatchObject({ event: 'check', topics: [{ externalKey: 'check/main', title: 'Checks on main' }] })
+    expect(signal?.topics[0]?.replyPath).toBeUndefined()
   })
 
   it('reads what a thread asks to follow, only in its own repository', () => {

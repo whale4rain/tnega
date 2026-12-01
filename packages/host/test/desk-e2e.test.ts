@@ -165,6 +165,14 @@ it('hears a GitHub mention, runs it as a Work in a thread, and replies on the is
   expect(saved.status).toBe(200)
   expect(await saved.json()).toMatchObject({ policy: { version: start.version + 1, savedBy: expect.any(String), body: { sources: { [source.id]: { allowed: ['alice'] } } } } })
   expect((await put({ policy, expectedVersion: start.version })).status).toBe(409)
+  // Nothing was forecast yet; a review of an unknown Decision or a bad body is refused.
+  const forecast = await fetch(`${url}/api/desk/forecast`, { headers: as(mia) })
+  expect(forecast.status).toBe(200)
+  expect(await forecast.json()).toMatchObject({ forecasts: [], summary: { total: 0, reviewed: 0 } })
+  expect((await fetch(`${url}/api/desk/forecast?since=soon`, { headers: as(mia) })).status).toBe(400)
+  const review = (id: string, body: unknown) => fetch(`${url}/api/desk/forecast/${id}/review`, { method: 'POST', headers: as(mia), body: JSON.stringify(body) })
+  expect((await review('nope', { right: 'yes' })).status).toBe(400)
+  expect((await review('nope', { right: true })).status).toBe(404)
 
   // GitHub delivers a mention, twice (a redelivery), with no sign-in: the hook id and signature are the check.
   const webhook = commentWebhook(hookSecret, { repo: REPO, number: 7, login: 'alice', body: '@tnega-bot the CI test is flaky, please fix', id: 77 })

@@ -3,7 +3,7 @@
  * the web app (same-origin, `baseUrl` empty) and the terminal UI (an
  * in-process server on a loopback port).
  */
-import type { DeskDisposition, DeskPolicy, DeskSnapshot, DeskSource, DeskWorkDetail, DeskWorkView } from './desk.js'
+import type { DeskDecision, DeskDisposition, DeskForecast, DeskPolicy, DeskSnapshot, DeskSource, DeskWorkDetail, DeskWorkView } from './desk.js'
 import type {
   ComputerApprovalMode,
   ComputerTier,
@@ -231,6 +231,11 @@ export function createClient(options: ClientOptions = {}) {
       call<{ source: DeskSource; hookSecret?: string }>(desk('/sources'), { method: 'POST', body: { kind, config } }),
     deskSetSource: (sourceId: string, patch: { enabled: boolean }) =>
       call<{ source: DeskSource }>(desk(`/sources/${encodeURIComponent(sourceId)}`), { method: 'PUT', body: patch }),
+    /** What the Desk would have taken on since a time (default: the last week). */
+    deskForecast: (since?: number, signal?: AbortSignal) =>
+      call<DeskForecast>(since === undefined ? desk('/forecast') : `${desk('/forecast')}?${new URLSearchParams({ since: String(since) }).toString()}`, { signal }),
+    deskReviewForecast: (decisionId: string, right: boolean, note?: string) =>
+      call<{ decision: DeskDecision }>(desk(`/forecast/${encodeURIComponent(decisionId)}/review`), { method: 'POST', body: { right, ...(note ? { note } : {}) } }),
     deskSavePolicy: (policy: DeskPolicy['body'], expectedVersion: number) =>
       call<{ policy: DeskPolicy }>(desk('/policy'), { method: 'PUT', body: { policy, expectedVersion } }),
     processes: (workspace: string, signal?: AbortSignal) =>

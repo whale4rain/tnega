@@ -21,6 +21,9 @@ import type {
   Signal,
   SignalActor,
   SignalAddressed,
+  SignalEvent,
+  AdmissionRule,
+  RuleJudgement,
   SourcePolicy,
   SourceRecord,
   Strength,
@@ -100,6 +103,7 @@ function record(o: Obj, key: string): Readonly<Record<string, unknown>> {
 }
 
 const TOPIC_STATES: readonly TopicState[] = ['merged', 'closed', 'open']
+const EVENTS: readonly SignalEvent[] = ['opened', 'comment', 'review', 'check']
 const STRENGTHS: readonly Strength[] = ['explicit', 'inferred']
 const ADDRESSED: readonly SignalAddressed[] = ['mention', 'direct']
 
@@ -136,9 +140,10 @@ export function signal(value: unknown): Signal {
   const body = obj(o.body, 'body')
   const url = optStr(body, 'url')
   const addressed = o.addressed === undefined || o.addressed === null ? undefined : oneOf(o, 'addressed', ADDRESSED)
+  const event = o.event === undefined || o.event === null ? undefined : oneOf(o, 'event', EVENTS)
   return {
     id: str(o, 'id'), deskId: str(o, 'deskId'), sourceId: str(o, 'sourceId'), externalId: str(o, 'externalId'),
-    at: num(o, 'at'), actor: actor(o.actor), ...(addressed ? { addressed } : {}),
+    at: num(o, 'at'), actor: actor(o.actor), ...(addressed ? { addressed } : {}), ...(event ? { event } : {}),
     body: { text: str(body, 'text'), ...(url !== undefined ? { url } : {}) },
     topicIds: strings(o, 'topicIds'), meta: record(o, 'meta'),
   }
@@ -176,9 +181,17 @@ export function topic(value: unknown): Topic {
   }
 }
 
+function admission(value: unknown): AdmissionRule {
+  const o = obj(value, 'admission rule')
+  const topic = optStr(o, 'topic')
+  const event = o.event === undefined || o.event === null ? undefined : oneOf(o, 'event', EVENTS)
+  return { from: oneOf(o, 'from', ['allowed', 'bots', 'anyone']), ...(event ? { event } : {}), ...(topic !== undefined ? { topic } : {}) }
+}
+
 function sourcePolicy(value: unknown): SourcePolicy {
   const o = obj(value, 'source policy')
-  return { allowed: strings(o, 'allowed'), bots: strings(o, 'bots') }
+  const rows = list(o, 'admission', admission)
+  return { allowed: strings(o, 'allowed'), bots: strings(o, 'bots'), ...(rows.length ? { admission: rows } : {}) }
 }
 
 export function policyBody(value: unknown): PolicyBody {
@@ -223,13 +236,24 @@ export function disposition(value: unknown): Disposition {
   return { kind, decisionId: str(o, 'decisionId'), outcome: oneOf(o, 'outcome', OUTCOMES) }
 }
 
+function judgement(value: unknown): RuleJudgement {
+  const o = obj(value, 'judgement')
+  return { ruleId: str(o, 'ruleId'), applies: bool(o, 'applies'), why: str(o, 'why') }
+}
+
 export function decision(value: unknown): Decision {
   const o = obj(value, 'decision')
   const workId = optStr(o, 'workId')
+  const would = o.would ? obj(o.would, 'would') : undefined
+  const review = o.review ? obj(o.review, 'review') : undefined
+  const note = review ? optStr(review, 'note') : undefined
   return {
     id: str(o, 'id'), deskId: str(o, 'deskId'), topicId: str(o, 'topicId'), outcome: oneOf(o, 'outcome', OUTCOMES),
     signalIds: strings(o, 'signalIds'), reason: str(o, 'reason'), policyVersion: num(o, 'policyVersion'),
     ...(workId !== undefined ? { workId } : {}), at: num(o, 'at'),
+    ...(o.judgements ? { judgements: list(o, 'judgements', judgement) } : {}),
+    ...(would ? { would: { title: str(would, 'title'), scope: str(would, 'scope') } } : {}),
+    ...(review ? { review: { right: bool(review, 'right'), by: str(review, 'by'), at: num(review, 'at'), ...(note !== undefined ? { note } : {}) } } : {}),
   }
 }
 

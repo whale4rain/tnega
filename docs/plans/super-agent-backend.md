@@ -678,6 +678,24 @@ Done when: a week of Observe on tnega's own repo gives a Forecast you can read
 in two minutes, and changing a rule sends one notice to the Works accepted
 under it.
 
+**Status (2026-12-01): built; the Observe week on tnega's own repo is still
+to run.** Built: admission tables (`from` allowed / bots / anyone, `event`,
+`topic` prefix) that only ever make inferred requests; the Gate's order
+(allowed mention, then listed bot or admission row, else filtered); Policy
+saves with `expectedVersion`; `policyEffects` notices to open Works whose rule
+text, rule switch or asker changed; Signals still waiting are gated again
+under the new Policy (reassessed and handed-back ones keep their place), and
+the open Assessment starts over; `GET /api/desk/forecast` (a week, with a
+count per rule) and `POST /api/desk/forecast/:id/review`. Where it differs:
+
+- No separate `forecast_assess` tool: `work_route` carries the judgements.
+  Accepting an inferred request needs at least one enabled rule judged to
+  apply; in Observe the accept is stored as a `forecast` Decision with what
+  the Work `would` have been, and in Act it becomes a Work whose Mandate
+  names those rules.
+- A Mandate is checked against the Policy version it was granted under, so a
+  later change shows as a notice, not a silent loss of the Mandate.
+
 ### SA5 Slack and Feishu · 2 PRs · ~1 week
 
 - `source-slack`, `source-feishu`, each listener under `ctx.leases`; a DM to tnega lands in

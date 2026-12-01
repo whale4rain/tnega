@@ -2,6 +2,7 @@ import { Service, type Context } from '@tnega/core'
 import type {
   Assignment,
   Decision,
+  DecisionOutcome,
   DeskRecord,
   Disposition,
   Follow,
@@ -46,6 +47,8 @@ export interface DeskTx {
 
   /** The latest saved version, if any. */
   policy(): Promise<PolicyRecord | undefined>
+  /** One saved version: the one a Mandate relied on. */
+  policyAt(version: number): Promise<PolicyRecord | undefined>
   putPolicy(record: PolicyRecord): Promise<void>
 
   /** Stores a Signal; `false` when this Source already has one with its external id. */
@@ -65,7 +68,11 @@ export interface DeskTx {
   disposition(signalId: string): Promise<Disposition | undefined>
   putDisposition(signalId: string, disposition: Disposition): Promise<void>
 
+  /** Stores a Decision, or replaces it (a review). */
   putDecision(decision: Decision): Promise<void>
+  decision(id: string): Promise<Decision | undefined>
+  /** Decisions with this outcome made since `since`, newest first. */
+  decisions(options: { outcome: DecisionOutcome; since: number; limit: number }): Promise<Decision[]>
 
   work(id: string): Promise<Work | undefined>
   putWork(work: Work): Promise<void>

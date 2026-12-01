@@ -1,5 +1,5 @@
 import type { Context } from '@tnega/core'
-import type { Candidate, DeskService, RouteDecision, WorkView } from '@tnega/desk'
+import type { Candidate, DeskService, RouteDecision, RuleJudgement, WorkView } from '@tnega/desk'
 import { ToolInputError, record, type ToolApproval } from '@tnega/tools'
 
 /**
@@ -30,6 +30,12 @@ function candidateText(candidate: Candidate): string {
     if (signal.reassessed) lines.push('    The person asked you to look at this again after the Desk had set it aside.')
     if (signal.handedBack) lines.push(`    Handed back by work ${signal.handedBack.workId} "${signal.handedBack.workTitle}" as beyond its mandate: ${signal.handedBack.reason}`)
   }
+  if (candidate.rules) {
+    lines.push(candidate.rules.length
+      ? `  Inferred signals are taken on only under a written rule (accept mode ${candidate.acceptMode ?? 'observe'}${candidate.acceptMode === 'act' ? '' : ': an accept is only recorded as a forecast'}). Judge each rule in judgements:`
+      : '  Inferred signals are taken on only under a written rule, and the Policy has none: ignore them.')
+    for (const rule of candidate.rules) lines.push(`  - rule ${rule.id}: ${rule.text}`)
+  }
   if (candidate.works.length) {
     lines.push('  Works already on this conversation:')
     for (const work of candidate.works) lines.push(`  - work ${work.id} "${work.title}" (${work.stage})`)
@@ -57,6 +63,18 @@ function workLine(view: WorkView): string {
   return `- work ${view.work.id} "${view.work.title}" (${view.stage})${view.assignment?.threadId ? ` in thread ${view.assignment.threadId}` : ''}`
 }
 
+function judgementsOf(value: unknown, index: number): RuleJudgement[] {
+  if (value === undefined) return []
+  if (!Array.isArray(value)) throw new ToolInputError(`decisions[${index}].judgements must be a list`)
+  return value.map((entry, at) => {
+    const judgement = record(entry, `decisions[${index}].judgements[${at}]`)
+    if (typeof judgement.rule_id !== 'string' || !judgement.rule_id) throw new ToolInputError(`decisions[${index}].judgements[${at}].rule_id must be a rule id`)
+    if (typeof judgement.applies !== 'boolean') throw new ToolInputError(`decisions[${index}].judgements[${at}].applies must be true or false`)
+    if (typeof judgement.why !== 'string' || !judgement.why.trim()) throw new ToolInputError(`decisions[${index}].judgements[${at}].why must say why`)
+    return { ruleId: judgement.rule_id, applies: judgement.applies, why: judgement.why }
+  })
+}
+
 function decisionOf(value: unknown, index: number): RouteDecision {
   const input = record(value, `decisions[${index}]`)
   const signalId = input.signal_id
@@ -73,12 +91,14 @@ function decisionOf(value: unknown, index: number): RouteDecision {
       const scope = text('scope')
       if (!title?.trim() || !scope?.trim()) throw new ToolInputError(`decisions[${index}]: accept needs a title and a scope`)
       const ack = text('ack')
-      return { signalId, outcome: 'accept', title, scope, ...(ack?.trim() ? { ack } : {}) }
+      const judgements = judgementsOf(input.judgements, index)
+      return { signalId, outcome: 'accept', title, scope, ...(ack?.trim() ? { ack } : {}), ...(judgements.length ? { judgements } : {}) }
     }
     case 'ignore': {
       const reason = text('reason')
       if (!reason?.trim()) throw new ToolInputError(`decisions[${index}]: ignore needs a reason`)
-      return { signalId, outcome: 'ignore', reason }
+      const judgements = judgementsOf(input.judgements, index)
+      return { signalId, outcome: 'ignore', reason, ...(judgements.length ? { judgements } : {}) }
     }
     case 'stop': {
       const workId = text('work_id')
@@ -145,6 +165,16 @@ export function deskRouteTools(deskOf: () => DeskService) {
                     ack: { type: 'string', description: 'accept: a short reply posted where the request came from. Omit to post nothing.' },
                     reason: { type: 'string', description: 'ignore and stop: why.' },
                     work_id: { type: 'string', description: 'stop: the Work to stop.' },
+                    judgements: {
+                      type: 'array',
+                      description: 'Inferred signals: each written rule the Desk listed, whether it applies and why. An accept needs one that applies.',
+                      items: {
+                        type: 'object',
+                        properties: { rule_id: { type: 'string' }, applies: { type: 'boolean' }, why: { type: 'string' } },
+                        required: ['rule_id', 'applies', 'why'],
+                        additionalProperties: false,
+                      },
+                    },
                   },
                   required: ['signal_id', 'outcome'],
                   additionalProperties: false,
