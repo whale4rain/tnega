@@ -3,10 +3,13 @@ import type { DeskService, ReportKind } from '@tnega/desk'
 import { ToolInputError, record, type ToolApproval } from '@tnega/tools'
 
 /**
- * A Work thread's Desk tools (docs/plans/super-agent-backend.md §6):
+ * A Work thread's Desk tools (docs/plans/super-agent-backend.md §7):
  * `work_ack` posts a short acknowledgement where the request came from;
- * `work_report` says where the Work stands, and can post a reply. Replies go
- * through the Desk's ordered outbox, never straight to the platform.
+ * `work_report` says where the Work stands, can post a reply, and names the
+ * pull request the Work opened; `topic_follow` and `topic_unrelated` change
+ * what the Work hears; `signal_hand_back` gives a message beyond the
+ * Mandate to the Desk's Gate. Replies go through the Desk's ordered outbox,
+ * never straight to the platform.
  *
  * A project extension, like `@tnega/tool-desk-route`: threads of a Desk see
  * these tools; a thread that runs no Work gets an error from them.
@@ -32,6 +35,13 @@ function optionalText(input: Record<string, unknown>, name: string): string | un
   if (value === undefined) return undefined
   if (typeof value !== 'string') throw new ToolInputError(`${name} must be a string`)
   return value.trim() || undefined
+}
+
+function flag(input: Record<string, unknown>, name: string): boolean {
+  const value = input[name]
+  if (value === undefined) return false
+  if (typeof value !== 'boolean') throw new ToolInputError(`${name} must be true or false`)
+  return value
 }
 
 /**
@@ -76,6 +86,7 @@ export function workTools(deskOf: () => DeskService) {
               text: { type: 'string', minLength: 1, description: 'For the Desk: what happened, in a sentence or two.' },
               question: { type: 'string', description: 'waiting: the question that needs an answer.' },
               reply: { type: 'string', description: 'A message for the person who asked, posted where they asked.' },
+              pr: { type: 'string', description: 'The pull request this Work opened (its link). The Desk follows it: reviews, comments and failed checks reach you, and the Work ends when it is merged or closed.' },
             },
             required: ['kind', 'text'],
             additionalProperties: false,
@@ -88,10 +99,78 @@ export function workTools(deskOf: () => DeskService) {
           if (!text) throw new ToolInputError('text must not be empty')
           const question = optionalText(value, 'question')
           const reply = optionalText(value, 'reply')
+          const pr = optionalText(value, 'pr')
           const view = await desk.report(deskId, caller(options.agentId), {
-            kind: value.kind, text, ...(question ? { question } : {}), ...(reply ? { reply } : {}),
+            kind: value.kind, text, ...(question ? { question } : {}), ...(reply ? { reply } : {}), ...(pr ? { pr } : {}),
           })
-          return `Reported. The Work is ${view.stage}${reply ? '; the reply is queued and posted in order' : ''}.`
+          return `Reported. The Work is ${view.stage}${reply ? '; the reply is queued and posted in order' : ''}${pr ? '; the Desk follows the pull request' : ''}.`
+        },
+      })
+      tools.register({
+        approval: deskOnly,
+        schema: {
+          name: 'topic_follow',
+          description: 'Follow another conversation (a pull request or issue link, or #12) so its new messages reach this Work. opened: this Work opened it, and the Work ends when it is merged or closed. context: only listen; a person writing there cannot restart the Work once it ends.',
+          parameters: {
+            type: 'object',
+            properties: {
+              topic: { type: 'string', minLength: 1, description: 'A link, owner/name#12 or #12.' },
+              opened: { type: 'boolean' },
+              context: { type: 'boolean' },
+            },
+            required: ['topic'],
+            additionalProperties: false,
+          },
+        },
+        async execute(input, options) {
+          const value = record(input)
+          const topic = optionalText(value, 'topic')
+          if (!topic) throw new ToolInputError('topic must not be empty')
+          const opened = flag(value, 'opened')
+          const context = flag(value, 'context')
+          if (opened && context) throw new ToolInputError('a conversation this Work opened is not only context')
+          const follow = await desk.follow(deskId, caller(options.agentId), { ref: topic, opened, context })
+          return `Following ${topic}${follow.own ? ' as this Work\'s own' : follow.context ? ' for context' : ''}.`
+        },
+      })
+      tools.register({
+        approval: deskOnly,
+        schema: {
+          name: 'topic_unrelated',
+          description: 'Stop following a conversation that turned out not to be this Work\'s business. Not the one the Work was asked on.',
+          parameters: { type: 'object', properties: { topic: { type: 'string', minLength: 1, description: 'The link or reference it was followed by.' } }, required: ['topic'], additionalProperties: false },
+        },
+        async execute(input, options) {
+          const topic = optionalText(record(input), 'topic')
+          if (!topic) throw new ToolInputError('topic must not be empty')
+          await desk.unrelated(deskId, caller(options.agentId), topic)
+          return `No longer following ${topic}.`
+        },
+      })
+      tools.register({
+        approval: deskOnly,
+        schema: {
+          name: 'signal_hand_back',
+          description: 'Hand a message you received back to the Desk because it asks for something beyond this Work\'s mandate. The Desk\'s coordinator decides it as a new request. Each message can be handed back once.',
+          parameters: {
+            type: 'object',
+            properties: {
+              signal_id: { type: 'string', minLength: 1, description: 'The signal id shown with the message.' },
+              reason: { type: 'string', minLength: 1, description: 'Why it is beyond the mandate, in a sentence.' },
+            },
+            required: ['signal_id', 'reason'],
+            additionalProperties: false,
+          },
+        },
+        async execute(input, options) {
+          const value = record(input)
+          const signalId = optionalText(value, 'signal_id')
+          const reason = optionalText(value, 'reason')
+          if (!signalId || !reason) throw new ToolInputError('signal_id and reason must not be empty')
+          const disposition = await desk.handBack(deskId, caller(options.agentId), signalId, reason)
+          if (disposition.kind === 'queued') return 'Handed back: the coordinator will decide it as a new request.'
+          if (disposition.kind === 'fanned-out') return 'Handed back: another Work that follows the same conversation has it.'
+          return 'Handed back; the Desk\'s Policy does not let that person or bot start work, so nothing more happens.'
         },
       })
     },

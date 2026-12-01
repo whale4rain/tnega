@@ -81,3 +81,16 @@ export function commentWebhook(secret: string, input: { repo: string; number: nu
     body,
   }
 }
+
+/** Any signed webhook as GitHub sends it: the event name and its payload. */
+export function eventWebhook(secret: string, event: string, payload: Record<string, unknown>) {
+  const body = Buffer.from(JSON.stringify(payload))
+  return {
+    headers: {
+      'x-github-event': event,
+      'x-hub-signature-256': `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`,
+      'content-type': 'application/json',
+    },
+    body,
+  }
+}

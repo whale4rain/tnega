@@ -607,6 +607,33 @@ plan above:
 Done when: a review comment on the Work's PR produces a new commit without a
 coordinator turn, and merging the PR ends the Work as merged.
 
+**Status (2026-12-01): built**, tested against the mock GitHub server and end
+to end (a scripted thread answers a review on its pull request with no
+coordinator turn; the merge ends the Work `merged`). Where the build differs:
+
+- A Work follows a pull request when its thread names it (`work_report`'s
+  `pr`, or `topic_follow` with `opened`), not by matching its branch: a box
+  thread's branch name is not known to the Desk. The brief tells the thread
+  to name it.
+- CI Signals are failed check runs only (`failure`, `timed_out`,
+  `action_required`, `startup_failure`), from the CI app as a bot, on each
+  pull request of the repository the run lists. Green runs are not sent, so
+  a Work is not woken by every passing check.
+- A close is a Signal with a `topicState` (`merged`, `closed`, `open`), stored
+  once like any Signal and never gated or delivered as words. It ends the
+  Works whose own pull requests are now all closed (`merged` wins over
+  `closed`), and a Work that opened none when its origin issue closes. A
+  reopen ends and resumes nothing. A Work ended from outside its thread
+  (stopped, merged, closed) has its thread stopped.
+- Hand back works on a person's message that reached the Work (a fanned-out
+  Signal), once per Signal; the coordinator sees which Work handed it back
+  and why. `topic_unrelated` drops a Follow, never the origin Topic's.
+- An Input is read when its Box delivery is acknowledged (checked before the
+  next delivery) or when the thread reports after it was delivered.
+- `project-pr-state` was never used by Desk Works; nothing to remove.
+- Also fixed: a Work's first Input took the platform's time and later ones
+  the Desk's, so a clock skew could flip the stage table; all use the Desk's.
+
 ### SA3 Your conversation and the Desk view · 2 PRs · ~1 week (with a frontend thread)
 
 - Your one conversation is the Desk's main timeline; the canvas's seven

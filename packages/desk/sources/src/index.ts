@@ -1,5 +1,5 @@
 import { Service, type Context } from '@tnega/core'
-import type { ReplyPath, SignalInput, SourceRecord } from '@tnega/desk'
+import type { ReplyPath, SignalInput, SourceRecord, TopicRef } from '@tnega/desk'
 
 declare module '@tnega/core' {
   interface ServiceMap {
@@ -45,6 +45,12 @@ export interface SourceKind {
   /** Whether this kind takes webhooks; a Source of it gets a hook URL and secret. */
   webhooks: boolean
   webhook?(source: SourceRecord, request: WebhookRequest): Promise<WebhookResult>
+  /**
+   * Reads a reference a Work's thread gives to follow a Topic (a link, `#12`)
+   * into this Source's Topic; `undefined` when the reference is not this
+   * Source's (another repository, another platform).
+   */
+  topicRef?(source: SourceRecord, ref: string): TopicRef | undefined
   /** Writes one message to a Topic's reply path. Throws on a passing failure; it is retried. */
   send(source: SourceRecord, path: ReplyPath, message: OutgoingMessage): Promise<SendResult>
 }

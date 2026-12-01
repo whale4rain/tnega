@@ -75,7 +75,9 @@ export function workBrief(view: WorkView, inputs: WorkView['work']['inputs']): s
     ...inputs.map(input => input.text),
     '',
     'Use work_ack to post a short acknowledgement where the request came from if one would help and none was posted yet. '
+    + 'If you open a pull request, give its link as pr in work_report (or call topic_follow with opened): its reviews, comments and failed checks then reach you here, and the Work ends when it is merged or closed. '
     + 'When you are done, call work_report with kind "ready" and the reply to post back; if you need an answer first, call it with kind "waiting" and the question. '
+    + 'If a later message asks for something beyond the mandate, hand it back with signal_hand_back instead of doing it. '
     + 'Replies leave only through these tools.',
   ].join('\n')
 }
@@ -169,6 +171,7 @@ class DeskThreads {
     if (!waiting.length) return
     const project = await this.project(deskId)
     if (!project) throw new Error(`the Desk's project ${deskId} is gone`)
+    await this.syncRead(project, deskId, view, threadId)
     try {
       await this.sendInputs(project, threadId, waiting)
     } catch (error) {
@@ -184,6 +187,17 @@ class DeskThreads {
     const host = await this.config.host(desk.workspace)
     if (!await host.get(deskId)) return
     await host.stopThread(deskId, threadId)
+  }
+
+  /** Inputs the thread acknowledged in its Box since the last look are read. */
+  private async syncRead(project: DeskProject, deskId: string, view: WorkView, threadId: string): Promise<void> {
+    const read: string[] = []
+    for (const input of view.work.inputs) {
+      if (input.deliveredAt === undefined || input.readAt !== undefined) continue
+      const delivery = await project.box.delivery(messageId('input', input.id), agentAddress(threadId))
+      if (delivery?.status === 'acked') read.push(input.id)
+    }
+    await this.ctx.get('desk').inputsRead(deskId, view.work.id, read)
   }
 
   private async sendInputs(project: DeskProject, threadId: string, inputs: WorkView['work']['inputs']): Promise<void> {

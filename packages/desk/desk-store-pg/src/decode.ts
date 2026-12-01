@@ -25,6 +25,7 @@ import type {
   SourceRecord,
   Strength,
   Topic,
+  TopicState,
   Work,
   WorkEndOutcome,
   WorkInput,
@@ -98,6 +99,7 @@ function record(o: Obj, key: string): Readonly<Record<string, unknown>> {
   return value === undefined || value === null ? {} : obj(value, key)
 }
 
+const TOPIC_STATES: readonly TopicState[] = ['merged', 'closed', 'open']
 const STRENGTHS: readonly Strength[] = ['explicit', 'inferred']
 const ADDRESSED: readonly SignalAddressed[] = ['mention', 'direct']
 
@@ -205,10 +207,14 @@ const OUTCOMES: readonly DecisionOutcome[] = ['accept', 'ignore', 'stop', 'unava
 
 export function disposition(value: unknown): Disposition {
   const o = obj(value, 'disposition')
-  const kind = oneOf(o, 'kind', ['filtered', 'queued', 'fanned-out', 'decided'])
+  const kind = oneOf(o, 'kind', ['filtered', 'queued', 'fanned-out', 'decided', 'topic-state'])
   if (kind === 'filtered') return { kind, reason: str(o, 'reason') }
-  if (kind === 'queued') return { kind, strength: oneOf(o, 'strength', STRENGTHS) }
+  if (kind === 'queued') {
+    const back = o.handedBack ? obj(o.handedBack, 'handedBack') : undefined
+    return { kind, strength: oneOf(o, 'strength', STRENGTHS), ...(back ? { handedBack: { workId: str(back, 'workId'), reason: str(back, 'reason') } } : {}) }
+  }
   if (kind === 'fanned-out') return { kind, workIds: strings(o, 'workIds') }
+  if (kind === 'topic-state') return { kind, state: oneOf(o, 'state', TOPIC_STATES), workIds: strings(o, 'workIds') }
   return { kind, decisionId: str(o, 'decisionId'), outcome: oneOf(o, 'outcome', OUTCOMES) }
 }
 
@@ -242,9 +248,11 @@ function input(value: unknown): WorkInput {
   const o = obj(value, 'input')
   const signalId = optStr(o, 'signalId')
   const deliveredAt = optNum(o, 'deliveredAt')
+  const readAt = optNum(o, 'readAt')
   return {
     id: str(o, 'id'), kind: oneOf(o, 'kind', INPUT_KINDS), ...(signalId !== undefined ? { signalId } : {}),
     text: str(o, 'text'), at: num(o, 'at'), ...(deliveredAt !== undefined ? { deliveredAt } : {}),
+    ...(readAt !== undefined ? { readAt } : {}),
   }
 }
 
@@ -268,6 +276,7 @@ export function work(value: unknown): Work {
     ...(ask ? { ask: { question: str(ask, 'question'), at: num(ask, 'at') } } : {}),
     ...(o.latestReport ? { latestReport: report(o.latestReport) } : {}),
     ...(delivery ? { delivery: { error: str(delivery, 'error'), at: num(delivery, 'at') } } : {}),
+    ...(o.handedBack ? { handedBack: strings(o, 'handedBack') } : {}),
     ...(ended ? { ended: { at: num(ended, 'at'), by: str(ended, 'by'), outcome: oneOf(ended, 'outcome', END_OUTCOMES), ...(reason !== undefined ? { reason } : {}) } } : {}),
     createdAt: num(o, 'createdAt'),
   }

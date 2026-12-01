@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { Context } from '@tnega/core'
-import type { ReplyPath, SignalInput, SourceRecord, TopicRef } from '@tnega/desk'
+import type { ReplyPath, SignalInput, SourceRecord, TopicRef, TopicState } from '@tnega/desk'
 import type { OutgoingMessage, SendResult, SourceKind, WebhookRequest, WebhookResult } from '@tnega/desk-sources'
 
 /**
@@ -9,8 +9,11 @@ import type { OutgoingMessage, SendResult, SourceKind, WebhookRequest, WebhookRe
  * (the Topic), and replies are issue comments. It talks to GitHub's REST
  * API, so a test points the plugin's `apiBase` option at a mock server.
  *
- * Webhooks first (SA1). Polling the notifications API for servers with no
- * public URL, pull request closes and CI follow in SA2.
+ * Webhooks only: comments, reviews, opened issues and pull requests are
+ * Signals; a pull request merged or closed and an issue closed or reopened
+ * change their Topic's state (which ends the Works that own it); a failed
+ * check run is a Signal from the CI app on each pull request it ran for.
+ * Polling the notifications API for servers with no public URL comes later.
  */
 
 export type GithubSourceConfig = {
@@ -113,11 +116,56 @@ function time(value: string | undefined): number {
   return Number.isFinite(at) ? at : Date.now()
 }
 
+/** Check-run outcomes that need someone to look: a red build, not a skipped one. */
+const FAILED_CHECKS = new Set(['failure', 'timed_out', 'action_required', 'startup_failure'])
+
+function prTopic(source: SourceRecord, config: GithubSourceConfig, number: number, title?: string): TopicRef {
+  return {
+    externalKey: `pr/${number}`,
+    ...(title ? { title } : {}),
+    url: `https://github.com/${config.repo}/pull/${number}`,
+    replyPath: { sourceId: source.id, address: { repo: config.repo, number } },
+  }
+}
+
+/** A failed check run: one Signal from the CI app, on every pull request of this repository it ran for. */
+function checkRunSignals(source: SourceRecord, config: GithubSourceConfig, body: Obj | undefined): SignalInput[] {
+  const run = obj(body?.check_run)
+  const conclusion = str(run, 'conclusion')
+  const id = num(run, 'id')
+  if (!run || id === undefined || !conclusion || !FAILED_CHECKS.has(conclusion)) return []
+  const pulls = Array.isArray(run.pull_requests) ? run.pull_requests.map(obj) : []
+  const topics = pulls.flatMap(pull => {
+    const number = num(pull, 'number')
+    // A run can list pull requests of other repositories (forks); only this one's are its Topics.
+    const baseRepo = str(obj(obj(pull?.base)?.repo), 'url')
+    if (number === undefined || (baseRepo !== undefined && !baseRepo.toLowerCase().endsWith(`/repos/${config.repo.toLowerCase()}`))) return []
+    return [prTopic(source, config, number)]
+  })
+  if (topics.length === 0) return []
+  const app = obj(run.app)
+  const appName = str(app, 'name') ?? 'CI'
+  const sha = str(run, 'head_sha')?.slice(0, 7)
+  const url = str(run, 'html_url') ?? str(run, 'details_url')
+  const text = [`Check "${str(run, 'name') ?? 'check'}" ended ${conclusion.replace(/_/g, ' ')}${sha ? ` on ${sha}` : ''}.`, str(obj(run.output), 'title'), str(obj(run.output), 'summary')]
+    .filter(Boolean).join('\n')
+  return [{
+    externalId: `check-run:${id}:${conclusion}`,
+    at: time(str(run, 'completed_at')),
+    actor: { id: str(app, 'slug') ?? 'ci', name: appName, bot: true },
+    body: { text, ...(url ? { url } : {}) },
+    topics,
+    meta: { event: 'check_run', action: 'completed', conclusion },
+  }]
+}
+
 /**
  * The Signals one GitHub event makes, before the Gate. Exported for tests:
- * `issue_comment` and `pull_request_review_comment` (created) and `issues`
- * (opened) on the configured repository. The agent account's own messages
- * and every other event give none.
+ * `issue_comment`, `pull_request_review_comment` (created) and
+ * `pull_request_review` (submitted) are messages; `issues` and `pull_request`
+ * opened are messages too, and closed or reopened change their Topic's state;
+ * `check_run` completed with a failure is a message from the CI app. The
+ * agent account's own messages and every other event give none.
  */
 export function signalsFromEvent(source: SourceRecord, event: string, payload: unknown): SignalInput[] {
   const config = githubConfig(source.config)
@@ -125,36 +173,57 @@ export function signalsFromEvent(source: SourceRecord, event: string, payload: u
   const repo = str(obj(body?.repository), 'full_name')
   if (!repo || repo.toLowerCase() !== config.repo.toLowerCase()) return []
   const action = str(body, 'action')
+  if (event === 'check_run') return action === 'completed' ? checkRunSignals(source, config, body) : []
   let issue: Obj | undefined
   let item: Obj | undefined
   let externalId: string | undefined
   let text: string
+  let topicState: TopicState | undefined
+  let actorUser: Obj | undefined
   if (event === 'issue_comment' && action === 'created') {
     issue = obj(body?.issue)
     item = obj(body?.comment)
     externalId = `comment:${String(num(item, 'id'))}`
     text = str(item, 'body') ?? ''
   } else if (event === 'pull_request_review_comment' && action === 'created') {
-    issue = obj(body?.pull_request)
-    if (issue) issue = { ...issue, pull_request: {} }
+    issue = pullAsIssue(obj(body?.pull_request))
     item = obj(body?.comment)
     externalId = `review-comment:${String(num(item, 'id'))}`
     text = str(item, 'body') ?? ''
-  } else if (event === 'issues' && action === 'opened') {
-    issue = obj(body?.issue)
+  } else if (event === 'pull_request_review' && action === 'submitted') {
+    issue = pullAsIssue(obj(body?.pull_request))
+    item = obj(body?.review)
+    externalId = `review:${String(num(item, 'id'))}`
+    const state = str(item, 'state')?.toLowerCase().replace(/_/g, ' ')
+    // An approval with no words is still news to the Work.
+    text = str(item, 'body')?.trim() || `Review: ${state ?? 'submitted'}.`
+    if (state === 'commented' && !str(item, 'body')?.trim()) return []
+    item = item ? { ...item, created_at: str(item, 'submitted_at') } : item
+  } else if ((event === 'issues' || event === 'pull_request') && action === 'opened') {
+    issue = event === 'issues' ? obj(body?.issue) : pullAsIssue(obj(body?.pull_request))
     item = issue
-    externalId = `issue:${String(num(issue, 'id'))}:opened`
+    externalId = `${event === 'issues' ? 'issue' : 'pull'}:${String(num(issue, 'id'))}:opened`
     text = [str(issue, 'title'), str(issue, 'body')].filter(Boolean).join('\n\n')
+  } else if ((event === 'issues' || event === 'pull_request') && (action === 'closed' || action === 'reopened')) {
+    issue = event === 'issues' ? obj(body?.issue) : pullAsIssue(obj(body?.pull_request))
+    const merged = event === 'pull_request' && obj(body?.pull_request)?.merged === true
+    topicState = action === 'reopened' ? 'open' : merged ? 'merged' : 'closed'
+    // The one who did it is the event's sender; the item is the issue itself.
+    actorUser = obj(body?.sender)
+    item = issue ? { ...issue, created_at: str(issue, merged ? 'merged_at' : action === 'closed' ? 'closed_at' : 'updated_at') } : issue
+    // Closed, reopened and closed again are three changes: the time keeps them apart.
+    externalId = `${event === 'issues' ? 'issue' : 'pull'}:${String(num(issue, 'id'))}:${topicState}:${str(item, 'created_at') ?? ''}`
+    text = `${topicState === 'open' ? 'Reopened' : topicState === 'merged' ? 'Merged' : 'Closed'} ${event === 'issues' ? 'issue' : 'pull request'} #${String(num(issue, 'number'))}.`
   } else {
     return []
   }
-  const actor = actorOf(obj(item?.user))
+  const actor = actorOf(actorUser ?? obj(item?.user))
   const topic = topicFor(source, issue, config)
-  if (!actor || !topic || !externalId || externalId.endsWith(':undefined')) return []
-  // Its own words never come back in as requests.
-  if (actor.id.toLowerCase() === config.account.toLowerCase()) return []
+  if (!actor || !topic || !externalId || externalId.includes(':undefined')) return []
+  // Its own words never come back in as requests; its own merge or close still changes the Topic.
+  if (!topicState && actor.id.toLowerCase() === config.account.toLowerCase()) return []
   const url = str(item, 'html_url')
-  const addressed = mentions(text, config.account) ? 'mention' as const : undefined
+  const addressed = !topicState && mentions(text, config.account) ? 'mention' as const : undefined
   return [{
     externalId,
     at: time(str(item, 'created_at')),
@@ -162,8 +231,33 @@ export function signalsFromEvent(source: SourceRecord, event: string, payload: u
     ...(addressed ? { addressed } : {}),
     body: { text, ...(url ? { url } : {}) },
     topics: [topic],
+    ...(topicState ? { topicState } : {}),
     meta: { event, ...(action ? { action } : {}) },
   }]
+}
+
+function pullAsIssue(pull: Obj | undefined): Obj | undefined {
+  return pull ? { ...pull, pull_request: {} } : undefined
+}
+
+/**
+ * A reference a Work's thread gives: a link to an issue or pull request of
+ * this repository, `owner/name#12`, or `#12` (read as a pull request, since a
+ * Work follows the ones it opens).
+ */
+export function githubTopicRef(source: SourceRecord, ref: string): TopicRef | undefined {
+  const config = githubConfig(source.config)
+  const value = ref.trim()
+  const link = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(pull|issues)\/(\d+)(?:[/?#].*)?$/i.exec(value)
+  const short = /^(?:([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+))?#(\d+)$/.exec(value)
+  const repo = link?.[1] ?? short?.[1] ?? config.repo
+  const number = Number(link?.[3] ?? short?.[2])
+  if ((!link && !short) || !Number.isSafeInteger(number) || number <= 0) return undefined
+  if (repo.toLowerCase() !== config.repo.toLowerCase()) return undefined
+  if (link?.[2]?.toLowerCase() === 'issues') {
+    return { externalKey: `issue/${number}`, url: `https://github.com/${config.repo}/issues/${number}`, replyPath: { sourceId: source.id, address: { repo: config.repo, number } } }
+  }
+  return prTopic(source, config, number)
 }
 
 function githubKind(options: SourceGithubOptions): SourceKind {
@@ -175,6 +269,7 @@ function githubKind(options: SourceGithubOptions): SourceKind {
     webhooks: true,
     validate: githubConfig,
     name: config => githubConfig(config).repo,
+    topicRef: githubTopicRef,
     async webhook(source: SourceRecord, request: WebhookRequest): Promise<WebhookResult> {
       if (!source.hookSecret || !validSignature(source.hookSecret, request.body, request.headers['x-hub-signature-256'])) {
         return { kind: 'reject', status: 401, reason: 'bad signature' }

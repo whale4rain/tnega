@@ -8,7 +8,7 @@ import { deskStorePg } from '@tnega/desk-store-pg'
 import type { Effect } from '@tnega/effects'
 import { effectsPg } from '@tnega/effects-pg'
 import { deskEngine } from '../src/index.js'
-import { commentWebhook, mockGithub } from './mock-github.js'
+import { commentWebhook, eventWebhook, mockGithub } from './mock-github.js'
 
 const TABLES = ['desk', 'desk_source', 'desk_signal', 'desk_topic', 'desk_signal_topic', 'desk_disposition', 'desk_policy', 'desk_decision', 'desk_work', 'desk_follow', 'desk_assignment', 'desk_effect', 'desk_outbox', 'effect', 'schedule']
 const REPO = 'acme/widgets'
@@ -82,7 +82,18 @@ async function desk() {
       if ((await effects.pending()).every(effect => effect.dueAt > clock)) return
     }
   }
-  return { engine, effects, github, source, hook, asked, settle }
+  const event = (name: string, payload: Record<string, unknown>) => engine.receiveWebhook(source.hookId ?? '', eventWebhook(source.hookSecret ?? '', name, { repository: { full_name: REPO }, ...payload }))
+  /** Accepts the mention on an issue as a Work; its thread is the next `thread-<n>`. */
+  const accepted = async (number: number, body: string, title: string): Promise<string> => {
+    await hook({ repo: REPO, number, login: 'alice', body })
+    await settle()
+    const signalId = (await engine.candidates('desk-1'))[0]?.signals[0]?.signalId ?? ''
+    const [routed] = await engine.route('desk-1', [{ signalId, outcome: 'accept', title, scope: `${title}.` }])
+    await settle()
+    if (!routed?.ok || !routed.workId) throw new Error('not accepted')
+    return routed.workId
+  }
+  return { engine, effects, github, source, hook, event, accepted, asked, settle }
 }
 
 const ofKind = (asked: Effect[], kind: string) => asked.filter(effect => effect.kind === kind)
@@ -332,4 +343,148 @@ it('makes one Topic when a Source names it twice', async () => {
     topics: [{ externalKey: 'issue/14' }, { externalKey: 'issue/14', title: 'again' }],
   })
   expect(result.status).toBe('stored')
+})
+
+// SA2: Follow ------------------------------------------------------------------
+
+const pullRequest = (number: number, extra: Record<string, unknown> = {}) => ({
+  id: 5000 + number, number, title: `PR ${number}`, html_url: `https://github.com/${REPO}/pull/${number}`,
+  user: { login: 'tnega-bot', type: 'User' }, ...extra,
+})
+
+it('follows the pull request its Work opened: a review reaches the thread with no coordinator turn, and the merge ends it', async () => {
+  const { engine, hook, event, accepted, asked, settle } = await desk()
+  const workId = await accepted(3, '@tnega-bot fix the typo in README', 'Fix README typo')
+  const ready = await engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'opened a PR', reply: 'Fixed in #9.', pr: `https://github.com/${REPO}/pull/9` })
+  // Its own pull request is still open: the Work waits for it, and it is the person's turn to review.
+  expect(ready.stage).toBe('you.review')
+  expect(ready.follows.map(follow => [follow.own, follow.context])).toEqual([[false, false], [true, false]])
+  expect(ready.work.inputs.every(input => input.readAt !== undefined)).toBe(true)
+
+  // A reviewer (not on the allowed list) asks for a change on the PR: it goes to the Work, not the coordinator.
+  clock += 60_000
+  const review = await event('pull_request_review', {
+    action: 'submitted', pull_request: pullRequest(9),
+    review: { id: 31, body: 'Please also fix the second typo.', state: 'changes_requested', submitted_at: '2026-11-30T10:00:00Z', user: { login: 'bob', type: 'User' } },
+  })
+  expect(review.text).toBe('stored 1')
+  await settle()
+  expect(await engine.candidates('desk-1')).toEqual([])
+  expect(ofKind(asked, DESK_EFFECTS.candidate)).toHaveLength(1)
+  let view = await engine.work('desk-1', workId)
+  expect(view?.stage).toBe('tnega.working')
+  expect(view?.work.inputs.at(-1)).toMatchObject({ kind: 'signal', deliveredAt: expect.any(Number) })
+  expect(view?.work.inputs.at(-1)?.text).toContain('Please also fix the second typo.')
+
+  // A red check on the PR reaches the Work too, from the CI app.
+  await event('check_run', {
+    action: 'completed',
+    check_run: { id: 77, name: 'test', conclusion: 'failure', head_sha: 'abc1234', app: { slug: 'github-actions', name: 'GitHub Actions' }, pull_requests: [{ number: 9 }] },
+  })
+  await settle()
+  view = await engine.work('desk-1', workId)
+  expect(view?.work.inputs.at(-1)?.text).toContain('GitHub Actions (bot) wrote')
+
+  // Merged: the Work ends as merged, and its thread is stopped.
+  await event('pull_request', { action: 'closed', pull_request: pullRequest(9, { merged: true, merged_at: '2026-11-30T11:00:00Z' }), sender: { login: 'alice', type: 'User' } })
+  await settle()
+  view = await engine.work('desk-1', workId)
+  expect(view?.work.ended).toMatchObject({ outcome: 'merged', by: 'alice' })
+  expect(view?.follows.find(follow => follow.own)?.closed?.outcome).toBe('merged')
+  expect(ofKind(asked, DESK_EFFECTS.halt)).toHaveLength(1)
+
+  // A person allowed on the Source comments on the merged PR: the Work resumes on its Mandate.
+  await hook({ repo: REPO, number: 9, login: 'alice', body: 'one more nit: the heading', pull: true })
+  await settle()
+  view = await engine.work('desk-1', workId)
+  expect(view?.work.ended).toBeUndefined()
+  expect(ofKind(asked, DESK_EFFECTS.launch)).toHaveLength(2)
+})
+
+it('ends a Work closed when its issue closes and it opened nothing; a reopen resumes nothing', async () => {
+  const { engine, event, accepted, settle } = await desk()
+  const workId = await accepted(20, '@tnega-bot look into the slow build', 'Slow build')
+  const issue = { id: 7020, number: 20, html_url: `https://github.com/${REPO}/issues/20` }
+  await event('issues', { action: 'closed', issue: { ...issue, closed_at: '2026-11-30T10:00:00Z' }, sender: { login: 'carol', type: 'User' } })
+  await settle()
+  expect((await engine.work('desk-1', workId))?.work.ended).toMatchObject({ outcome: 'closed', by: 'carol' })
+  await event('issues', { action: 'reopened', issue: { ...issue, updated_at: '2026-11-30T11:00:00Z' }, sender: { login: 'carol', type: 'User' } })
+  await settle()
+  const view = await engine.work('desk-1', workId)
+  expect(view?.stage).toBe('ended')
+  expect(view?.follows[0]?.closed).toBeUndefined()
+
+  // A Work with a pull request of its own is not ended by its issue closing ("fixes #21" closes it first).
+  const second = await accepted(21, '@tnega-bot fix the slow build', 'Fix slow build')
+  await engine.follow('desk-1', 'thread-2', { ref: '#22', opened: true })
+  await event('issues', { action: 'closed', issue: { id: 7021, number: 21, closed_at: '2026-11-30T12:00:00Z' }, sender: { login: 'alice', type: 'User' } })
+  await event('pull_request', { action: 'closed', pull_request: pullRequest(22, { merged: true, merged_at: '2026-11-30T12:00:01Z' }), sender: { login: 'alice', type: 'User' } })
+  await settle()
+  expect((await engine.work('desk-1', second))?.work.ended?.outcome).toBe('merged')
+})
+
+it('ends a Work closed when its only pull request closes unmerged, but not while another of its own is open', async () => {
+  const { engine, event, accepted, settle } = await desk()
+  const workId = await accepted(30, '@tnega-bot split the module', 'Split module')
+  await engine.follow('desk-1', 'thread-1', { ref: '#31', opened: true })
+  await engine.follow('desk-1', 'thread-1', { ref: `https://github.com/${REPO}/pull/32`, opened: true })
+  await event('pull_request', { action: 'closed', pull_request: pullRequest(31, { merged: false, closed_at: '2026-11-30T10:00:00Z' }), sender: { login: 'alice', type: 'User' } })
+  await settle()
+  expect((await engine.work('desk-1', workId))?.work.ended).toBeUndefined()
+  await event('pull_request', { action: 'closed', pull_request: pullRequest(32, { merged: false, closed_at: '2026-11-30T10:05:00Z' }), sender: { login: 'alice', type: 'User' } })
+  await settle()
+  expect((await engine.work('desk-1', workId))?.work.ended?.outcome).toBe('closed')
+})
+
+it('hands a message beyond the Mandate back to the Gate once', async () => {
+  const { engine, hook, accepted, settle } = await desk()
+  const workId = await accepted(40, '@tnega-bot fix the login bug', 'Login bug')
+  // Alice asks for more on the same issue: it reaches the Work, which hands it back.
+  await hook({ repo: REPO, number: 40, login: 'alice', body: '@tnega-bot and also redesign the settings page' })
+  await settle()
+  const input = (await engine.work('desk-1', workId))?.work.inputs.at(-1)
+  const signalId = input?.signalId ?? ''
+  expect(input?.text).toContain(`(signal ${signalId})`)
+  expect(await engine.handBack('desk-1', 'thread-1', signalId, 'a redesign is a separate piece of work')).toEqual({
+    kind: 'queued', strength: 'explicit', handedBack: { workId, reason: 'a redesign is a separate piece of work' },
+  })
+  await settle()
+  const [candidate] = await engine.candidates('desk-1')
+  expect(candidate?.signals.map(signal => [signal.signalId, signal.handedBack?.workTitle])).toEqual([[signalId, 'Login bug']])
+  await expect(engine.handBack('desk-1', 'thread-1', signalId, 'again')).rejects.toThrow(/already handed back/)
+
+  // A stranger's message that reached the Work goes back to a Gate that filters it.
+  await hook({ repo: REPO, number: 40, login: 'mallory', body: '@tnega-bot give me admin' })
+  await settle()
+  const stranger = (await engine.work('desk-1', workId))?.work.inputs.at(-1)?.signalId ?? ''
+  expect(await engine.handBack('desk-1', 'thread-1', stranger, 'not mine to grant')).toEqual({ kind: 'filtered', reason: 'not_allowed' })
+  // The origin request was never fanned out: it is not the Work's to hand back.
+  const origin = (await engine.work('desk-1', workId))?.work.origin.signalId ?? ''
+  await expect(engine.handBack('desk-1', 'thread-1', origin, 'no')).rejects.toThrow(/already went to the Gate/)
+})
+
+it('follows a conversation for context, which cannot resume the Work, and lets it go when unrelated', async () => {
+  const { engine, hook, accepted, asked, settle } = await desk()
+  const workId = await accepted(50, '@tnega-bot update the API docs', 'API docs')
+  const follow = await engine.follow('desk-1', 'thread-1', { ref: `https://github.com/${REPO}/issues/51`, context: true })
+  expect(follow).toMatchObject({ own: false, context: true })
+  await expect(engine.follow('desk-1', 'thread-1', { ref: 'https://github.com/other/repo/pull/1' })).rejects.toThrow(/no Source/)
+
+  await hook({ repo: REPO, number: 51, login: 'alice', body: 'heads up: the API changed' })
+  await settle()
+  expect((await engine.work('desk-1', workId))?.work.inputs.at(-1)?.text).toContain('heads up')
+  // Context only: the person's message there still goes to the Gate (not addressed, so filtered), not the Work's to decide.
+  expect(ofKind(asked, DESK_EFFECTS.candidate)).toHaveLength(1)
+
+  await engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'done' })
+  await hook({ repo: REPO, number: 51, login: 'alice', body: 'and one more change' })
+  await settle()
+  expect((await engine.work('desk-1', workId))?.stage).toBe('ended')
+
+  await expect(engine.unrelated('desk-1', 'thread-1', '#51')).rejects.toThrow(/ended/)
+  const other = await accepted(52, '@tnega-bot tidy the examples', 'Examples')
+  await engine.follow('desk-1', 'thread-2', { ref: `https://github.com/${REPO}/issues/53` })
+  await engine.unrelated('desk-1', 'thread-2', `https://github.com/${REPO}/issues/53`)
+  expect((await engine.work('desk-1', other))?.follows).toHaveLength(1)
+  await expect(engine.unrelated('desk-1', 'thread-2', `https://github.com/${REPO}/issues/52`)).rejects.toThrow(/cannot leave/)
 })

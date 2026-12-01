@@ -16,7 +16,7 @@ import { workspaceProjectStateRoot } from '@tnega/home'
 import { ProjectHost } from '@tnega/project-host'
 import { deskCapability, deskProjectExtensions, type DeskCapabilitySpec } from '@tnega/runtime'
 import { webServer } from '@tnega/web-kit'
-import { commentWebhook, mockGithub } from '../../desk/desk-engine/test/mock-github.js'
+import { commentWebhook, eventWebhook, mockGithub } from '../../desk/desk-engine/test/mock-github.js'
 
 const REPO = 'acme/widgets'
 const PASSWORD = 'correct horse battery'
@@ -50,6 +50,18 @@ const scripted: LLMAdapter = {
       return {
         finishReason: 'tool_calls',
         toolCalls: [{ id: 'route-1', name: 'work_route', arguments: { decisions: [{ signal_id: candidate[1], outcome: 'accept', title: 'Fix flaky test', scope: 'Fix the flaky test in CI.', ack: 'On it, I will look at the flaky test.' }] } }],
+      }
+    }
+    if (names.has('work_report') && typeof last?.content === 'string' && last.content.includes('[Desk: new message for your Work]')) {
+      return {
+        finishReason: 'tool_calls',
+        toolCalls: [{ id: 'report-2', name: 'work_report', arguments: { kind: 'ready', text: 'Addressed the review.', reply: 'Done: renamed the helper in a new commit.' } }],
+      }
+    }
+    if (names.has('work_report') && seen.includes('and open a PR')) {
+      return {
+        finishReason: 'tool_calls',
+        toolCalls: [{ id: 'report-1', name: 'work_report', arguments: { kind: 'ready', text: 'Opened a pull request.', reply: 'Opened #8.', pr: `https://github.com/${REPO}/pull/8` } }],
       }
     }
     if (names.has('work_report') && seen.includes('[Desk work ')) {
@@ -204,3 +216,50 @@ it('gives each signed-in person their own Desk, owners included', async () => {
   // A member still cannot reach the rest of the owners' API.
   expect((await fetch(`${url}/api/terminals`, { headers: { authorization: `Bearer ${ben}` } })).status).toBe(403)
 }, 40_000)
+
+it('takes a review on the Work\'s pull request straight to its thread, and ends the Work when the pull request merges', async () => {
+  const { root, url, github, signIn, hostFor } = await server()
+  const desk = root.get('desk')
+  const nora = await signIn('nora', 'member')
+  const as = (token: string) => ({ authorization: `Bearer ${token}`, 'content-type': 'application/json' })
+  const { desk: record, policy } = await fetch(`${url}/api/desk`, { headers: as(nora) }).then(response => response.json()) as { desk: { id: string; workspace: string }; policy: { version: number } }
+  const added = await fetch(`${url}/api/desk/sources`, { method: 'POST', headers: as(nora), body: JSON.stringify({ kind: 'github', config: { repo: REPO, account: 'tnega-bot' } }) })
+  const { source, hookSecret } = await added.json() as { source: { id: string; hookPath: string }; hookSecret: string }
+  await fetch(`${url}/api/desk/policy`, { method: 'PUT', headers: as(nora), body: JSON.stringify({ expectedVersion: policy.version, policy: { acceptMode: 'observe', rules: [], sources: { [source.id]: { allowed: ['alice'], bots: [] } } } }) })
+  const deliver = async (hook: { headers: Record<string, string>; body: Buffer }) => {
+    const answer = await fetch(`${url}${source.hookPath}`, { method: 'POST', headers: hook.headers, body: hook.body })
+    expect(answer.status).toBe(202)
+  }
+  const pull = { id: 5008, number: 8, title: 'Fix typo', html_url: `https://github.com/${REPO}/pull/8`, user: { login: 'tnega-bot', type: 'User' } }
+
+  await deliver(commentWebhook(hookSecret, { repo: REPO, number: 9, login: 'alice', body: '@tnega-bot fix the typo in README and open a PR' }))
+  await expect.poll(async () => {
+    await desk.due()
+    return github.comments.map(comment => comment.body)
+  }, { timeout: 20_000, interval: 50 }).toEqual(['On it, I will look at the flaky test.', 'Opened #8.'])
+  const [opened] = await desk.works(record.id)
+  expect(opened?.stage).toBe('you.review')
+
+  // A reviewer asks for a change on the pull request: the thread answers, with no coordinator turn.
+  await deliver(eventWebhook(hookSecret, 'pull_request_review', {
+    action: 'submitted', repository: { full_name: REPO }, pull_request: pull,
+    review: { id: 61, body: 'Please rename the helper.', state: 'changes_requested', submitted_at: new Date().toISOString(), user: { login: 'bob', type: 'User' } },
+  }))
+  await expect.poll(async () => {
+    await desk.due()
+    return github.comments.map(comment => comment.body).at(-1)
+  }, { timeout: 20_000, interval: 50 }).toBe('Done: renamed the helper in a new commit.')
+  const project = await (await hostFor(record.workspace)).mount(record.id)
+  const timeline = await project.box.timeline()
+  expect(timeline.filter(envelope => envelope.kind === 'signal' && envelope.placement.kind === 'main')).toHaveLength(1)
+  expect(timeline.filter(envelope => envelope.kind === 'dispatch')).toHaveLength(1)
+
+  // Merged: the Work ends as merged.
+  await deliver(eventWebhook(hookSecret, 'pull_request', {
+    action: 'closed', repository: { full_name: REPO }, pull_request: { ...pull, merged: true, merged_at: new Date().toISOString() }, sender: { login: 'alice', type: 'User' },
+  }))
+  await expect.poll(async () => {
+    await desk.due()
+    return (await desk.works(record.id))[0]?.work.ended?.outcome
+  }, { timeout: 20_000, interval: 50 }).toBe('merged')
+}, 60_000)

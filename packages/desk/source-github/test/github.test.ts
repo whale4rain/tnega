@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import type { SourceRecord } from '@tnega/desk'
-import { githubApiBase, githubConfig, signalsFromEvent, validSignature } from '../src/index.js'
+import { githubApiBase, githubConfig, githubTopicRef, signalsFromEvent, validSignature } from '../src/index.js'
 
 const source: SourceRecord = {
   id: 'src-1', deskId: 'd', kind: 'github', name: 'acme/widgets', enabled: true, state: {}, createdAt: 0,
@@ -58,6 +58,69 @@ describe('github signals', () => {
       issue: { id: 99, number: 13, title: 'Crash', body: '@tnega-bot it crashes', html_url: 'https://github.com/acme/widgets/issues/13', user: { login: 'alice', type: 'User' } },
     })
     expect(signal).toMatchObject({ externalId: 'issue:99:opened', addressed: 'mention', body: { text: 'Crash\n\n@tnega-bot it crashes' } })
+  })
+})
+
+describe('github follow-up events', () => {
+  const repository = { full_name: 'acme/widgets' }
+  const pull = (extra: Record<string, unknown> = {}) => ({
+    id: 4001, number: 14, title: 'Fix flaky test', html_url: 'https://github.com/acme/widgets/pull/14',
+    user: { login: 'tnega-bot', type: 'User' }, merged_at: '2026-11-30T10:00:00Z', closed_at: '2026-11-30T10:00:00Z', ...extra,
+  })
+
+  it('turns a merge into a state change of the pull request, even when tnega merged it', () => {
+    const [merged] = signalsFromEvent(source, 'pull_request', { action: 'closed', repository, pull_request: pull({ merged: true }), sender: { login: 'alice', type: 'User' } })
+    expect(merged).toMatchObject({ topicState: 'merged', actor: { id: 'alice' }, topics: [{ externalKey: 'pr/14' }], body: { text: 'Merged pull request #14.' } })
+    expect(merged?.addressed).toBeUndefined()
+    const [own] = signalsFromEvent(source, 'pull_request', { action: 'closed', repository, pull_request: pull({ merged: false }), sender: { login: 'tnega-bot', type: 'User' } })
+    expect(own).toMatchObject({ topicState: 'closed', actor: { id: 'tnega-bot' } })
+    const [reopened] = signalsFromEvent(source, 'issues', { action: 'reopened', repository, issue: { id: 5, number: 12, html_url: 'https://github.com/acme/widgets/issues/12', updated_at: '2026-11-30T11:00:00Z' }, sender: { login: 'bob', type: 'User' } })
+    expect(reopened).toMatchObject({ topicState: 'open', topics: [{ externalKey: 'issue/12' }] })
+    // A close, a reopen and a second close are three changes, not one.
+    const ids = [
+      signalsFromEvent(source, 'issues', { action: 'closed', repository, issue: { id: 5, number: 12, closed_at: '2026-11-30T10:00:00Z' }, sender: { login: 'bob' } })[0]?.externalId,
+      signalsFromEvent(source, 'issues', { action: 'closed', repository, issue: { id: 5, number: 12, closed_at: '2026-11-30T12:00:00Z' }, sender: { login: 'bob' } })[0]?.externalId,
+    ]
+    expect(new Set(ids).size).toBe(2)
+  })
+
+  it('reads a review with its words, and an approval without any', () => {
+    const review = (body: string | null, state: string) => signalsFromEvent(source, 'pull_request_review', {
+      action: 'submitted', repository, pull_request: pull(),
+      review: { id: 77, body, state, submitted_at: '2026-11-30T09:30:00Z', html_url: 'https://github.com/acme/widgets/pull/14#pullrequestreview-77', user: { login: 'alice', type: 'User' } },
+    })
+    expect(review('Please rename the helper.', 'changes_requested')[0]).toMatchObject({ externalId: 'review:77', topics: [{ externalKey: 'pr/14' }], body: { text: 'Please rename the helper.' } })
+    expect(review(null, 'APPROVED')[0]?.body.text).toBe('Review: approved.')
+    // A bare "comment" review carries its words in review comments, which come on their own.
+    expect(review('', 'commented')).toEqual([])
+  })
+
+  it('turns a failed check run into a Signal from the CI app on its pull requests, and ignores a green one', () => {
+    const run = (conclusion: string, pulls: unknown[]) => signalsFromEvent(source, 'check_run', {
+      action: 'completed', repository,
+      check_run: { id: 900, name: 'test', conclusion, head_sha: 'abcdef123456', html_url: 'https://github.com/acme/widgets/runs/900', completed_at: '2026-11-30T09:40:00Z', app: { slug: 'github-actions', name: 'GitHub Actions' }, output: { title: '2 tests failed' }, pull_requests: pulls },
+    })
+    const ours = { number: 14, base: { repo: { url: 'https://api.github.com/repos/acme/widgets', name: 'widgets' } } }
+    const fork = { number: 3, base: { repo: { url: 'https://api.github.com/repos/someone/widgets', name: 'widgets' } } }
+    const [failed] = run('failure', [ours, fork])
+    expect(failed).toMatchObject({
+      externalId: 'check-run:900:failure', actor: { id: 'github-actions', name: 'GitHub Actions', bot: true },
+      topics: [{ externalKey: 'pr/14', replyPath: { address: { repo: 'acme/widgets', number: 14 } } }],
+      body: { text: 'Check "test" ended failure on abcdef1.\n2 tests failed', url: 'https://github.com/acme/widgets/runs/900' },
+    })
+    expect(failed?.topics).toHaveLength(1)
+    expect(run('success', [ours])).toEqual([])
+    expect(run('failure', [])).toEqual([])
+  })
+
+  it('reads what a thread asks to follow, only in its own repository', () => {
+    expect(githubTopicRef(source, 'https://github.com/acme/widgets/pull/14')).toMatchObject({ externalKey: 'pr/14', replyPath: { address: { number: 14 } } })
+    expect(githubTopicRef(source, '#14')?.externalKey).toBe('pr/14')
+    expect(githubTopicRef(source, 'acme/widgets#15')?.externalKey).toBe('pr/15')
+    expect(githubTopicRef(source, 'https://github.com/acme/widgets/issues/12')?.externalKey).toBe('issue/12')
+    expect(githubTopicRef(source, 'https://github.com/evil/widgets/pull/14')).toBeUndefined()
+    expect(githubTopicRef(source, 'other/repo#1')).toBeUndefined()
+    expect(githubTopicRef(source, 'pull 14')).toBeUndefined()
   })
 })
 

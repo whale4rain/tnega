@@ -222,6 +222,10 @@ class PgDeskTx implements DeskTx {
     )
   }
 
+  async deleteFollow(topicId: string, workId: string): Promise<void> {
+    await this.sql.query('delete from desk_follow where desk_id = $1 and topic_id = $2 and work_id = $3', [this.deskId, topicId, workId])
+  }
+
   async assignment(id: string): Promise<Assignment | undefined> {
     return first(await this.rows('select data from desk_assignment where desk_id = $1 and id = $2', [this.deskId, id]), decode.assignment)
   }

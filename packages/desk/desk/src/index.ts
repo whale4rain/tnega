@@ -100,8 +100,16 @@ export interface SignalInput {
   body: { text: string; url?: string }
   /** The Topics it belongs to; the first is its primary Topic, where it is gated. */
   topics: readonly TopicRef[]
+  /**
+   * The Signal is a change of its primary Topic's state, not a message: a pull
+   * request merged or closed, an issue closed or reopened. It ends the Works
+   * that own the Topic (SA2) and is never gated or handed to a Work as words.
+   */
+  topicState?: TopicState
   meta?: Readonly<Record<string, unknown>>
 }
+
+export type TopicState = 'merged' | 'closed' | 'open'
 
 export interface Signal {
   id: string
@@ -201,9 +209,11 @@ export interface Decision {
 /** Where one Signal went. */
 export type Disposition =
   | { kind: 'filtered'; reason: string }
-  | { kind: 'queued'; strength: Strength }
+  | { kind: 'queued'; strength: Strength; handedBack?: { workId: string; reason: string } }
   | { kind: 'fanned-out'; workIds: string[] }
   | { kind: 'decided'; decisionId: string; outcome: DecisionOutcome }
+  /** A Topic's state changed (merged, closed, reopened); Works that own it ended or not. */
+  | { kind: 'topic-state'; state: TopicState; workIds: string[] }
 
 // Work ------------------------------------------------------------------------
 
@@ -235,6 +245,8 @@ export interface WorkInput {
   text: string
   at: number
   deliveredAt?: number
+  /** The thread has it: its Box delivery was acknowledged, or it reported after the delivery. */
+  readAt?: number
 }
 
 export type ReportKind = 'progress' | 'waiting' | 'ready' | 'blocked' | 'failed' | 'dropped'
@@ -261,6 +273,8 @@ export interface Work {
   latestReport?: Report
   /** Delivering an Input failed; cleared by a delivery, a new Assignment or the end. */
   delivery?: { error: string; at: number }
+  /** Signals its thread handed back as beyond its Mandate; each goes to the Gate once. */
+  handedBack?: string[]
   ended?: { at: number; by: string; outcome: WorkEndOutcome; reason?: string }
   createdAt: number
 }
@@ -375,6 +389,8 @@ export interface CandidateSignal {
   at: number
   text: string
   url?: string
+  /** A Work's thread said it is beyond that Work's Mandate. */
+  handedBack?: { workId: string; workTitle: string; reason: string }
 }
 
 export interface Candidate {
@@ -384,6 +400,15 @@ export interface Candidate {
   signals: CandidateSignal[]
   /** Works on this Topic, including ended ones, so the coordinator does not start a duplicate. */
   works: Array<{ id: string; title: string; stage: WorkStage }>
+}
+
+/** What a Work's thread asks to follow: a link or a short reference the Source kind reads (`#12`, a PR URL). */
+export interface FollowInput {
+  ref: string
+  /** The Work opened it (its pull request): when it merges or closes, the Work ends with it. */
+  opened?: boolean
+  /** Followed for context only: its messages reach the Work, but a person there cannot resume it. */
+  context?: boolean
 }
 
 export type RouteDecision =
@@ -460,11 +485,20 @@ export abstract class DeskService extends Service {
   /** The Work a Thread runs, if any. */
   abstract workOfThread(deskId: string, threadId: string): Promise<WorkView | undefined>
   abstract ack(deskId: string, threadId: string, text: string): Promise<OutboxMessage>
-  abstract report(deskId: string, threadId: string, report: Omit<Report, 'at'> & { reply?: string }): Promise<WorkView>
+  /** `pr`: a pull request the Work opened, followed as its own (see {@link FollowInput.opened}). */
+  abstract report(deskId: string, threadId: string, report: Omit<Report, 'at'> & { reply?: string; pr?: string }): Promise<WorkView>
+  /** The Work follows another Topic: its pull request, or a place it needs to hear for context. */
+  abstract follow(deskId: string, threadId: string, input: FollowInput): Promise<Follow>
+  /** The Work stops following a Topic (its id, or the reference it was followed by) that is not its business; never its origin. */
+  abstract unrelated(deskId: string, threadId: string, topic: string): Promise<void>
+  /** A message that reached the Work but is beyond its Mandate goes to the Gate, once. */
+  abstract handBack(deskId: string, threadId: string, signalId: string, reason: string): Promise<Disposition>
 
   abstract assignmentStarted(deskId: string, assignmentId: string, threadId: string): Promise<void>
   abstract inputsDelivered(deskId: string, workId: string, inputIds: readonly string[]): Promise<void>
   abstract deliveryFailed(deskId: string, workId: string, error: string): Promise<void>
+  /** The thread acknowledged these Inputs in its Box: it has read them. */
+  abstract inputsRead(deskId: string, workId: string, inputIds: readonly string[]): Promise<void>
 
   abstract stop(deskId: string, workId: string, by: string, reason?: string): Promise<WorkView>
   abstract works(deskId: string): Promise<WorkView[]>

@@ -72,6 +72,7 @@ export interface DeskTx {
   follows(topicIds: readonly string[]): Promise<Follow[]>
   followsOf(workId: string): Promise<Follow[]>
   putFollow(follow: Follow): Promise<void>
+  deleteFollow(topicId: string, workId: string): Promise<void>
 
   assignment(id: string): Promise<Assignment | undefined>
   assignmentsOf(workId: string): Promise<Assignment[]>
