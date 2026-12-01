@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@tnega/core'
 import { DeskError, type SourceRecord } from '@tnega/desk'
+import { normalizePolicy } from '@tnega/desk-policy'
 import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJson } from '@tnega/web-kit'
 
 /**
@@ -12,6 +13,8 @@ import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJ
  * - `GET /api/desk`: the signed-in person's Desk and its Sources (no secrets).
  * - `POST /api/desk/sources`: add a Source; the answer carries its hook URL
  *   and secret, shown once.
+ * - `PUT /api/desk/policy`: replace the Desk's Policy (`{ policy, expectedVersion? }`);
+ *   a stale `expectedVersion` is a 409, so two editors do not undo each other.
  * - `GET /api/desk/works`: the Desk's Works with their stages.
  */
 
@@ -72,7 +75,7 @@ export const deskRoutes = {
   apply(ctx: Context, config: DeskRoutesConfig): void {
     const web = ctx.get('webServer')
     const desk = ctx.get('desk')
-    const handle = (method: 'GET' | 'POST', path: string, kind: 'exact' | 'prefix', run: (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<void>): void => {
+    const handle = (method: 'GET' | 'POST' | 'PUT', path: string, kind: 'exact' | 'prefix', run: (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<void>): void => {
       ctx.fiber.effect(() => web.register({
         kind, method, path,
         // The Desk is found from who is signed in; a member reaches only their own.
@@ -112,6 +115,25 @@ export const deskRoutes = {
       const source = await desk.addSource(deskId, { kind: body.kind, config: typeof body.config === 'object' && body.config !== null ? Object.fromEntries(Object.entries(body.config)) : {} })
       // The secret is shown once, to set up the platform's webhook.
       sendJson(res, 201, { source: publicSource(source), ...(source.hookSecret ? { hookSecret: source.hookSecret } : {}) })
+    })
+    handle('PUT', '/api/desk/policy', 'exact', async (req, res) => {
+      const deskId = await signedIn(req)
+      const body = await readJsonBody(req)
+      const expected = body.expectedVersion
+      if (expected !== undefined && !(typeof expected === 'number' && Number.isInteger(expected) && expected >= 0)) {
+        throw new HttpError(400, 'expectedVersion must be a whole number')
+      }
+      let policy
+      try {
+        policy = normalizePolicy(body.policy)
+      } catch (error) {
+        throw new HttpError(400, errorMessage(error))
+      }
+      // Only the Desk's owner reaches it (principal scope), so the owner saved it.
+      const record = await desk.desk(deskId)
+      if (!record) throw new HttpError(404, 'no Desk for this account')
+      const saved = await desk.savePolicy(deskId, policy, { by: record.owner, ...(expected !== undefined ? { expectedVersion: expected } : {}) })
+      sendJson(res, 200, { policy: saved })
     })
     handle('GET', '/api/desk/works', 'exact', async (req, res) => {
       const deskId = await signedIn(req)

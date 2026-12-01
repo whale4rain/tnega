@@ -18,7 +18,7 @@ also come from outside Sources. Built so far: SA0 (foundations) and SA1
 | `desk-threads` (`@tnega/desk-threads`) | Executor adapter: candidates to the coordinator, Works to threads, Inputs to running threads |
 | `tool-desk-route` (`@tnega/tool-desk-route`) | Coordinator tools `desk_read`, `work_route` (a project extension) |
 | `tool-work` (`@tnega/tool-work`) | Work thread tools `work_ack`, `work_report` (a project extension) |
-| `desk-routes` (`@tnega/desk-routes`) | `POST /hooks/<hookId>`, `GET /api/desk`, `POST /api/desk/sources`, `GET /api/desk/works` |
+| `desk-routes` (`@tnega/desk-routes`) | `POST /hooks/<hookId>`, `GET /api/desk`, `POST /api/desk/sources`, `PUT /api/desk/policy`, `GET /api/desk/works` |
 
 ## How a mention becomes a reply
 

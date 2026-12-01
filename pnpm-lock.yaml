@@ -1057,6 +1057,9 @@ importers:
       '@tnega/desk':
         specifier: workspace:*
         version: link:../desk
+      '@tnega/desk-policy':
+        specifier: workspace:*
+        version: link:../policy
       '@tnega/web-kit':
         specifier: workspace:*
         version: link:../../web-kit

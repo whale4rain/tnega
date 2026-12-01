@@ -136,14 +136,23 @@ it('hears a GitHub mention, runs it as a Work in a thread, and replies on the is
   expect((await fetch(`${url}/api/desk`)).status).toBe(401)
   const first = await fetch(`${url}/api/desk`, { headers: as(mia) })
   expect(first.status).toBe(200)
-  const { desk: record } = await first.json() as { desk: { id: string; workspace: string } }
+  const { desk: record, policy: start } = await first.json() as { desk: { id: string; workspace: string }; policy: { version: number } }
   expect(record.workspace).toBe(join(membersRoot, 'mia'))
 
   const added = await fetch(`${url}/api/desk/sources`, { method: 'POST', headers: as(mia), body: JSON.stringify({ kind: 'github', config: { repo: REPO, account: 'tnega-bot', apiBase: 'http://evil.example' } }) })
   expect(added.status).toBe(201)
   const { source, hookSecret } = await added.json() as { source: { id: string; hookPath: string; config: Record<string, unknown> }; hookSecret: string }
   expect(source.config).toEqual({ repo: REPO, account: 'tnega-bot' })
-  await desk.savePolicy(record.id, { acceptMode: 'observe', rules: [], sources: { [source.id]: { allowed: ['alice'], bots: [] } } }, { by: 'mia' })
+  // The person sets who may start work; a stale version or a bad Policy is refused.
+  const policy = { acceptMode: 'observe', rules: [], sources: { [source.id]: { allowed: ['alice'], bots: [] } } }
+  const put = (body: unknown) => fetch(`${url}/api/desk/policy`, { method: 'PUT', headers: as(mia), body: JSON.stringify(body) })
+  expect((await fetch(`${url}/api/desk/policy`, { method: 'PUT', body: JSON.stringify({ policy }) })).status).toBe(401)
+  expect((await put({ policy: { ...policy, acceptMode: 'loud' } })).status).toBe(400)
+  expect((await put({ policy, expectedVersion: 5 })).status).toBe(409)
+  const saved = await put({ policy, expectedVersion: start.version })
+  expect(saved.status).toBe(200)
+  expect(await saved.json()).toMatchObject({ policy: { version: start.version + 1, savedBy: expect.any(String), body: { sources: { [source.id]: { allowed: ['alice'] } } } } })
+  expect((await put({ policy, expectedVersion: start.version })).status).toBe(409)
 
   // GitHub delivers a mention, twice (a redelivery), with no sign-in: the hook id and signature are the check.
   const webhook = commentWebhook(hookSecret, { repo: REPO, number: 7, login: 'alice', body: '@tnega-bot the CI test is flaky, please fix', id: 77 })

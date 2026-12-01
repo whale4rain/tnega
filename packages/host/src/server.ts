@@ -60,6 +60,12 @@ export interface WebServerOptions {
    * `accounts`): the Provider, the daemon door and the box pool.
    */
   machines?: MachinesCapabilitySpec
+  /**
+   * The super-agent Desk (needs `accounts` and Postgres). `tnega server start`
+   * passes `TNEGA_DESK=on` from `server.env` or the environment; without the
+   * option the process environment decides.
+   */
+  desk?: boolean
   /** Runtime assets for hosts which bundle the server away from its worker/WASM. */
   ptcRuntime?: PtcRuntimeQuickjsConfig
   port?: number
@@ -344,7 +350,7 @@ export async function startWebServer(
   })
   // The super-agent Desk (SA0 + SA1, docs/plans/super-agent-backend.md): opt-in while it is young.
   // It needs sign-in (one Desk per account) and the control loop on Postgres.
-  if (options.accounts && context.effects && state.sessions.kind === 'postgres' && process.env.TNEGA_DESK === 'on') {
+  if (options.accounts && context.effects && state.sessions.kind === 'postgres' && (options.desk ?? process.env.TNEGA_DESK === 'on')) {
     const membersRoot = options.accounts.membersRoot
     // Before the engine starts: a Desk effect from before a restart may make a Project host at once.
     context.projectExtensions = deskProjectExtensions(() => root.get('desk'))
