@@ -66,6 +66,9 @@ function toResponseError(error: unknown): NonNullable<ResponseMessage['error']> 
  * fails every pending request with `CONNECTION_LOST` and aborts every running
  * handler, so nothing outlives the connection.
  */
+/** The longest a link waits on a box it froze without {@link Peer.wake}, before silence counts again. */
+export const DOZE_LIMIT_MS = 30 * 60_000
+
 export class Peer {
   private nextId = 1
   private readonly pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void; cleanup(): void }>()
@@ -76,6 +79,7 @@ export class Peer {
   private lastHeard = Date.now()
   /** This side froze the other ({@link doze}): its silence does not count until {@link wake}. */
   private dozingPeer = false
+  private dozedAt = 0
   /** The other side said it will freeze this process (`$/doze`): silence does not count until it speaks. */
   private dozing = false
   private closeReason: string | undefined
@@ -154,6 +158,7 @@ export class Peer {
    */
   doze(): void {
     this.dozingPeer = true
+    this.dozedAt = Date.now()
     this.notify('$/doze', {})
   }
 
@@ -192,9 +197,18 @@ export class Peer {
       const now = Date.now()
       // A tick this late means this process was frozen (a doze, a host suspend),
       // not that the other side went quiet: count from now.
-      if (now - lastTick > 2 * interval) this.lastHeard = now
+      // The freeze it was told about has happened and ended, so stop waiting to hear first.
+      if (now - lastTick > 2 * interval) {
+        this.lastHeard = now
+        this.dozing = false
+      }
       lastTick = now
-      if (this.dozingPeer) return
+      if (this.dozingPeer) {
+        if (now - this.dozedAt < DOZE_LIMIT_MS) return
+        // Nobody woke it: count its silence again, so a link to a box nobody thaws ends.
+        this.dozingPeer = false
+        this.lastHeard = now
+      }
       if (!this.dozing && now - this.lastHeard > timeout) {
         this.transport.close('heartbeat lost')
         return

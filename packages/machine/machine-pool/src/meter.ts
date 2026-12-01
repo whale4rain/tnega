@@ -312,11 +312,27 @@ export interface MeteredLinkHooks {
  * whoever compares links by identity still can.
  */
 export class MeteredLink implements DaemonLink {
-  /** Background processes and streams open on this link: what keeps a box hot between calls. */
-  private readonly holds = new Set<string>()
+  /** Calls begun and not yet ended, counted from before they wait for a thaw or a slot. */
+  private pending = 0
+  /**
+   * Handles of processes that exited, the last few: a fast-failing process can
+   * report its exit before its start returns, and must not leave a hold behind.
+   */
+  private readonly exited: string[] = []
 
-  constructor(private readonly inner: DaemonLink, private readonly hooks: MeteredLinkHooks) {
-    inner.onNotification('process/exit', params => this.drop(`process:${field(params, 'handle')}`))
+  /**
+   * @param holds Background processes and streams open in the box: what keeps
+   *   it hot between calls. The pool passes one set per box, so holds outlive
+   *   a reconnect of its daemon.
+   */
+  constructor(private readonly inner: DaemonLink, private readonly hooks: MeteredLinkHooks, private readonly holds: Set<string> = new Set()) {
+    inner.onNotification('process/exit', params => {
+      const handle = field(params, 'handle')
+      if (!handle) return
+      this.exited.push(handle)
+      if (this.exited.length > 64) this.exited.shift()
+      this.drop(`process:${handle}`)
+    })
     inner.onNotification('stream/end', params => this.drop(`stream:${field(params, 'stream')}`))
   }
 
@@ -324,8 +340,14 @@ export class MeteredLink implements DaemonLink {
     return this.holds.size
   }
 
-  private hold(key: string): void {
-    if (this.holds.has(key)) return
+  /** Calls in progress on this link, including those still waiting for a thaw or a slot. */
+  get pendingCount(): number {
+    return this.pending
+  }
+
+  private hold(key: string, id: string): void {
+    // A missing id would make every such hold one key, and one drop would end them all.
+    if (!id || this.holds.has(key)) return
     this.holds.add(key)
     this.hooks.onHolds?.(this.holds.size)
   }
@@ -349,25 +371,42 @@ export class MeteredLink implements DaemonLink {
   get closed(): boolean { return this.inner.closed }
 
   async call<M extends DaemonMethod>(method: M, params: ParamsOf<M>, options?: RequestOptions): Promise<ResultOf<M>> {
-    await this.hooks.beforeCall?.()
-    const slots = SLOT_METHODS.has(method) ? this.hooks.slots : undefined
-    let giveBack: (() => void) | undefined
-    if (slots) {
-      const began = performance.now()
-      const slot = await slots.take(options?.signal)
-      giveBack = slot.release
-      this.hooks.onSlotWait?.(performance.now() - began, slot.waited)
+    // Counted from here, so the box cannot doze while this call waits for a thaw or a slot.
+    this.pending++
+    let counted = true
+    const settle = (): void => {
+      if (!counted) return
+      counted = false
+      this.pending--
     }
-    this.hooks.onStart()
     try {
-      const result = await this.inner.call(method, params, options)
-      if (method === 'process/start') this.hold(`process:${field(result, 'handle')}`)
-      if (method === 'stream/open') this.hold(`stream:${field(params, 'stream')}`)
-      if (method === 'stream/close') this.drop(`stream:${field(params, 'stream')}`)
-      return result
+      await this.hooks.beforeCall?.()
+      const slots = SLOT_METHODS.has(method) ? this.hooks.slots : undefined
+      let giveBack: (() => void) | undefined
+      if (slots) {
+        const began = performance.now()
+        const slot = await slots.take(options?.signal)
+        giveBack = slot.release
+        this.hooks.onSlotWait?.(performance.now() - began, slot.waited)
+      }
+      this.hooks.onStart()
+      try {
+        const result = await this.inner.call(method, params, options)
+        if (method === 'process/start') {
+          const handle = field(result, 'handle')
+          if (!this.exited.includes(handle)) this.hold(`process:${handle}`, handle)
+        }
+        if (method === 'stream/open' || method === 'stream/resume') this.hold(`stream:${field(params, 'stream')}`, field(params, 'stream'))
+        if (method === 'stream/close') this.drop(`stream:${field(params, 'stream')}`)
+        return result
+      } finally {
+        // No longer pending when the end is announced: the box may doze from here.
+        settle()
+        this.hooks.onEnd()
+        giveBack?.()
+      }
     } finally {
-      this.hooks.onEnd()
-      giveBack?.()
+      settle()
     }
   }
 

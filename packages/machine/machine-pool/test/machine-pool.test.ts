@@ -805,6 +805,80 @@ describe('machine pool doze (v2 box scheduling §3.5)', () => {
     lease.release()
   })
 
+  it('does not freeze while a call waits for an active slot', async () => {
+    dozeLinks = true
+    const pool = await openPool({ dozeAfterMs: 20, activeSlots: 1 })
+    const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+    const held = await pool.slots.take()
+    // One call waits for the slot; another (no slot) ends meanwhile and would start the doze clock.
+    const waiting = lease.link.call('fs/stat', { workspaceId: 'ws_box', path: '.' }).catch(() => undefined)
+    await lease.link.call('stream/close', { stream: 's' }).catch(() => undefined)
+    await settle(60)
+    expect(pool.dozing(lease.machineId)).toBe(false)
+    expect(machines.calls.some(call => call.startsWith('freeze'))).toBe(false)
+    held.release()
+    await waiting
+    await settle(60)
+    expect(pool.dozing(lease.machineId)).toBe(true)
+    lease.release()
+  })
+
+  it('stops dozing a box whose lease went to another node, and lets its frozen link go', async () => {
+    dozeLinks = true
+    const board = new MemoryLeaseBoard()
+    await ctx.plugin(leasesMemory, { board, nodeId: 'node-a' })
+    const pool = await openPool({ dozeAfterMs: 20 })
+    const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+    await lease.link.call('fs/stat', { workspaceId: 'ws_box', path: '.' }).catch(() => undefined)
+    await settle(60)
+    expect(pool.dozing(lease.machineId)).toBe(true)
+    // Another node takes the box's key (this one was cut off long enough for it to expire).
+    const [key, entry] = [...board.leases.entries()].find(([, value]) => value.nodeId === 'node-a') ?? []
+    if (!key || !entry) throw new Error('expected a box lease')
+    board.leases.set(key, { nodeId: 'node-b', epoch: entry.epoch + 1, until: Date.now() + 60_000 })
+    await pool.renewLeases()
+    expect(pool.dozing(lease.machineId)).toBe(false)
+    expect(lease.link.closed).toBe(true)
+    // Not thawed here: the new owner thaws it, fenced by its higher epoch.
+    expect(machines.calls.some(call => call.startsWith('thaw'))).toBe(false)
+    lease.release()
+  })
+
+  it('never freezes a box this node lost, even after a call ends', async () => {
+    dozeLinks = true
+    const board = new MemoryLeaseBoard()
+    await ctx.plugin(leasesMemory, { board, nodeId: 'node-a' })
+    const pool = await openPool({ dozeAfterMs: 20 })
+    const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+    const [key, entry] = [...board.leases.entries()].find(([, value]) => value.nodeId === 'node-a') ?? []
+    if (!key || !entry) throw new Error('expected a box lease')
+    board.leases.set(key, { nodeId: 'node-b', epoch: entry.epoch + 1, until: Date.now() + 60_000 })
+    await pool.renewLeases()
+    await lease.link.call('fs/stat', { workspaceId: 'ws_box', path: '.' }).catch(() => undefined)
+    await settle(60)
+    expect(machines.calls.some(call => call.startsWith('freeze'))).toBe(false)
+    lease.release()
+  })
+
+  it('keeps a background process holding the box across a reconnect of its daemon', async () => {
+    dozeLinks = true
+    const pool = await openPool({ dozeAfterMs: 20 })
+    const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+    await lease.link.call('process/start', { workspaceId: 'ws_box', cwd: '.', command: 'npm run dev' })
+    // The daemon's connection drops and it dials again; the process keeps running in the box.
+    lease.link.close('network blip')
+    ctx.get('daemons').add({ deviceId: lease.deviceId, accountId: mia.id, link: fakeLink(lease.deviceId) })
+    lease.release()
+    const again = await pool.acquire({ accountId: mia.id, workspace: dir })
+    await again.link.call('fs/stat', { workspaceId: 'ws_box', path: '.' }).catch(() => undefined)
+    await settle(60)
+    expect(pool.dozing(again.machineId)).toBe(false)
+    notifyFrom.get(again.deviceId)?.('process/exit', { handle: 'job-1', exitCode: 0 })
+    await settle(60)
+    expect(pool.dozing(again.machineId)).toBe(true)
+    again.release()
+  })
+
   it('checkpoints a dozing box when it pauses, and lets one frozen at a restart run again', async () => {
     dozeLinks = true
     const pool = await openPool({ dozeAfterMs: 10, idlePauseMs: 60_000 })

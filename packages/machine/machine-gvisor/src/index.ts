@@ -352,7 +352,8 @@ export class GvisorMachines extends MachineService {
       throw new MachineError(`template ${spec.template} has no root filesystem at ${rootfs}; build it with deploy/gvisor/build-rootfs.sh`, 'MACHINE_INVALID')
     }
     const { env, allow } = await this.network(spec)
-    const recordWith = (netIndex: number): BoxRecord => ({ version: 1, key, id, template: spec.template, specHash: spec.specHash ?? '', state: 'running', netIndex, allow })
+    // The fence's high-water mark outlives a restart: a node that lost the box stays refused.
+    const recordWith = (netIndex: number): BoxRecord => ({ version: 1, key, id, template: spec.template, specHash: spec.specHash ?? '', state: 'running', netIndex, allow, ...(existing?.epoch !== undefined ? { epoch: existing.epoch } : {}) })
     // Kept before anything is made, so a failed start can always be undone by stop.
     const netIndex = existing
       ? existing.netIndex
@@ -438,8 +439,28 @@ export class GvisorMachines extends MachineService {
     if (record.epoch !== fence.epoch) await this.writeRecord({ ...record, epoch: fence.epoch })
   }
 
+  /** Fenced freezes and thaws of one box run one after another: the epoch check and its write must not interleave. */
+  private readonly dozing = new Map<string, Promise<unknown>>()
+
+  private oneAtATime<T>(ref: string, work: () => Promise<T>): Promise<T> {
+    const next = (this.dozing.get(ref) ?? Promise.resolve()).catch(() => undefined).then(work)
+    this.dozing.set(ref, next)
+    const clear = (): void => { if (this.dozing.get(ref) === next) this.dozing.delete(ref) }
+    next.then(clear, clear)
+    return next
+  }
+
   /** `runsc pause`: the box's processes stop where they are; memory and sockets stay. */
-  override async freeze(ref: string, fence?: MachineFence): Promise<void> {
+  override freeze(ref: string, fence?: MachineFence): Promise<void> {
+    return this.oneAtATime(ref, () => this.freezeNow(ref, fence))
+  }
+
+  /** `runsc resume`: a frozen box runs again. */
+  override thaw(ref: string, fence?: MachineFence): Promise<void> {
+    return this.oneAtATime(ref, () => this.thawNow(ref, fence))
+  }
+
+  private async freezeNow(ref: string, fence?: MachineFence): Promise<void> {
     const record = await this.readRecord(ref)
     if (!record || record.state !== 'running') throw new MachineError(`box ${ref} is not running`, 'MACHINE_FAILED')
     await this.fenced(ref, record, fence)
@@ -448,8 +469,7 @@ export class GvisorMachines extends MachineService {
     if (result.code !== 0) throw new MachineError(`runsc could not freeze ${ref}: ${result.stderr.trim().slice(0, 200)}`, 'MACHINE_FAILED')
   }
 
-  /** `runsc resume`: a frozen box runs again. */
-  override async thaw(ref: string, fence?: MachineFence): Promise<void> {
+  private async thawNow(ref: string, fence?: MachineFence): Promise<void> {
     const record = await this.readRecord(ref)
     if (!record || record.state !== 'running') throw new MachineError(`box ${ref} is not running`, 'MACHINE_FAILED')
     await this.fenced(ref, record, fence)

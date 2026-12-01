@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
+  DOZE_LIMIT_MS,
   MAX_MESSAGE_BYTES,
   MAX_PAYLOAD_BYTES,
   PROTOCOL_VERSION,
@@ -119,6 +120,36 @@ describe('peer', () => {
     runtime.notify('$/heartbeat', {})
     await tick(120)
     expect(daemon.closed).toBe(true)
+  })
+
+  it('counts silence again once its own freeze after `$/doze` has happened', async () => {
+    const [left, right] = memoryTransportPair()
+    const runtime = new Peer(left, { heartbeat: false })
+    const daemon = new Peer(right, { heartbeat: { intervalMs: 10, timeoutMs: 40 } })
+    runtime.notify('$/doze', {})
+    await tick(15)
+    // The freeze comes and goes (a tick far too late), and the runtime never speaks again.
+    const until = Date.now() + 120
+    while (Date.now() < until) { /* frozen */ }
+    await tick(120)
+    expect(daemon.closed).toBe(true)
+  })
+
+  it('stops waiting on a peer it froze once the doze limit passes with no wake', async () => {
+    vi.useFakeTimers()
+    try {
+      const [left, right] = memoryTransportPair()
+      const runtime = new Peer(left, { heartbeat: { intervalMs: 1_000, timeoutMs: 4_000 } })
+      const box = new Peer(right, { heartbeat: false })
+      runtime.doze()
+      await vi.advanceTimersByTimeAsync(DOZE_LIMIT_MS - 10_000)
+      expect(runtime.closed).toBe(false)
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(runtime.closed).toBe(true)
+      box.close()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('treats a heartbeat tick that comes far too late as its own freeze, not the other side\'s silence', async () => {

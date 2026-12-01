@@ -224,7 +224,9 @@ func (p *Peer) heartbeat() {
 			if late {
 				// A tick this late means this process was frozen (a doze, a host
 				// suspend), not that the other side went quiet: count from now.
+				// The freeze it was told about has happened and ended, too.
 				p.lastHeard.Store(now.UnixNano())
+				p.dozing.Store(false)
 			}
 			if p.dozing.Load() {
 				continue
