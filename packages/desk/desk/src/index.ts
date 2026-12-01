@@ -233,6 +233,8 @@ export interface Mandate {
   rules: string[]
   policyVersion: number
   budget: Budget
+  /** The Desk's owner had it taken up after the Desk set it aside (reassess): who asked is then not who granted it. */
+  grantedBy?: string
 }
 
 export type InputKind = 'signal' | 'note' | 'notice'
@@ -344,9 +346,12 @@ export type WorkStage =
 /** Whose turn it is: the Board's groups. */
 export type StageGroup = 'you' | 'tnega' | 'others' | 'done'
 
-/** A message (a person's, or a bot's such as a failed check) reached the Work after `at`: the ball is back with tnega. */
+/**
+ * A message reached the Work after `at` (from outside, a person's or a bot's
+ * such as a failed check, or a note from the Desk): the ball is back with tnega.
+ */
 function messageSince(work: Work, at: number): boolean {
-  return work.inputs.some(input => input.kind === 'signal' && input.at > at)
+  return work.inputs.some(input => (input.kind === 'signal' || input.kind === 'note') && input.at > at)
 }
 
 /**

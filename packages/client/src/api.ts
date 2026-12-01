@@ -3,7 +3,7 @@
  * the web app (same-origin, `baseUrl` empty) and the terminal UI (an
  * in-process server on a loopback port).
  */
-import type { DeskPolicy, DeskSnapshot, DeskSource, DeskWorkDetail, DeskWorkView } from './desk.js'
+import type { DeskDisposition, DeskPolicy, DeskSnapshot, DeskSource, DeskWorkDetail, DeskWorkView } from './desk.js'
 import type {
   ComputerApprovalMode,
   ComputerTier,
@@ -226,7 +226,7 @@ export function createClient(options: ClientOptions = {}) {
     deskStopWork: (workId: string, reason?: string) => call<{ work: DeskWorkView }>(desk(`/works/${encodeURIComponent(workId)}/stop`), { method: 'POST', body: reason ? { reason } : {} }),
     deskRetryWork: (workId: string) => call<{ work: DeskWorkView }>(desk(`/works/${encodeURIComponent(workId)}/retry`), { method: 'POST', body: {} }),
     /** Put a message the Desk filtered or set aside in front of the coordinator again. */
-    deskReassess: (signalId: string) => call<{ ok: true }>(desk(`/signals/${encodeURIComponent(signalId)}/reassess`), { method: 'POST', body: {} }),
+    deskReassess: (signalId: string) => call<{ ok: true; disposition: DeskDisposition }>(desk(`/signals/${encodeURIComponent(signalId)}/reassess`), { method: 'POST', body: {} }),
     deskAddSource: (kind: string, config: Readonly<Record<string, unknown>>) =>
       call<{ source: DeskSource; hookSecret?: string }>(desk('/sources'), { method: 'POST', body: { kind, config } }),
     deskSetSource: (sourceId: string, patch: { enabled: boolean }) =>

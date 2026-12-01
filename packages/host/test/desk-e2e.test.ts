@@ -300,6 +300,7 @@ it('lets the person open, tell, stop and rerun a Work over HTTP, and only their 
   expect(await (await post(olaf, `/works/${workId}/retry`)).json()).toMatchObject({ work: { work: { inputs: expect.arrayContaining([expect.objectContaining({ kind: 'notice' })]) } } })
   expect((await post(olaf, `/works/${workId}/explode`)).status).toBe(404)
   expect((await post(olaf, '/works/%E0%A4%A/stop')).status).toBe(404)
+  expect((await post(olaf, '/works/%00/stop')).status).toBe(404)
   expect((await post(olaf, '/signals/nope/reassess')).status).toBe(404)
 
   const off = await fetch(`${url}/api/desk/sources/${source.id}`, { method: 'PUT', headers: as(olaf), body: JSON.stringify({ enabled: false }) })

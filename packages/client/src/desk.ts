@@ -124,6 +124,14 @@ export interface DeskPolicy {
   savedAt: number
 }
 
+/** Where a Signal went (`POST /api/desk/signals/:id/reassess` answers the new one). */
+export type DeskDisposition =
+  | { kind: 'filtered'; reason: string }
+  | { kind: 'queued'; strength: 'explicit' | 'inferred'; handedBack?: { workId: string; reason: string }; reassessedBy?: string }
+  | { kind: 'fanned-out'; workIds: string[] }
+  | { kind: 'decided'; decisionId: string; outcome: 'accept' | 'ignore' | 'stop' | 'unavailable' | 'forecast' }
+  | { kind: 'topic-state'; state: 'merged' | 'closed' | 'open'; workIds: string[] }
+
 /** `GET /api/desk`. */
 export interface DeskSnapshot {
   desk: { id: string; workspace: string; owner: string; createdAt: number }

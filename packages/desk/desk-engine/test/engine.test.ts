@@ -576,3 +576,33 @@ it('turns a Source off and on', async () => {
   expect((await engine.setSource('desk-1', source.id, { enabled: true })).enabled).toBe(true)
   await expect(engine.setSource('desk-1', 'nope', { enabled: true })).rejects.toThrow(/no Source/)
 })
+
+it('hands the ball back to tnega when the person writes to a Work that waited on them', async () => {
+  const { engine, accepted } = await desk()
+  const workId = await accepted(100, '@tnega-bot migrate the CI runner', 'Runner')
+  for (const report of [
+    { kind: 'failed' as const, text: 'the runner is gone', stage: 'you.failed' },
+    { kind: 'waiting' as const, text: 'which runner?', question: 'Which runner should I use?', stage: 'you.answer' },
+    { kind: 'blocked' as const, text: 'no access', stage: 'you.blocked' },
+  ]) {
+    const { stage, ...input } = report
+    expect((await engine.report('desk-1', 'thread-1', input)).stage).toBe(stage)
+    clock += 1_000
+    const view = await engine.note('desk-1', workId, { from: 'person', by: 'acct-alice', text: 'Use the ubuntu-24 runner.' })
+    expect(view.stage).toBe('tnega.working')
+    expect(view.work.ask).toBeUndefined()
+  }
+})
+
+it('records that the person granted a request they had reassessed', async () => {
+  const { engine, source, settle } = await desk()
+  const stored = await engine.receive('desk-1', source.id, {
+    externalId: 'g1', at: clock, actor: { id: 'dana', bot: false }, addressed: 'mention', body: { text: '@tnega-bot renew the cert' }, topics: [{ externalKey: 'issue/101' }],
+  })
+  const signalId = stored.status === 'stored' ? stored.signalId : ''
+  await engine.reassess('desk-1', signalId, 'acct-alice')
+  await settle()
+  const [routed] = await engine.route('desk-1', [{ signalId, outcome: 'accept', title: 'Cert', scope: 'Renew it.' }])
+  const view = await engine.work('desk-1', routed?.ok ? routed.workId ?? '' : '')
+  expect(view?.work.mandate).toMatchObject({ askedBy: { actor: { id: 'dana' } }, strength: 'explicit', grantedBy: 'acct-alice' })
+})

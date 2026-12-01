@@ -76,6 +76,8 @@ function pathParts(pathname: string, prefix: string): { id: string; action?: str
   } catch {
     throw new HttpError(404, 'not found')
   }
+  // Postgres refuses a NUL in text; no id holds a control character.
+  if ([...decoded].some(char => char.charCodeAt(0) < 0x20)) throw new HttpError(404, 'not found')
   return { id: decoded, ...(action ? { action } : {}) }
 }
 
@@ -137,6 +139,7 @@ export const deskRoutes = {
     handle('GET', '/api/desk', 'exact', async (req, res) => {
       const deskId = await signedIn(req)
       const [record, sources, policy] = await Promise.all([desk.desk(deskId), desk.sources(deskId), desk.policy(deskId)])
+      if (!record) throw new HttpError(404, 'no Desk for this account')
       sendJson(res, 200, { desk: record, sources: sources.map(publicSource), policy })
     })
     handle('POST', '/api/desk/sources', 'exact', async (req, res) => {

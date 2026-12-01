@@ -242,6 +242,7 @@ function mandate(value: unknown): Mandate {
     topicId: str(o, 'topicId'), strength: oneOf(o, 'strength', STRENGTHS), scope: str(o, 'scope'),
     rules: strings(o, 'rules'), policyVersion: num(o, 'policyVersion'),
     budget: { tokens: num(budget, 'tokens'), minutes: num(budget, 'minutes') },
+    ...(optStr(o, 'grantedBy') !== undefined ? { grantedBy: str(o, 'grantedBy') } : {}),
   }
 }
 
