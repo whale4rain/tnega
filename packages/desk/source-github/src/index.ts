@@ -116,6 +116,13 @@ function time(value: string | undefined): number {
   return Number.isFinite(at) ? at : Date.now()
 }
 
+/** A check's summary can run to 65,000 characters; the Work gets the start and the link. */
+const CHECK_SUMMARY_CHARS = 2_000
+
+function clip(text: string | undefined, max: number): string | undefined {
+  return text && text.length > max ? `${text.slice(0, max)}…` : text
+}
+
 /** Check-run outcomes that need someone to look: a red build, not a skipped one. */
 const FAILED_CHECKS = new Set(['failure', 'timed_out', 'action_required', 'startup_failure'])
 
@@ -147,7 +154,7 @@ function checkRunSignals(source: SourceRecord, config: GithubSourceConfig, body:
   const appName = str(app, 'name') ?? 'CI'
   const sha = str(run, 'head_sha')?.slice(0, 7)
   const url = str(run, 'html_url') ?? str(run, 'details_url')
-  const text = [`Check "${str(run, 'name') ?? 'check'}" ended ${conclusion.replace(/_/g, ' ')}${sha ? ` on ${sha}` : ''}.`, str(obj(run.output), 'title'), str(obj(run.output), 'summary')]
+  const text = [`Check "${str(run, 'name') ?? 'check'}" ended ${conclusion.replace(/_/g, ' ')}${sha ? ` on ${sha}` : ''}.`, str(obj(run.output), 'title'), clip(str(obj(run.output), 'summary'), CHECK_SUMMARY_CHARS)]
     .filter(Boolean).join('\n')
   return [{
     externalId: `check-run:${id}:${conclusion}`,

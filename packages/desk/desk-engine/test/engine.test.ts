@@ -488,3 +488,30 @@ it('follows a conversation for context, which cannot resume the Work, and lets i
   expect((await engine.work('desk-1', other))?.follows).toHaveLength(1)
   await expect(engine.unrelated('desk-1', 'thread-2', `https://github.com/${REPO}/issues/52`)).rejects.toThrow(/cannot leave/)
 })
+
+it('hands back an unaddressed message from an allowed person, ends a Work asked on a merged PR as merged, and one whose PR merged before it was named', async () => {
+  const { engine, hook, event, accepted, settle } = await desk()
+  const workId = await accepted(60, '@tnega-bot fix the date format', 'Date format')
+  await hook({ repo: REPO, number: 60, login: 'alice', body: 'while you are at it, migrate the whole app to Temporal' })
+  await settle()
+  const signalId = (await engine.work('desk-1', workId))?.work.inputs.at(-1)?.signalId ?? ''
+  expect(await engine.handBack('desk-1', 'thread-1', signalId, 'a migration is its own work')).toMatchObject({ kind: 'queued', strength: 'explicit' })
+
+  // Asked on a pull request, which then merges: the Work ends merged, not closed.
+  await hook({ repo: REPO, number: 61, login: 'alice', body: '@tnega-bot review this', pull: true })
+  await settle()
+  const candidate = (await engine.candidates('desk-1')).find(entry => entry.topic.url?.endsWith('/pull/61'))
+  const [routed] = await engine.route('desk-1', [{ signalId: candidate?.signals[0]?.signalId ?? '', outcome: 'accept', title: 'Review', scope: 'Review it.' }])
+  await settle()
+  await event('pull_request', { action: 'closed', pull_request: pullRequest(61, { merged: true, merged_at: '2026-11-30T10:00:00Z' }), sender: { login: 'alice', type: 'User' } })
+  await settle()
+  expect((await engine.work('desk-1', routed?.ok ? routed.workId ?? '' : ''))?.work.ended?.outcome).toBe('merged')
+
+  // The pull request merged before the thread named it: naming it ends the Work merged.
+  const late = await accepted(62, '@tnega-bot bump the version', 'Bump')
+  const thread = (await engine.work('desk-1', late))?.assignment?.threadId ?? ''
+  await event('pull_request', { action: 'closed', pull_request: pullRequest(63, { merged: true, merged_at: '2026-11-30T11:00:00Z' }), sender: { login: 'alice', type: 'User' } })
+  await settle()
+  const view = await engine.report('desk-1', thread, { kind: 'ready', text: 'done', pr: '#63' })
+  expect(view.work.ended?.outcome).toBe('merged')
+})

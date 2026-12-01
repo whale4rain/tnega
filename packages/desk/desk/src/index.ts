@@ -344,7 +344,8 @@ export type WorkStage =
 /** Whose turn it is: the Board's groups. */
 export type StageGroup = 'you' | 'tnega' | 'others' | 'done'
 
-function humanSince(work: Work, at: number): boolean {
+/** A message (a person's, or a bot's such as a failed check) reached the Work after `at`: the ball is back with tnega. */
+function messageSince(work: Work, at: number): boolean {
   return work.inputs.some(input => input.kind === 'signal' && input.at > at)
 }
 
@@ -357,12 +358,12 @@ export function workStage(work: Work, latest: Assignment | undefined): WorkStage
   if (work.delivery) return 'you.delivery'
   if (work.ask) return 'you.answer'
   const report = work.latestReport
-  if (report?.kind === 'ready' && !humanSince(work, report.at)) return 'you.review'
-  if ((report?.kind === 'blocked' || report?.kind === 'failed') && !humanSince(work, report.at)) {
+  if (report?.kind === 'ready' && !messageSince(work, report.at)) return 'you.review'
+  if ((report?.kind === 'blocked' || report?.kind === 'failed') && !messageSince(work, report.at)) {
     return report.kind === 'blocked' ? 'you.blocked' : 'you.failed'
   }
   if (!latest || latest.status === 'pending') return 'tnega.queued'
-  if (report?.kind === 'waiting' && !humanSince(work, report.at)) return 'others'
+  if (report?.kind === 'waiting' && !messageSince(work, report.at)) return 'others'
   if (latest.status === 'ended') return 'others'
   return 'tnega.working'
 }

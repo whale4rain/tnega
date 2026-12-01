@@ -627,7 +627,8 @@ coordinator turn; the merge ends the Work `merged`). Where the build differs:
   (stopped, merged, closed) has its thread stopped.
 - Hand back works on a person's message that reached the Work (a fanned-out
   Signal), once per Signal; the coordinator sees which Work handed it back
-  and why. `topic_unrelated` drops a Follow, never the origin Topic's.
+  and why. The hand-back counts as addressing the Desk, so the Gate checks
+  only who wrote it. `topic_unrelated` drops a Follow, never the origin Topic's.
 - An Input is read when its Box delivery is acknowledged (checked before the
   next delivery) or when the thread reports after it was delivered.
 - `project-pr-state` was never used by Desk Works; nothing to remove.

@@ -110,11 +110,11 @@ export function workTools(deskOf: () => DeskService) {
         approval: deskOnly,
         schema: {
           name: 'topic_follow',
-          description: 'Follow another conversation (a pull request or issue link, or #12) so its new messages reach this Work. opened: this Work opened it, and the Work ends when it is merged or closed. context: only listen; a person writing there cannot restart the Work once it ends.',
+          description: 'Follow another conversation so its new messages reach this Work: a pull request (its link, owner/name#12 or #12) or an issue (its link; #12 always means a pull request). opened: this Work opened it, and the Work ends when it is merged or closed. context: only listen; a person writing there cannot restart the Work once it ends.',
           parameters: {
             type: 'object',
             properties: {
-              topic: { type: 'string', minLength: 1, description: 'A link, owner/name#12 or #12.' },
+              topic: { type: 'string', minLength: 1, description: 'A link; or owner/name#12 or #12 for a pull request.' },
               opened: { type: 'boolean' },
               context: { type: 'boolean' },
             },
@@ -170,7 +170,8 @@ export function workTools(deskOf: () => DeskService) {
           const disposition = await desk.handBack(deskId, caller(options.agentId), signalId, reason)
           if (disposition.kind === 'queued') return 'Handed back: the coordinator will decide it as a new request.'
           if (disposition.kind === 'fanned-out') return 'Handed back: another Work that follows the same conversation has it.'
-          return 'Handed back; the Desk\'s Policy does not let that person or bot start work, so nothing more happens.'
+          if (disposition.kind === 'filtered') return `Handed back; the Desk's Gate set it aside (${disposition.reason}), so nothing more happens.`
+          return 'Handed back.'
         },
       })
     },

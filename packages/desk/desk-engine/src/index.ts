@@ -71,6 +71,12 @@ const REPLY_FAILURES_BEFORE_SKIP = 3
 /** How long a send holds its message; a crashed sender's claim lapses after this. */
 const SEND_LEASE_MS = 2 * 60_000
 
+/** How a Work ends once all its own pull requests are closed: merged if one merged; nothing while one is open. */
+function ownOutcome(own: readonly Follow[]): 'merged' | 'closed' | undefined {
+  if (own.length === 0 || own.some(entry => !entry.closed)) return undefined
+  return own.some(entry => entry.closed?.outcome === 'merged') ? 'merged' : 'closed'
+}
+
 function isHuman(signal: Pick<Signal, 'actor'>): boolean {
   return !signal.actor.bot
 }
@@ -253,7 +259,9 @@ class DeskEngine extends DeskService {
     const human = isHuman(signal)
     const owned: string[] = []
     const seen = new Set<string>()
-    for (const follow of await tx.follows(signal.topicIds)) {
+    // A Work that follows one Topic as its own business and another for context counts the first.
+    const follows = (await tx.follows(signal.topicIds)).sort((a, b) => Number(a.context) - Number(b.context))
+    for (const follow of follows) {
       if (seen.has(follow.workId)) continue
       seen.add(follow.workId)
       const work = await tx.work(follow.workId)
@@ -284,7 +292,8 @@ class DeskEngine extends DeskService {
   /** The Gate: an admitted Signal waits on its primary Topic for the next Assessment. */
   private async toGate(tx: DeskTx, signal: Signal, primary: Topic | undefined, handedBack?: { workId: string; reason: string }): Promise<Disposition> {
     const policy = (await tx.policy())?.body ?? DEFAULT_POLICY
-    const verdict = gate(signal, policy)
+    // A Work handing a message back addresses the Desk on the writer's behalf; who wrote it is still checked.
+    const verdict = gate(handedBack && !signal.addressed ? { ...signal, addressed: 'direct' } : signal, policy)
     if (!verdict.admitted) return { kind: 'filtered', reason: verdict.reason }
     if (!primary) return { kind: 'filtered', reason: 'no_topic' }
     primary.queued.push({ signalId: signal.id, strength: verdict.strength, expiries: 0 })
@@ -322,11 +331,11 @@ class DeskEngine extends DeskService {
       const own = follows.filter(entry => entry.own)
       let outcome: 'merged' | 'closed' | undefined
       if (follow.own) {
-        // Another pull request of its own is still open: the Work goes on.
-        if (own.some(entry => !entry.closed)) continue
-        outcome = own.some(entry => entry.closed?.outcome === 'merged') ? 'merged' : 'closed'
+        // While another pull request of its own is open, the Work goes on.
+        outcome = ownOutcome(own)
       } else if (follow.topicId === work.origin.topicId && own.length === 0) {
-        outcome = 'closed'
+        // Asked on a pull request that then merged: merged; on an issue: closed.
+        outcome = state
       }
       if (!outcome) continue
       await this.end(tx, work, { by: signal.actor.id, outcome, reason: `${topic.url ?? topic.externalKey} ${state}` })
@@ -690,7 +699,9 @@ class DeskEngine extends DeskService {
       await tx.putWork(work)
       const topic = await tx.topic(work.origin.topicId)
       if (input.reply?.trim() && topic) await this.queueReply(tx, work, topic, input.kind === 'ready' ? 'result' : 'answer', input.reply.trim())
-      if (input.kind === 'dropped') {
+      if (work.ended) {
+        // Its pull request had already merged or closed: the Work ended when it was named.
+      } else if (input.kind === 'dropped') {
         await this.end(tx, work, { by: threadId, outcome: 'dropped', reason: input.text })
       } else if (input.kind === 'ready') {
         // A Work that opened a pull request ends when it closes (SA2); one that follows none is complete now.
@@ -738,6 +749,11 @@ class DeskEngine extends DeskService {
       ...(topic.closed ? { closed: topic.closed } : {}),
     }
     await tx.putFollow(follow)
+    // Named after it already merged or closed: the Work ends as it would have then.
+    if (own && topic.closed && !work.ended) {
+      const outcome = ownOutcome((await tx.followsOf(work.id)).filter(entry => entry.own))
+      if (outcome) await this.end(tx, work, { by: 'desk', outcome, reason: `${topic.url ?? topic.externalKey} ${topic.closed.outcome} before the Work named it` })
+    }
     return follow
   }
 
