@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Mandate, PolicyBody } from '@tnega/desk'
-import { DEFAULT_POLICY, acceptsInferred, gate, mandateHolds, normalizePolicy, policyEffects, policyHash } from '../src/index.js'
+import { DEFAULT_POLICY, acceptsInferred, gate, mandateHolds, normalizePolicy, policyEffects, policyHash, topicMatches } from '../src/index.js'
 
 const policy = (acceptMode: PolicyBody['acceptMode']): PolicyBody => ({
   acceptMode,
@@ -57,6 +57,14 @@ describe('policy bodies', () => {
 })
 
 describe('admission tables', () => {
+  it('matches a topic by key or by family, never by a longer name', () => {
+    expect(topicMatches('issue/', 'issue/12')).toBe(true)
+    expect(topicMatches('check/main', 'check/main')).toBe(true)
+    expect(topicMatches('check/main', 'check/main/nightly')).toBe(true)
+    expect(topicMatches('check/main', 'check/main-experimental')).toBe(false)
+    expect(topicMatches('issue/1', 'issue/12')).toBe(false)
+  })
+
   const table = (acceptMode: PolicyBody['acceptMode'] = 'observe'): PolicyBody => ({
     acceptMode, rules: [],
     sources: { gh: { allowed: ['alice'], bots: ['github-actions'], admission: [
@@ -102,6 +110,10 @@ describe('policy changes and Mandates', () => {
     expect(policyEffects(inferred, base, { ...base, rules: [{ id: 'ci', text: 'Fix red CI on main and release', enabled: true }] })).toEqual(['rule ci, which this Work relies on, now reads: Fix red CI on main and release'])
     expect(policyEffects(inferred, base, { ...base, rules: [{ id: 'ci', text: 'Fix red CI on main', enabled: false }] })).toEqual(['rule ci, which this Work relies on, was turned off'])
     expect(policyEffects(inferred, base, { ...base, rules: [] })).toEqual(['rule ci, which this Work relies on, was removed'])
+    // Said once: a later save that still lacks the rule says nothing more, and its return is told.
+    expect(policyEffects(inferred, { ...base, rules: [] }, { ...base, rules: [] })).toEqual([])
+    expect(policyEffects(inferred, { ...base, rules: [] }, { ...base, rules: [{ id: 'ci', text: 'Fix red CI anywhere', enabled: true }] })).toEqual(['rule ci, which this Work relied on, is back and reads: Fix red CI anywhere'])
+    expect(policyEffects(inferred, base, base)).toEqual([])
   })
 
   it('holds a Mandate only while what granted it still stands', () => {

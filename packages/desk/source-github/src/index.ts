@@ -149,10 +149,15 @@ function checkRunSignals(source: SourceRecord, config: GithubSourceConfig, body:
     if (number === undefined || (baseRepo !== undefined && !baseRepo.toLowerCase().endsWith(`/repos/${config.repo.toLowerCase()}`))) return []
     return [prTopic(source, config, number)]
   })
-  const branch = str(obj(run.check_suite), 'head_branch')
+  const suite = obj(run.check_suite)
+  const branch = str(suite, 'head_branch')
   // A run for no pull request (a push to main, a schedule) is a Topic of its own: the branch's checks.
-  // It has no reply path; a Work it starts reports where it opens a pull request.
-  if (pulls.length === 0 && branch) {
+  // It has no reply path; a Work it starts reports where it opens a pull request. A run from a fork
+  // lists no pull requests either, and its branch is the fork's: when GitHub names the head repository,
+  // only this repository's own commits count.
+  const headRepo = str(obj(suite?.head_repository), 'full_name') ?? str(obj(run.head_repository), 'full_name')
+  const ownCommit = headRepo === undefined || headRepo.toLowerCase() === config.repo.toLowerCase()
+  if (pulls.length === 0 && branch && ownCommit) {
     topics.push({ externalKey: `check/${branch}`, title: `Checks on ${branch}`, url: `https://github.com/${config.repo}/tree/${branch}` })
   }
   if (topics.length === 0) return []

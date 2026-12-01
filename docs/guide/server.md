@@ -333,7 +333,9 @@ Source an allowed list, a bot list and an optional admission table. A mention
 from an allowed person is an explicit request. A mention from a listed bot,
 or a message an admission row lets in (for example
 `{"from": "anyone", "event": "opened", "topic": "issue/"}` for every new
-issue), is only an inferred request: the coordinator may accept it only under
+issue) (a `topic` ending in `/` matches a family of Topics; otherwise it
+matches that Topic and those under it, so `check/main` never takes
+`check/main-experimental`), is only an inferred request: the coordinator may accept it only under
 a written rule it judges to apply, and outside `act` mode that accept is
 recorded as a forecast instead of starting work. `GET /api/desk/forecast`
 lists the last week's forecasts with a count per rule, and

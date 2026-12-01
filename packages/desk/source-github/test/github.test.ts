@@ -125,6 +125,11 @@ describe('github follow-up events', () => {
     })
     expect(signal).toMatchObject({ event: 'check', topics: [{ externalKey: 'check/main', title: 'Checks on main' }] })
     expect(signal?.topics[0]?.replyPath).toBeUndefined()
+    // A fork's branch of the same name is not this repository's main.
+    expect(signalsFromEvent(source, 'check_run', {
+      action: 'completed', repository: { full_name: 'acme/widgets' },
+      check_run: { id: 902, name: 'build', conclusion: 'failure', head_sha: 'eeee0000', app: { slug: 'github-actions', name: 'GitHub Actions' }, pull_requests: [], check_suite: { head_branch: 'main', head_repository: { full_name: 'mallory/widgets' } } },
+    })).toEqual([])
   })
 
   it('reads what a thread asks to follow, only in its own repository', () => {

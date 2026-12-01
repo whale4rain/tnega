@@ -13,10 +13,20 @@ export type GateResult =
   | { admitted: true; strength: Strength; reason: string }
   | { admitted: false; reason: string }
 
+/**
+ * An admission row's `topic` names a Topic key or a family of them: `issue/`
+ * matches every issue, `check/main` matches `check/main` and `check/main/...`
+ * but not `check/main-experimental`, and `issue/1` does not match `issue/12`.
+ */
+export function topicMatches(pattern: string, key: string): boolean {
+  if (pattern.endsWith('/')) return key.startsWith(pattern)
+  return key === pattern || key.startsWith(`${pattern}/`)
+}
+
 /** Whether one admission row takes a Signal on a Topic with this key. */
 export function admits(row: AdmissionRule, signal: Pick<Signal, 'actor' | 'event'>, part: SourcePolicy, topicKey: string | undefined): boolean {
   if (row.event !== undefined && row.event !== signal.event) return false
-  if (row.topic !== undefined && !(topicKey ?? '').startsWith(row.topic)) return false
+  if (row.topic !== undefined && !topicMatches(row.topic, topicKey ?? '')) return false
   if (row.from === 'anyone') return true
   if (row.from === 'bots') return signal.actor.bot && part.bots.includes(signal.actor.id)
   return !signal.actor.bot && part.allowed.includes(signal.actor.id)
@@ -87,8 +97,10 @@ export function policyEffects(mandate: Mandate, before: PolicyBody, after: Polic
     for (const id of mandate.rules) {
       const then = before.rules.find(rule => rule.id === id)
       const rule = after.rules.find(entry => entry.id === id)
-      if (!rule) reasons.push(`rule ${id}, which this Work relies on, was removed`)
-      else if (!rule.enabled && then?.enabled !== false) reasons.push(`rule ${id}, which this Work relies on, was turned off`)
+      if (!rule) {
+        if (then) reasons.push(`rule ${id}, which this Work relies on, was removed`)
+      } else if (!then) reasons.push(`rule ${id}, which this Work relied on, is back and reads: ${rule.text}`)
+      else if (!rule.enabled && then.enabled) reasons.push(`rule ${id}, which this Work relies on, was turned off`)
       else if (then && then.text !== rule.text) reasons.push(`rule ${id}, which this Work relies on, now reads: ${rule.text}`)
     }
   }

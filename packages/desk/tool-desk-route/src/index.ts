@@ -68,10 +68,11 @@ function judgementsOf(value: unknown, index: number): RuleJudgement[] {
   if (!Array.isArray(value)) throw new ToolInputError(`decisions[${index}].judgements must be a list`)
   return value.map((entry, at) => {
     const judgement = record(entry, `decisions[${index}].judgements[${at}]`)
-    if (typeof judgement.rule_id !== 'string' || !judgement.rule_id) throw new ToolInputError(`decisions[${index}].judgements[${at}].rule_id must be a rule id`)
+    const ruleId = typeof judgement.rule_id === 'string' ? judgement.rule_id.trim() : ''
+    if (!ruleId) throw new ToolInputError(`decisions[${index}].judgements[${at}].rule_id must be a rule id`)
     if (typeof judgement.applies !== 'boolean') throw new ToolInputError(`decisions[${index}].judgements[${at}].applies must be true or false`)
     if (typeof judgement.why !== 'string' || !judgement.why.trim()) throw new ToolInputError(`decisions[${index}].judgements[${at}].why must say why`)
-    return { ruleId: judgement.rule_id, applies: judgement.applies, why: judgement.why }
+    return { ruleId, applies: judgement.applies, why: judgement.why }
   })
 }
 

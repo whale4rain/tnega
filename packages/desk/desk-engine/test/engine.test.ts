@@ -362,6 +362,28 @@ it('gives a candidate back after its deadline, and marks it unavailable after th
   await expect(engine.route('desk-1', [{ signalId: 'nope', outcome: 'ignore', reason: 'x' }])).resolves.toEqual([{ signalId: 'nope', ok: false, error: 'no Signal nope' }])
 })
 
+it('keeps the expiry count across a Policy save, and a save that changes nothing restarts nothing', async () => {
+  const { engine, hook, source, asked, settle } = await desk()
+  const body = { acceptMode: 'observe' as const, rules: [], sources: { [source.id]: { allowed: ['alice'], bots: ['ci[bot]'] } } }
+  await hook({ repo: REPO, number: 9, login: 'alice', body: '@tnega-bot look at this' })
+  await settle()
+  const first = (await engine.candidates('desk-1'))[0]?.assessmentId
+  // The same Policy again: the open Assessment stays.
+  await engine.savePolicy('desk-1', body, { by: 'acct-alice' })
+  expect((await engine.candidates('desk-1'))[0]?.assessmentId).toBe(first)
+  clock += 11 * 60_000
+  await settle()
+  clock += 11 * 60_000
+  await settle()
+  // A real change restarts the Assessment, but its two expiries are kept.
+  await engine.savePolicy('desk-1', { ...body, sources: { [source.id]: { allowed: ['alice', 'bob'], bots: ['ci[bot]'] } } }, { by: 'acct-alice' })
+  await settle()
+  clock += 11 * 60_000
+  await settle()
+  expect(await engine.candidates('desk-1')).toEqual([])
+  expect(ofKind(asked, DESK_EFFECTS.candidate)).toHaveLength(4)
+})
+
 it('keeps a reply behind an earlier one that failed, and drops one a locked issue cannot take', async () => {
   const { engine, github, hook, settle } = await desk()
   await hook({ repo: REPO, number: 10, login: 'alice', body: '@tnega-bot go' })

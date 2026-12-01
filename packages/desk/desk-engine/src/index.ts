@@ -79,6 +79,8 @@ const REPLY_FAILURES_BEFORE_SKIP = 3
 const SEND_LEASE_MS = 2 * 60_000
 /** The Forecast page shows the last week by default: what a week of Observe would have done. */
 const FORECAST_WINDOW_MS = 7 * 24 * 60 * 60_000
+/** The most forecasts one summary counts: far above a week of a busy repository. */
+const FORECAST_SUMMARY_MAX = 5_000
 
 /** How a Work ends once all its own pull requests are closed: merged if one merged; nothing while one is open. */
 function ownOutcome(own: readonly Follow[]): 'merged' | 'closed' | undefined {
@@ -216,7 +218,8 @@ class DeskEngine extends DeskService {
       }
       const record: PolicyRecord = { deskId, version: version + 1, hash: policyHash(normal), body: normal, savedBy: input.by, savedAt: this.now() }
       await tx.putPolicy(record)
-      await this.policyChanged(tx, current?.body ?? DEFAULT_POLICY, record)
+      // Saving the same Policy again is a new version, but nothing changed for Works or waiting requests.
+      if (current?.hash !== record.hash) await this.policyChanged(tx, current?.body ?? DEFAULT_POLICY, record)
       return record
     })
     this.kick()
@@ -239,15 +242,19 @@ class DeskEngine extends DeskService {
       })
     }
     for (const topic of await tx.activeTopics()) {
-      const waiting = [...(topic.assessment?.signalIds ?? []), ...topic.queued.map(entry => entry.signalId)]
+      // Each Signal keeps how often its candidate already expired, so re-gating never resets the deadline count.
+      const waiting = [
+        ...(topic.assessment?.signalIds ?? []).map(signalId => ({ signalId, expiries: topic.assessment?.expiries ?? 0 })),
+        ...topic.queued.map(entry => ({ signalId: entry.signalId, expiries: entry.expiries })),
+      ]
       const queued: QueuedSignal[] = []
-      for (const signalId of waiting) {
+      for (const { signalId, expiries } of waiting) {
         const signal = await tx.signal(signalId)
         const disposition = await tx.disposition(signalId)
         if (!signal || disposition?.kind !== 'queued') continue
         // The person's own call (reassess) and a Work's hand-back keep their place.
         if (disposition.reassessedBy || disposition.handedBack) {
-          queued.push({ signalId, strength: disposition.strength, expiries: 0 })
+          queued.push({ signalId, strength: disposition.strength, expiries })
           continue
         }
         const verdict = gate(signal, after.body, topic.externalKey)
@@ -255,7 +262,7 @@ class DeskEngine extends DeskService {
           await tx.putDisposition(signalId, { kind: 'filtered', reason: `policy_v${after.version}_${verdict.reason}` })
           continue
         }
-        queued.push({ signalId, strength: verdict.strength, expiries: 0 })
+        queued.push({ signalId, strength: verdict.strength, expiries })
         if (verdict.strength !== disposition.strength) await tx.putDisposition(signalId, { kind: 'queued', strength: verdict.strength })
       }
       // The Assessment in progress restarts under the new version.
@@ -1035,18 +1042,12 @@ class DeskEngine extends DeskService {
     const since = options.since ?? this.now() - FORECAST_WINDOW_MS
     const limit = Math.min(Math.max(options.limit ?? 100, 1), 500)
     return await this.store.atomic(deskId, async tx => {
-      const decisions = await tx.decisions({ outcome: 'forecast', since, limit })
+      // The summary counts the whole window; the list shows the newest `limit`.
+      const decisions = await tx.decisions({ outcome: 'forecast', since, limit: FORECAST_SUMMARY_MAX })
       const policy = (await tx.policy())?.body ?? DEFAULT_POLICY
       const forecasts: ForecastView[] = []
       const rules = new Map<string, ForecastSummary['rules'][number]>()
-      for (const decision of decisions) {
-        const signal = decision.signalIds[0] ? await tx.signal(decision.signalIds[0]) : undefined
-        const topic = await tx.topic(decision.topicId)
-        forecasts.push({
-          decision,
-          ...(signal ? { signal: { actor: signal.actor, text: signal.body.text, at: signal.at, ...(signal.body.url ? { url: signal.body.url } : {}) } } : {}),
-          ...(topic ? { topic: { externalKey: topic.externalKey, ...(topic.title ? { title: topic.title } : {}), ...(topic.url ? { url: topic.url } : {}) } } : {}),
-        })
+      for (const [index, decision] of decisions.entries()) {
         for (const judgement of decision.judgements ?? []) {
           if (!judgement.applies) continue
           const row = rules.get(judgement.ruleId) ?? { ruleId: judgement.ruleId, text: policy.rules.find(rule => rule.id === judgement.ruleId)?.text ?? '(rule removed)', forecasts: 0, right: 0, wrong: 0 }
@@ -1055,6 +1056,14 @@ class DeskEngine extends DeskService {
           if (decision.review?.right === false) row.wrong += 1
           rules.set(judgement.ruleId, row)
         }
+        if (index >= limit) continue
+        const signal = decision.signalIds[0] ? await tx.signal(decision.signalIds[0]) : undefined
+        const topic = await tx.topic(decision.topicId)
+        forecasts.push({
+          decision,
+          ...(signal ? { signal: { actor: signal.actor, text: signal.body.text, at: signal.at, ...(signal.body.url ? { url: signal.body.url } : {}) } } : {}),
+          ...(topic ? { topic: { externalKey: topic.externalKey, ...(topic.title ? { title: topic.title } : {}), ...(topic.url ? { url: topic.url } : {}) } } : {}),
+        })
       }
       const reviewed = decisions.filter(decision => decision.review)
       return {
