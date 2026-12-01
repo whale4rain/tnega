@@ -162,7 +162,11 @@ export class PgLeaseService extends LeaseService {
        returning epoch`,
       [key, this.nodeId, Math.round(ttlMs)],
     )
-    if (rows[0] !== undefined) return { held: true, grant: this.grant(key, num(rows[0], 'epoch'), sentAt, ttlMs) }
+    if (rows[0] !== undefined) {
+      const grant = this.grant(key, num(rows[0], 'epoch'), sentAt, ttlMs)
+      this.claimants.claimed(grant)
+      return { held: true, grant }
+    }
     const owner = await this.owner(key)
     return owner ? { held: false, owner } : undefined
   }
@@ -182,6 +186,8 @@ export class PgLeaseService extends LeaseService {
 
   async release(grant: LeaseGrant): Promise<void> {
     this.writable('release')
+    // Someone else on this node still uses the lease.
+    if (!this.claimants.letGo(grant)) return
     // Expire rather than delete: the next holder's epoch stays higher.
     await this.sql.query(
       `update lease set until = '-infinity' where key = $1 and node_id = $2 and epoch = $3`,

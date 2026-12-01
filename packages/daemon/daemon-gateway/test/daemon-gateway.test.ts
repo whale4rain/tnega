@@ -6,13 +6,14 @@ import type { Duplex } from 'node:stream'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Context } from '@tnega/core'
-import type { AccountService } from '@tnega/accounts'
+import type { AccountService, Principal } from '@tnega/accounts'
 import { accountsPg } from '@tnega/accounts-pg'
 import { accountsRoutes } from '@tnega/accounts-routes'
 import { connectWebSocket, startDaemon, type Daemon } from '@tnega/daemon'
 import { daemons, type DaemonRegistry } from '@tnega/daemons'
 import { sendJson, webServer } from '@tnega/web-kit'
-import { daemonGateway } from '../src/index.js'
+import { daemonGateway, type DaemonAdmission } from '../src/index.js'
+import { request } from 'node:http'
 
 let db: PGlite
 let ctx: Context
@@ -22,6 +23,8 @@ let dir: string
 let accounts: AccountService
 let registry: DaemonRegistry
 const running: Daemon[] = []
+/** What the door decides for each daemon; the tests swap it. */
+let admit: (principal: Principal) => Promise<DaemonAdmission> = async () => ({ accepted: () => undefined, abandon: () => undefined })
 
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'tnega-gateway-'))
@@ -31,7 +34,7 @@ beforeAll(async () => {
   await ctx.plugin(accountsPg, { sql: db })
   await ctx.plugin(accountsRoutes, { membersRoot: join(dir, 'members') })
   await ctx.plugin(daemons)
-  await ctx.plugin(daemonGateway, { recheckMs: 50 })
+  await ctx.plugin(daemonGateway, { recheckMs: 50, admit: (principal: Principal) => admit(principal) })
   accounts = ctx.get('accounts')
   registry = ctx.get('daemons')
   const web = ctx.get('webServer')
@@ -114,6 +117,38 @@ describe('daemon gateway', () => {
     const browser = await accounts.signIn('mia', 'correct horse battery', { name: 'browser' })
     await expect(connectWebSocket(`ws://127.0.0.1:${port}/daemon`, { token: browser.token, connectTimeoutMs: 2_000 })).rejects.toThrow()
     expect(registry.list().some(daemon => daemon.accountId === mia.id)).toBe(false)
+  })
+
+  it('asks admit first: refused daemons get its status and headers, taken ones are handed to it', async () => {
+    const zoe = await accounts.createAccount({ login: 'zoe', role: 'member', password: 'correct horse battery' })
+    const device = await accounts.createDevice(zoe.id, { kind: 'daemon', name: 'box' })
+    const asked: string[] = []
+    admit = async principal => {
+      asked.push(principal.device.id)
+      return { refuse: { status: 421, reason: 'another node serves this daemon', headers: { 'x-tnega-owner': 'node-b' } } }
+    }
+    try {
+      const answer = await new Promise<{ status: number; owner: string | string[] | undefined }>((done, fail) => {
+        const req = request({ host: '127.0.0.1', port, path: '/daemon', headers: {
+          connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13',
+          'sec-websocket-key': Buffer.alloc(16, 1).toString('base64'), authorization: `Bearer ${device.token}`,
+        } })
+        req.once('response', res => { res.resume(); done({ status: res.statusCode ?? 0, owner: res.headers['x-tnega-owner'] }) })
+        req.once('upgrade', () => fail(new Error('upgraded')))
+        req.once('error', fail)
+        req.end()
+      })
+      expect(answer).toEqual({ status: 421, owner: 'node-b' })
+      expect(registry.get(device.principal.device.id)).toBeUndefined()
+      const handed: string[] = []
+      admit = async principal => ({ accepted: link => { handed.push(`${principal.device.id}:${link.deviceId}`) }, abandon: () => undefined })
+      dial(device.token)
+      await registry.wait(device.principal.device.id, 3_000)
+      expect(handed).toHaveLength(1)
+      expect(asked).toEqual([device.principal.device.id])
+    } finally {
+      admit = async () => ({ accepted: () => undefined, abandon: () => undefined })
+    }
   })
 
   it('drops a connected daemon when its device is revoked or its account disabled', async () => {

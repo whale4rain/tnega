@@ -127,6 +127,23 @@ export class OwnedKeys extends Service {
     }
   }
 
+  /**
+   * Hold `key` for a connection that lasts (a daemon's link, v2 gateway
+   * §2.6): claimed, kept while it is open, and `lost` runs if this node stops
+   * owning the key first, so the connection can end and redial its new owner.
+   */
+  async hold(key: string, lost: () => void): Promise<{ held: true; release(): void } | { held: false; owner?: string }> {
+    const claimed = await this.claim(key)
+    if (!claimed.held) return claimed
+    const done = this.open(claimed.entry)
+    const off = this.onGone(event => {
+      if (event.key !== key) return
+      off()
+      lost()
+    })
+    return { held: true, release: () => { off(); done() } }
+  }
+
   private drop(key: string, reason: GoneKey['reason']): void {
     const entry = this.held.get(key)
     if (!entry) return

@@ -2246,9 +2246,15 @@ importers:
       '@tnega/gateway':
         specifier: workspace:*
         version: link:../gateway/gateway
+      '@tnega/gateway-routing':
+        specifier: workspace:*
+        version: link:../gateway/routing
       '@tnega/jobs-local':
         specifier: workspace:*
         version: link:../jobs/jobs-local
+      '@tnega/leases':
+        specifier: workspace:*
+        version: link:../control/leases
       '@tnega/leases-pg':
         specifier: workspace:*
         version: link:../control/leases-pg

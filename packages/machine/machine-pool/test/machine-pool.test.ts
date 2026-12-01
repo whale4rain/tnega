@@ -755,6 +755,20 @@ describe('machine pool budgets (v2 box scheduling §3.2)', () => {
   })
 })
 
+describe('machine pool daemon routing (v2 gateway §2.6)', () => {
+  it('names the box key a box daemon belongs to, and nothing for any other daemon', async () => {
+    const pool = await openPool()
+    const lease = await pool.acquire({ accountId: mia.id, workspace: dir, scope: 'thread:t1' })
+    expect(await pool.keyOfDaemon(lease.deviceId)).toBe(leaseKeys.box(mia.id, dir, 'thread:t1'))
+    // Routing is settled once the daemon is in: the box's device, not a pending one.
+    expect((await db.query<{ next_device_id: string | null }>('select next_device_id from machine')).rows[0]?.next_device_id).toBeNull()
+    const laptop = await accounts.createDevice(mia.id, { kind: 'daemon', name: 'laptop' }, mia.id)
+    expect(await pool.keyOfDaemon(laptop.principal.device.id)).toBeUndefined()
+    expect(await pool.keyOfDaemon('not a uuid')).toBeUndefined()
+    lease.release()
+  })
+})
+
 describe('machine pool doze (v2 box scheduling §3.5)', () => {
   afterEach(() => { dozeLinks = false })
   const settle = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))

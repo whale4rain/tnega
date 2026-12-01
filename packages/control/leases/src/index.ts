@@ -75,7 +75,49 @@ export interface HoldOptions extends ClaimOptions {
   renewMs?: number
 }
 
+/**
+ * How many claimants on this node share each held lease. A claim that wins
+ * a new epoch starts the count at one; a claim of a lease this node already
+ * holds adds one; a release takes one off and lets the lease go only at
+ * zero. A claimant that lost its lease and claims again starts a new epoch,
+ * so a count left behind by a loss never keeps a lease: at worst a release
+ * is skipped and the lease expires after its TTL.
+ */
+export class LocalClaims {
+  private readonly counts = new Map<string, { epoch: number; count: number }>()
+
+  /** Note a won claim. */
+  claimed(grant: LeaseGrant): void {
+    const current = this.counts.get(grant.key)
+    if (current && current.epoch === grant.epoch) current.count++
+    else this.counts.set(grant.key, { epoch: grant.epoch, count: 1 })
+  }
+
+  /** Note a release; true when it was the last claimant's, so the lease goes. */
+  letGo(grant: LeaseGrant): boolean {
+    const current = this.counts.get(grant.key)
+    if (!current || current.epoch !== grant.epoch) return true
+    current.count--
+    if (current.count > 0) return false
+    this.counts.delete(grant.key)
+    return true
+  }
+
+  /** Forget every count (the node left the store). */
+  clear(): void {
+    this.counts.clear()
+  }
+}
+
 export abstract class LeaseService extends Service {
+  /**
+   * Claims of one key from several places on this node (a box's key is
+   * claimed by the owner guard for its requests and by the box pool for the
+   * box): the store holds one lease, so a Provider counts the claims of each
+   * epoch and releases only for the last one ({@link LocalClaims}).
+   */
+  protected readonly claimants = new LocalClaims()
+
   constructor(ctx: Context, readonly nodeId: string) {
     super(ctx, 'leases')
   }

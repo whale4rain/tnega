@@ -1,10 +1,10 @@
 import { Agent, request as httpsRequest } from 'node:https'
-import { pipeline } from 'node:stream'
+import { pipeline, type Duplex } from 'node:stream'
 import type { IncomingHttpHeaders, IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http'
 import type { Context } from '@tnega/core'
 import { encodePrincipal, isPublicRoute, PRINCIPAL_HEADER, requestToken, type AccountService, type Principal } from '@tnega/accounts'
 import { MISDIRECTED, OWNER_HEADER, ownerKey, placeKey, servingNodes } from '@tnega/gateway-routing'
-import type { LeaseService, NodeInfo } from '@tnega/leases'
+import { leaseKeys, type LeaseService, type NodeInfo } from '@tnega/leases'
 import { clientTlsOptions, type NodeTls } from '@tnega/mtls'
 import { sendError } from '@tnega/web-kit'
 
@@ -27,8 +27,12 @@ import { sendError } from '@tnega/web-kit'
  *
  * Bodies are read whole before forwarding, so a 421 can be retried (64 KiB
  * for someone not signed in, 64 MiB otherwise).
- * WebSocket upgrades (daemons) and repairing a cut SSE stream are the next
- * step (§2.5, §2.6).
+ *
+ * **Daemons** (§2.6) dial `/daemon` here like any server. The gateway checks
+ * the daemon token, finds the key the daemon belongs to (its box's, else
+ * `device:<id>`), and splices the WebSocket to that key's node, which runs
+ * the handshake and keeps the link. When that node lets the key go or stops,
+ * the socket ends and the daemon dials again, landing on the new owner.
  */
 
 export interface GatewayConfig {
@@ -40,6 +44,31 @@ export interface GatewayConfig {
   maxBodyBytes?: number
   /** How long the list of nodes is reused before it is read again. Default 1 s. */
   nodesTtlMs?: number
+  /** The key a daemon belongs to: its box's (the composition reads the box table). Default `device:<id>`. */
+  daemonKey?: (principal: Principal) => Promise<string | undefined>
+}
+
+/** Where daemons dial, here and on agent nodes. */
+export const DAEMON_PATH = '/daemon'
+
+/** Request headers a WebSocket upgrade carries on to the node; everything else hop-by-hop stays. */
+const UPGRADE_HEADERS = new Set(['connection', 'upgrade'])
+
+const STATUS_TEXT: Record<number, string> = { 401: 'Unauthorized', 403: 'Forbidden', 421: 'Misdirected Request', 502: 'Bad Gateway', 503: 'Service Unavailable' }
+
+/** Answer an upgrade with a plain HTTP error and close. */
+function refuseUpgrade(socket: Duplex, status: number, reason: string): void {
+  const text = `${reason}\n`
+  socket.end(`HTTP/1.1 ${status} ${STATUS_TEXT[status] ?? 'Error'}\r\ncontent-type: text/plain\r\ncontent-length: ${Buffer.byteLength(text)}\r\nconnection: close\r\n\r\n${text}`)
+}
+
+function bearer(req: IncomingMessage): string | undefined {
+  const auth = req.headers.authorization
+  return auth?.startsWith('Bearer ') ? auth.slice(7).trim() || undefined : undefined
+}
+
+function isRefused(error: unknown): boolean {
+  return Reflect.get(error instanceof Error ? error : {}, 'code') === 'ECONNREFUSED'
 }
 
 export const DEFAULT_MAX_BODY_BYTES = 64 * 1024 * 1024
@@ -198,6 +227,93 @@ export const gateway = {
     }
 
     ctx.fiber.effect(() => web.registerFallback(forward), 'gateway/forward')
+
+    // Daemons: spliced to the node that owns their key (§2.6).
+    const spliced = new Set<Duplex>()
+    ctx.fiber.effect(() => () => { for (const socket of spliced) socket.destroy() }, 'gateway/daemons')
+
+    type Dialled = { upgraded: true; res: IncomingMessage; socket: Duplex; head: Buffer } | { upgraded: false; res: IncomingMessage }
+    const dial = (node: NodeInfo, req: IncomingMessage, url: URL, headers: OutgoingHttpHeaders): Promise<Dialled> =>
+      new Promise((done, fail) => {
+        // A socket of its own (no pooled agent): once upgraded it belongs to the daemon.
+        const upstream = httpsRequest(new URL(`${url.pathname}${url.search}`, node.internalUrl), { method: 'GET', headers, agent: false, ...clientTlsOptions(config.tls, 'agent') })
+        upstream.once('upgrade', (res, socket, head) => done({ upgraded: true, res, socket, head }))
+        upstream.once('response', res => done({ upgraded: false, res }))
+        upstream.once('error', fail)
+        upstream.end()
+      })
+
+    const splice = async (req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> => {
+      socket.on('error', () => socket.destroy())
+      const token = bearer(req)
+      const principal = token ? await accounts.authenticate(token) : undefined
+      if (!principal) return refuseUpgrade(socket, 401, 'a daemon needs a valid device token')
+      if (principal.device.kind !== 'daemon') return refuseUpgrade(socket, 403, 'this token is not a daemon token')
+      const key = (await config.daemonKey?.(principal)) ?? leaseKeys.device(principal.device.id)
+      const url = new URL(req.url ?? DAEMON_PATH, 'http://localhost')
+      const headers = forwardHeaders(req, Buffer.alloc(0), undefined, trustProxy)
+      delete headers['content-length']
+      for (const name of UPGRADE_HEADERS) {
+        const value = req.headers[name]
+        if (value !== undefined) headers[name] = value
+      }
+      let node = await target(key)
+      for (let attempt = 0; ; attempt++) {
+        if (socket.destroyed) return
+        if (!node) return refuseUpgrade(socket, 503, 'no agent node is serving; try again shortly')
+        let dialled: Dialled
+        try {
+          dialled = await dial(node, req, url, headers)
+        } catch (error) {
+          if (attempt === 0 && isRefused(error)) {
+            cachedNodes = undefined
+            node = await target(key, node.id)
+            continue
+          }
+          return refuseUpgrade(socket, 502, 'the agent node for this daemon did not answer; try again shortly')
+        }
+        if (!dialled.upgraded) {
+          const status = dialled.res.statusCode ?? 502
+          dialled.res.resume()
+          if (status === MISDIRECTED && attempt === 0) {
+            const owner = first(dialled.res.headers[OWNER_HEADER])
+            const named = owner ? servingNodes(await nodes()).find(entry => entry.id === owner) : undefined
+            node = named ?? await target(key, node.id)
+            continue
+          }
+          return refuseUpgrade(socket, status === MISDIRECTED ? 503 : status, status === MISDIRECTED ? 'this box is moving between nodes; try again shortly' : 'the agent node refused this daemon')
+        }
+        const { res, socket: upstream, head: upstreamHead } = dialled
+        if (socket.destroyed) {
+          upstream.destroy()
+          return
+        }
+        // The node's 101 goes to the daemon as it came; from here bytes flow both ways untouched.
+        const lines = [`HTTP/1.1 101 ${res.statusMessage ?? 'Switching Protocols'}`]
+        for (let index = 0; index + 1 < res.rawHeaders.length; index += 2) lines.push(`${res.rawHeaders[index]}: ${res.rawHeaders[index + 1]}`)
+        socket.write(`${lines.join('\r\n')}\r\n\r\n`)
+        if (upstreamHead.length) socket.write(upstreamHead)
+        if (head.length) upstream.write(head)
+        spliced.add(socket)
+        spliced.add(upstream)
+        const end = (): void => {
+          spliced.delete(socket)
+          spliced.delete(upstream)
+          socket.destroy()
+          upstream.destroy()
+        }
+        // Either side ending ends both: a daemon whose node let it go dials again.
+        upstream.on('error', end)
+        upstream.on('close', end)
+        socket.on('close', end)
+        socket.pipe(upstream)
+        upstream.pipe(socket)
+        return
+      }
+    }
+    ctx.fiber.effect(() => web.registerUpgrade(DAEMON_PATH, (req, socket, head) => {
+      splice(req, socket, head).catch(() => { if (!socket.destroyed) socket.destroy() })
+    }), 'gateway/daemon-door')
   },
 }
 

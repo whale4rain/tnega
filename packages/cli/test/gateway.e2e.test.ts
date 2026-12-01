@@ -11,6 +11,7 @@ import { request as httpsRequest } from 'node:https'
 import { encodePrincipal, PRINCIPAL_HEADER } from '@tnega/accounts'
 import { openAccounts, provisionGatewayRole } from '@tnega/runtime'
 import { readFile, stat } from 'node:fs/promises'
+import { connectWebSocket, startDaemon } from '@tnega/daemon'
 import { CliError } from '../src/commands.js'
 import { runServerCommand, type ServerIo } from '../src/server-command.js'
 
@@ -34,6 +35,18 @@ async function freePort(): Promise<number> {
   const address = probe.address()
   await new Promise<void>(done => probe.close(() => done()))
   return typeof address === 'object' && address ? address.port : 0
+}
+
+/** Whether `nodeId` (a lease holder) is the node serving at `server`'s address. */
+async function nodeOf(nodeId: string, server: WebServer): Promise<boolean> {
+  const client = new pg.Client({ connectionString: scoped })
+  await client.connect()
+  try {
+    const { rows } = await client.query<{ internal_url: string }>('select internal_url from lease_node where id = $1', [nodeId])
+    return rows[0]?.internal_url === server.url.replace(/\/$/u, '')
+  } finally {
+    await client.end()
+  }
 }
 
 describe.skipIf(!url)('a gateway in front of two agent nodes', () => {
@@ -177,6 +190,60 @@ describe.skipIf(!url)('a gateway in front of two agent nodes', () => {
     expect(moved.status).toBe(200)
     expect(moved.text).toContain('noted')
     expect(prompts.at(-1)?.some(text => text.includes('first on A'))).toBe(true)
+  }, 60_000)
+
+  it('splices a daemon through the gateway to a node, and to the next node when that one stops', async () => {
+    // Nodes from the tests before trust another CA: only this test's two serve.
+    for (const server of servers.splice(0).reverse()) await server.close().catch(() => undefined)
+    const tls = memoryNodeTls()
+    const membersRoot = join(dir, 'members')
+    const agent = async (): Promise<WebServer> => {
+      const port = await freePort()
+      const server = await startWebServer({
+        port, browser: false,
+        state: { sessions: { kind: 'postgres', url: scoped }, membersRoot },
+        accounts: { url: scoped, membersRoot },
+        agentNode: { tls: tls.agent, internalUrl: `https://127.0.0.1:${port}` },
+      })
+      servers.push(server)
+      return server
+    }
+    const a = await agent()
+    const b = await agent()
+    const gatewayLogin = await provisionGatewayRole({ url: scoped, role, password: 'gateway password' })
+    const gateway = await startGatewayServer({ url: gatewayLogin.url ?? '', tls: tls.gateway })
+    servers.push(gateway)
+    const { accounts, close } = await openAccounts(scoped)
+    const owner = await accounts.findAccount('owner')
+    if (!owner) throw new Error('no owner')
+    const issued = await accounts.createDevice(owner.id, { kind: 'daemon', name: 'laptop' }, owner.id)
+    await close()
+    const holder = async (): Promise<string | undefined> => {
+      const { rows } = await admin.query<{ node_id: string }>(`select node_id from ${schema}.lease where key = $1 and until > now()`, [`device:${issued.principal.device.id}`])
+      return rows[0]?.node_id
+    }
+    const states: string[] = []
+    const daemon = startDaemon({
+      connect: () => connectWebSocket(`${gateway.url.replace(/^http/u, 'ws')}/daemon`, { token: issued.token }),
+      workspaces: [{ path: dir }],
+      reconnect: { minDelayMs: 50, maxDelayMs: 200 },
+      terminals: false,
+      onState: state => { states.push(state) },
+    })
+    try {
+      await expect.poll(() => daemon.state, { timeout: 10_000 }).toBe('ready')
+      const first = await holder()
+      expect(first).toBeDefined()
+      // Stop whichever node took it: the daemon dials again and lands on the other one.
+      const [stopping, staying] = await nodeOf(first ?? '', a) ? [a, b] : [b, a]
+      await stopping.close()
+      servers.splice(servers.indexOf(stopping), 1)
+      await expect.poll(async () => daemon.state === 'ready' && (await holder()) !== undefined && (await holder()) !== first, { timeout: 20_000 }).toBe(true)
+      expect(states).toContain('reconnecting')
+      expect(staying.url).toMatch(/^https:/u)
+    } finally {
+      await daemon.close()
+    }
   }, 60_000)
 
   it('prepares the gateway tier with tnega server init --gateway, and keeps its login on a second run', async () => {

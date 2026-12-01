@@ -334,6 +334,13 @@ async function startGateway(dir: string, parsed: Parsed, port: string | undefine
   return server
 }
 
+/** A box spec with no box-facing door on this host: its boxes dial a gateway. */
+function withoutDoor<T extends { gatewayListen?: unknown }>(spec: T): T {
+  const rest = { ...spec }
+  delete rest.gatewayListen
+  return rest
+}
+
 /** `--role all` (one process, as before) or `--role agent` (behind gateways, on the private network only). */
 async function startNode(dir: string, role: 'agent' | 'all', parsed: Parsed, port: string | undefined, io: ServerIo, env: NodeJS.ProcessEnv): Promise<{ close(): Promise<void> }> {
   const loaded = await loadServerSettings(dir, env)
@@ -342,8 +349,13 @@ async function startNode(dir: string, role: 'agent' | 'all', parsed: Parsed, por
   if (role === 'all') assertSafeListen(settings)
   const [{ machinesSpecFromEnv, parseMasterKey }, { startWebServer }, { readNodeTls }] = await Promise.all([import('@tnega/runtime'), import('@tnega/host'), import('@tnega/mtls')])
   const masterKey = parseMasterKey(settings.masterKey)
-  const machines = await machinesSpecFromEnv(settings.boxes, { dir, databaseUrl: settings.databaseUrl, publicUrl: settings.publicUrl })
-  if (machines && role === 'agent') throw new CliError('boxes on an agent node need their daemons routed through the gateway, which comes next; run --role all for now')
+  const spec = await machinesSpecFromEnv(settings.boxes, { dir, databaseUrl: settings.databaseUrl, publicUrl: settings.publicUrl })
+  // Behind gateways a box's daemon dials a gateway, which splices it to whichever node owns the box now:
+  // never this node's own door, which would strand the box if this node stops.
+  if (spec?.gatewayListen && role === 'agent' && !settings.boxes.TNEGA_BOX_SERVER_URL?.trim()) {
+    throw new CliError('boxes on an agent node dial a gateway: set TNEGA_BOX_SERVER_URL to the gateway address boxes reach (ws://10.0.0.4:8765/daemon)')
+  }
+  const machines = spec && role === 'agent' ? withoutDoor(spec) : spec
   const agentNode = role === 'agent'
     ? {
       tls: await readNodeTls(tlsDir(dir), 'agent').catch((error: unknown) => { throw new CliError(error instanceof Error ? error.message : String(error)) }),

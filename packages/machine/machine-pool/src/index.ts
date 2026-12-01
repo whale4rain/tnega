@@ -192,6 +192,9 @@ const TABLES = [
   // One row per lease, renewed by the node that holds it: a box is busy while it has a live one.
   // The memory limit a box was started with, for the host's memory budget (§3.2).
   `alter table machine add column if not exists memory_mb int not null default 0`,
+  // The device a box being started will dial with, before it is the box's `device_id`:
+  // a gateway finds a box daemon's node by either (v2 gateway §2.6).
+  `alter table machine add column if not exists next_device_id uuid`,
   `create table if not exists machine_lease (
     id uuid primary key, machine_id uuid not null references machine on delete cascade,
     holder text not null, until timestamptz not null
@@ -210,6 +213,22 @@ const TABLES = [
     primary key (machine_id, session_id)
   )`,
 ]
+
+/**
+ * The lease key of the box a daemon device belongs to (v2 gateway §2.6): a
+ * gateway splices a box's daemon to the node that owns this key, and that
+ * node takes the daemon only while it owns it. Undefined for a daemon that is
+ * no box's (a person's laptop), or before the pool's tables exist.
+ */
+export async function boxKeyOfDaemon(sql: SqlQueryable, deviceId: string): Promise<string | undefined> {
+  if (!/^[0-9a-f-]{36}$/iu.test(deviceId)) return undefined
+  const { rows } = await sql.query(
+    `select account_id, workspace, scope from machine where device_id = $1::uuid or next_device_id = $1::uuid limit 1`,
+    [deviceId],
+  ).catch(() => ({ rows: [] }))
+  const row = rows[0]
+  return row === undefined ? undefined : leaseKeys.box(text(row, 'account_id'), text(row, 'workspace'), text(row, 'scope'))
+}
 
 export async function bootstrapMachineTables(sql: SqlClient): Promise<void> {
   await sql.transaction(async tx => {
@@ -529,6 +548,11 @@ export class MachinePool extends Service {
     this.frozen.delete(id)
     entry.link.wake()
     this.meter.transition(id, 'thaw', performance.now() - began)
+  }
+
+  /** The lease key of the box this daemon device belongs to ({@link boxKeyOfDaemon}). */
+  keyOfDaemon(deviceId: string): Promise<string | undefined> {
+    return boxKeyOfDaemon(this.sql, deviceId)
   }
 
   /** Whether the box is frozen between calls right now. */
@@ -925,6 +949,8 @@ export class MachinePool extends Service {
     const minted = await this.accounts.createDevice(row.accountId, { kind: 'daemon', name: `box ${id.slice(0, 8)}` }, row.accountId)
     const egressToken = randomBytes(32).toString('base64url')
     const egressHash = sha256(egressToken)
+    // Before the box runs: a gateway routes its daemon by this device as soon as it dials.
+    await this.sql.query(`update machine set next_device_id = $2::uuid where id = $1::uuid`, [id, minted.principal.device.id])
     if (this.network === 'egress') this.policies.set(egressHash, await this.policyFor(row))
     const network = this.boxNetwork(egressToken)
     const specHash = this.specHash(row.workspace)
@@ -995,6 +1021,7 @@ export class MachinePool extends Service {
       if (row.egressHash) this.policies.delete(row.egressHash)
       await this.sql.query(`update machine set device_id = $2::uuid, egress_hash = $3 where id = $1::uuid`, [id, connected.deviceId, this.network === 'egress' ? egressHash : null])
     }
+    await this.sql.query(`update machine set next_device_id = null where id = $1::uuid`, [id])
     return { deviceId: connected.deviceId, link: connected.link }
   }
 

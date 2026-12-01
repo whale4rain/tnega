@@ -93,7 +93,9 @@ export class MemoryLeaseService extends LeaseService {
     const keep = current && current.nodeId === this.nodeId && current.until >= now
     const epoch = keep ? current.epoch : (current?.epoch ?? 0) + 1
     this.board.leases.set(key, { nodeId: this.nodeId, epoch, until: now + ttlMs })
-    return { held: true, grant: this.grant(key, epoch, sentAt, ttlMs) }
+    const grant = this.grant(key, epoch, sentAt, ttlMs)
+    this.claimants.claimed(grant)
+    return { held: true, grant }
   }
 
   async renew(grant: LeaseGrant, options: ClaimOptions = {}): Promise<LeaseGrant | undefined> {
@@ -106,6 +108,8 @@ export class MemoryLeaseService extends LeaseService {
   }
 
   async release(grant: LeaseGrant): Promise<void> {
+    // Someone else on this node still uses the lease.
+    if (!this.claimants.letGo(grant)) return
     const current = this.board.leases.get(grant.key)
     if (current && current.nodeId === this.nodeId && current.epoch === grant.epoch) {
       // Keep the epoch so the next holder's is higher.
@@ -132,6 +136,7 @@ export class MemoryLeaseService extends LeaseService {
   /** Leave the board: this node's leases expire at once. */
   leave(): void {
     this.board.nodes.delete(this.nodeId)
+    this.claimants.clear()
     for (const entry of this.board.leases.values()) if (entry.nodeId === this.nodeId) entry.until = -Infinity
   }
 }

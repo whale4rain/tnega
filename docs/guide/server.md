@@ -97,10 +97,19 @@ tables in the `public` schema by default; on an older Postgres run
 `revoke create on schema public from public` once. Behind gateways a
 device's "last seen" time on the Devices page is not updated yet.
 
-Not yet: boxes on an agent node (their daemons dial the gateway, which does
-not pass them on yet), repairing a live event stream when its node stops
-(the client reconnects), and rolling deploys. Until then, `tnega server
-deploy` runs one `--role all` process.
+- **Daemons dial a gateway**, like any client. The gateway checks the daemon
+  token and passes the connection on to the node that owns the daemon's box
+  (or, for your own computer's daemon, the node that took it). When that node
+  stops, the daemon dials again and lands on another one.
+- **Boxes on agent nodes** dial a gateway too, never the node that started
+  them, so a box keeps working when its node goes away. Set
+  `TNEGA_BOX_SERVER_URL` on each agent node to the gateway address boxes
+  reach (`ws://10.0.0.4:8765/daemon` on the private network).
+
+Not yet: a daemon on your own computer serves only the workspaces on the node
+it landed on; repairing a live event stream when its node stops (the client
+reconnects); and rolling deploys. Until then, `tnega server deploy` runs one
+`--role all` process.
 
 ## People
 

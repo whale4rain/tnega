@@ -1,4 +1,4 @@
-import { accountsCapability, agentNodeCapability, agentNodeTlsOptions, fromGateway, type NodeTls, BOX_WORKSPACE, GITHUB_TOKEN_SECRET, boxLinkMachine, boxMachine, boxWorkbench, controlCapability, memberLoginOf, daemonDoorCapability, machinesCapability, openSecretVault, stateCapability, stateSpecFromEnv, type AccountsCapabilitySpec, type MachinesCapabilitySpec, type StateCapabilitySpec } from '@tnega/runtime'
+import { accountsCapability, agentNodeCapability, ownedDaemonAdmit, agentNodeTlsOptions, fromGateway, type NodeTls, BOX_WORKSPACE, GITHUB_TOKEN_SECRET, boxLinkMachine, boxMachine, boxWorkbench, controlCapability, memberLoginOf, daemonDoorCapability, machinesCapability, openSecretVault, stateCapability, stateSpecFromEnv, type AccountsCapabilitySpec, type MachinesCapabilitySpec, type StateCapabilitySpec } from '@tnega/runtime'
 import { githubApiForge, githubApiLookup, hasProjectState, prepareThreadClone, threadCloneDir, threadCloneOwner, knownProjectWorkspaces, projectRoutineWakes } from '@tnega/project-host'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createServer as createTlsServer } from 'node:https'
@@ -289,7 +289,8 @@ export async function startWebServer(
   // Daemons dial in with a daemon token: people's own machines, and boxes.
   if (options.accounts) {
     const listen = options.machines?.gatewayListen
-    await root.plugin(daemonDoorCapability, listen ? { listen } : {})
+    // Behind gateways, a node takes only the daemons whose key it owns (v2 gateway §2.6).
+    await root.plugin(daemonDoorCapability, { ...(listen ? { listen } : {}), ...(agentNode ? { admit: ownedDaemonAdmit(root) } : {}) })
   }
   // Image bytes under the tnega home; Sessions in JSONL files there, or on
   // Postgres when TNEGA_SESSION_STORE=postgres and DATABASE_URL say so.
@@ -453,6 +454,8 @@ export async function startWebServer(
   // An agent node's only door is the private network's: callers need a certificate from its CA.
   const server = agentNode ? createTlsServer(agentNodeTlsOptions(agentNode.tls), onRequest) : createServer(onRequest)
   // WebSocket upgrades go to whichever plugin registered the path (a daemon dialling in).
+  // The server no longer tracks an upgraded socket, and would wait for it on close: these are ended there.
+  const upgraded = new Set<Duplex>()
   server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
     const handler = context.web.upgrade(pathname)
@@ -460,6 +463,8 @@ export async function startWebServer(
       socket.end('HTTP/1.1 404 Not Found\r\nconnection: close\r\n\r\n')
       return
     }
+    upgraded.add(socket)
+    socket.once('close', () => upgraded.delete(socket))
     handler(req, socket, head)
   })
 
@@ -479,6 +484,8 @@ export async function startWebServer(
     close: async () => {
       await new Promise<void>((resolveClose, rejectClose) => {
         server.close(error => error ? rejectClose(error) : resolveClose())
+        // Daemons connected here dial again (another node, behind gateways).
+        for (const socket of upgraded) socket.destroy()
       })
       // The index reads through the store: close it before the store goes.
       await sessionIndex.close()

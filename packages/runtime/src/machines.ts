@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { networkInterfaces, totalmem } from 'node:os'
 import { join } from 'node:path'
 import type { Context, Plugin } from '@tnega/core'
-import { daemonGateway } from '@tnega/daemon-gateway'
+import { daemonGateway, type DaemonGatewayConfig } from '@tnega/daemon-gateway'
 import { daemons } from '@tnega/daemons'
 import { createRootCertificate, type KeyPairPem } from '@tnega/egress-proxy'
 /** The remembered secret the egress proxy sends to GitHub for a box, and a server reads pull request states with. */
@@ -50,9 +50,9 @@ export interface MachinesCapabilitySpec {
 export const daemonDoorCapability: Plugin = {
   name: 'capability:daemon-door',
   inject: ['accounts', 'webServer'],
-  async apply(ctx: Context, spec: { listen?: { host: string; port: number } } = {}) {
+  async apply(ctx: Context, spec: { listen?: { host: string; port: number }; admit?: DaemonGatewayConfig['admit'] } = {}) {
     await ctx.plugin(daemons)
-    await ctx.plugin(daemonGateway, spec.listen ? { listen: spec.listen } : {})
+    await ctx.plugin(daemonGateway, { ...(spec.listen ? { listen: spec.listen } : {}), ...(spec.admit ? { admit: spec.admit } : {}) })
   },
 }
 

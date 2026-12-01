@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import type { Duplex } from 'node:stream'
 import { Context } from '@tnega/core'
 import { gatewayCapability, type GatewayCapabilitySpec } from '@tnega/runtime'
 import { errorMessage, sendError, webServer } from '@tnega/web-kit'
@@ -36,9 +37,17 @@ export async function startGatewayServer(options: GatewayServerOptions): Promise
     }
   }
   const server = createServer((req, res) => { void handle(req, res) })
-  // Daemons dial a gateway too; splicing them to their node is the next step (v2 gateway §2.6).
-  server.on('upgrade', (_req, socket) => {
-    socket.end('HTTP/1.1 501 Not Implemented\r\nconnection: close\r\n\r\n')
+  // Daemons dial a gateway too: the gateway splices each to its node (v2 gateway §2.6).
+  const upgraded = new Set<Duplex>()
+  server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const handler = web.upgrade(new URL(req.url ?? '/', 'http://localhost').pathname)
+    if (!handler) {
+      socket.end('HTTP/1.1 404 Not Found\r\nconnection: close\r\n\r\n')
+      return
+    }
+    upgraded.add(socket)
+    socket.once('close', () => upgraded.delete(socket))
+    handler(req, socket, head)
   })
   const host = options.host ?? '127.0.0.1'
   await new Promise<void>((resolveListen, rejectListen) => {
@@ -57,6 +66,8 @@ export async function startGatewayServer(options: GatewayServerOptions): Promise
       server.closeIdleConnections()
       await new Promise<void>(done => {
         server.close(() => done())
+        // Spliced daemons dial again, through another gateway.
+        for (const socket of upgraded) socket.destroy()
         // Streams still open (a run's events) end with the gateway.
         setTimeout(() => server.closeAllConnections(), 1_000).unref()
       })

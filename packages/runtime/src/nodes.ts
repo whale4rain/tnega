@@ -3,8 +3,14 @@ import type { IncomingMessage } from 'node:http'
 import pg from 'pg'
 import type { Context, Plugin } from '@tnega/core'
 import { accountsPg, bootstrapAccountTables, poolClient, type SqlClient } from '@tnega/accounts-pg'
+import type { Principal } from '@tnega/accounts'
 import { gateway } from '@tnega/gateway'
+import { bootstrapMachineTables, boxKeyOfDaemon } from '@tnega/machine-pool'
 import { bootstrapLeaseTables, leasesPg } from '@tnega/leases-pg'
+import { leaseKeys } from '@tnega/leases'
+import type { DaemonAdmission } from '@tnega/daemon-gateway'
+import type { DaemonLink } from '@tnega/daemon-protocol'
+import { MISDIRECTED, OWNER_HEADER } from '@tnega/gateway-routing'
 import { peerRole, serverTlsOptions, type NodeTls } from '@tnega/mtls'
 import type { TlsOptions } from 'node:tls'
 
@@ -56,6 +62,39 @@ export const agentNodeCapability: Plugin = {
   },
 }
 
+/**
+ * Which daemons an agent node takes (v2 gateway §2.6): those whose key it
+ * owns or can claim (a box's key, else `device:<id>`). The key is held while
+ * the link is open; if this node loses it, the link closes so the daemon
+ * dials again and the gateway splices it to the new owner. Pass as the daemon
+ * door's `admit` on an agent node; it needs `ctx.ownedKeys` by the time a
+ * daemon dials.
+ */
+export function ownedDaemonAdmit(ctx: Context): (principal: Principal) => Promise<DaemonAdmission> {
+  return async principal => {
+    const keys = ctx.get('ownedKeys')
+    const pool = ctx.get('machinePool', false)
+    const key = (await pool?.keyOfDaemon(principal.device.id)) ?? leaseKeys.device(principal.device.id)
+    let link: DaemonLink | undefined
+    let lost = false
+    const held = await keys.hold(key, () => {
+      lost = true
+      link?.close('this server no longer serves this daemon; dial again')
+    })
+    if (!held.held) {
+      return { refuse: { status: MISDIRECTED, reason: 'another node serves this daemon', headers: held.owner ? { [OWNER_HEADER]: held.owner } : {} } }
+    }
+    return {
+      accepted: accepted => {
+        link = accepted
+        accepted.onClose(() => held.release())
+        if (lost) accepted.close('this server no longer serves this daemon; dial again')
+      },
+      abandon: () => held.release(),
+    }
+  }
+}
+
 export interface GatewayCapabilitySpec {
   /** The gateway's read-only database login (`TNEGA_GATEWAY_DATABASE_URL`). */
   url?: string
@@ -78,7 +117,12 @@ export const gatewayCapability: Plugin = {
     if (pool) ctx.fiber.effect(() => () => pool.end(), 'gateway/pool')
     await ctx.plugin(accountsPg, { sql, readOnly: true })
     await ctx.plugin(leasesPg, { sql, role: 'gateway', readOnly: true })
-    await ctx.plugin(gateway, { tls: spec.tls, ...(spec.trustProxy !== undefined ? { trustProxy: spec.trustProxy } : {}) })
+    await ctx.plugin(gateway, {
+      tls: spec.tls,
+      ...(spec.trustProxy !== undefined ? { trustProxy: spec.trustProxy } : {}),
+      // A box's daemon goes where its box's key is held (v2 gateway §2.6).
+      daemonKey: (principal: Principal) => boxKeyOfDaemon(sql, principal.device.id),
+    })
   },
 }
 
@@ -97,7 +141,7 @@ export function gatewayGrants(role: string, withMachine: boolean): string[] {
     `grant select on lease, lease_node to ${id}`,
     `grant select (id, login, name, role, disabled_at, created_at) on account to ${id}`,
     `grant select (id, account_id, kind, name, last_seen, revoked_at, token_hash) on device to ${id}`,
-    ...(withMachine ? [`grant select (id, account_id, workspace, scope, device_id) on machine to ${id}`] : []),
+    ...(withMachine ? [`grant select (id, account_id, workspace, scope, device_id, next_device_id) on machine to ${id}`] : []),
   ]
 }
 
@@ -128,6 +172,8 @@ export async function provisionGatewayRole(input: { url?: string; sql?: SqlClien
     const machine = await sql.query(`select to_regclass('machine') is not null as present`)
     const present = machine.rows[0]
     const withMachine = typeof present === 'object' && present !== null && Reflect.get(present, 'present') === true
+    // Boxes made before gateways lack the columns a gateway routes daemons by.
+    if (withMachine) await bootstrapMachineTables(sql)
     // The tables may live in a schema of their own (`search_path` in the URL).
     const schema = await sql.query(`select current_schema() as name`)
     const schemaName: unknown = Reflect.get(schema.rows[0] ?? {}, 'name')
