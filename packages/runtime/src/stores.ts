@@ -8,7 +8,9 @@ import { leasesPg } from '@tnega/leases-pg'
 import { effectsPg } from '@tnega/effects-pg'
 import { sessionStoreJsonl } from '@tnega/session-store-jsonl'
 import { LOCAL_ACCOUNT_ID, ownedLocalWorkspaces, sessionStorePg } from '@tnega/session-store-pg'
+import type { IncomingMessage } from 'node:http'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
+import type { NodeSpec } from './nodes.js'
 import { SecretVault } from '@tnega/secrets-local'
 import { openPgRememberedSecrets, parseMasterKey } from '@tnega/secrets-pg'
 
@@ -86,11 +88,11 @@ export const stateCapability: Plugin = {
  */
 export const controlCapability: Plugin = {
   name: 'capability:control',
-  async apply(ctx: Context, spec: StateCapabilitySpec) {
+  async apply(ctx: Context, spec: StateCapabilitySpec & { node?: NodeSpec }) {
     if (spec.sessions.kind !== 'postgres') return
     await ctx.plugin(effectsPg, { url: spec.sessions.url })
     // Which process owns what (v2 gateway §2.3): this process joins as a node.
-    await ctx.plugin(leasesPg, { url: spec.sessions.url, role: 'all' })
+    await ctx.plugin(leasesPg, { url: spec.sessions.url, role: spec.node?.role ?? 'all', ...(spec.node?.internalUrl ? { internalUrl: spec.node.internalUrl } : {}) })
   },
 }
 
@@ -114,6 +116,8 @@ export interface AccountsCapabilitySpec {
   /** Behind a TLS reverse proxy: trust its `X-Forwarded-For` / `-Proto`. */
   trustProxy?: boolean
   secureCookie?: boolean | 'auto'
+  /** An agent node behind gateways: whether a request came from one (see `fromGateway`). */
+  forwarded?: (req: IncomingMessage) => boolean
 }
 
 /**
@@ -130,6 +134,7 @@ export const accountsCapability: Plugin = {
       membersRoot: spec.membersRoot,
       ...(spec.trustProxy !== undefined ? { trustProxy: spec.trustProxy } : {}),
       ...(spec.secureCookie !== undefined ? { secureCookie: spec.secureCookie } : {}),
+      ...(spec.forwarded ? { forwarded: spec.forwarded } : {}),
     })
     // The admin page's API: people, devices, daemons and boxes, for owners and admins.
     await ctx.plugin(serverAdmin)

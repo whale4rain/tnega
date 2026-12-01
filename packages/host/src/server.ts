@@ -1,6 +1,8 @@
-import { accountsCapability, BOX_WORKSPACE, GITHUB_TOKEN_SECRET, boxLinkMachine, boxMachine, boxWorkbench, controlCapability, memberLoginOf, daemonDoorCapability, machinesCapability, openSecretVault, stateCapability, stateSpecFromEnv, type AccountsCapabilitySpec, type MachinesCapabilitySpec, type StateCapabilitySpec } from '@tnega/runtime'
+import { accountsCapability, agentNodeCapability, fromGateway, BOX_WORKSPACE, GITHUB_TOKEN_SECRET, boxLinkMachine, boxMachine, boxWorkbench, controlCapability, memberLoginOf, daemonDoorCapability, machinesCapability, openSecretVault, stateCapability, stateSpecFromEnv, type AccountsCapabilitySpec, type MachinesCapabilitySpec, type StateCapabilitySpec } from '@tnega/runtime'
 import { githubApiForge, githubApiLookup, hasProjectState, prepareThreadClone, threadCloneDir, threadCloneOwner, knownProjectWorkspaces, projectRoutineWakes } from '@tnega/project-host'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { createServer as createTlsServer } from 'node:https'
+import { serverTlsOptions, type NodeTls } from '@tnega/mtls'
 import type { Duplex } from 'node:stream'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { readdir } from 'node:fs/promises'
@@ -99,6 +101,24 @@ export interface WebServerOptions {
   pluginDev?: string | boolean
   /** This build's version, for `GET /api/info`; clients show it next to the server's name. */
   version?: string
+  /**
+   * Run as an agent node behind gateways (`tnega server start --role agent`,
+   * v2 gateway design §2.1): listen only for mTLS connections from the private
+   * network, take the signed-in person from a gateway's `x-tnega-principal`,
+   * and serve a workspace only while this node owns its key (others answer
+   * 421). Needs `accounts` and Sessions on Postgres. Unset: one process does
+   * everything, as before (`--role all`).
+   */
+  agentNode?: AgentNodeOptions
+}
+
+export interface AgentNodeOptions {
+  /** The private CA and this node's certificate. */
+  tls: NodeTls
+  /** Where gateways reach this node: `https://10.0.0.5:8766`. */
+  internalUrl: string
+  /** How long a workspace stays on this node after its last request. Default 5 minutes. */
+  ownerIdleMs?: number
 }
 
 /**
@@ -258,10 +278,13 @@ export async function startWebServer(
   const pluginWorkshop = pluginDev
     ? await createPluginWorkshop(...(typeof pluginDev === 'string' ? [pluginDev] : []))
     : undefined
+  const agentNode = options.agentNode
+  if (agentNode && !options.accounts) throw new Error('an agent node needs sign-in: pass accounts with agentNode')
   const root = new Context()
   await root.plugin(webServer)
   // On a server, sign-in comes first: its guard sees every request.
-  if (options.accounts) await root.plugin(accountsCapability, options.accounts)
+  // Behind gateways, the person comes from the gateway, checked by its certificate.
+  if (options.accounts) await root.plugin(accountsCapability, agentNode ? { ...options.accounts, forwarded: fromGateway } : options.accounts)
   if (options.machines && !options.accounts) throw new Error('boxes need sign-in: pass accounts with machines')
   // Daemons dial in with a daemon token: people's own machines, and boxes.
   if (options.accounts) {
@@ -271,6 +294,7 @@ export async function startWebServer(
   // Image bytes under the tnega home; Sessions in JSONL files there, or on
   // Postgres when TNEGA_SESSION_STORE=postgres and DATABASE_URL say so.
   const state = options.state ?? stateSpecFromEnv()
+  if (agentNode && state.sessions.kind !== 'postgres') throw new Error('an agent node keeps its state on Postgres, shared with the other nodes')
   // Remembered secrets go with the state: sealed in Postgres with a master key, else the owner-only file.
   const secretVault = await openSecretVault(state)
   if (options.machines) {
@@ -287,7 +311,9 @@ export async function startWebServer(
   }
   await root.plugin(stateCapability, state)
   // Effects and schedules live with the state: on Postgres, routines run with no window open.
-  await root.plugin(controlCapability, state)
+  await root.plugin(controlCapability, agentNode ? { ...state, node: { role: 'agent', internalUrl: agentNode.internalUrl } } : state)
+  // A workspace is served by the node that owns its key (after sign-in, which names the person).
+  if (agentNode) await root.plugin(agentNodeCapability, agentNode.ownerIdleMs === undefined ? {} : { idleMs: agentNode.ownerIdleMs })
   // One session index per host, in the tnega home; it opens on the first search.
   const sessionIndex = new SqliteSessionIndex({ sessions: root.get('sessionStore') })
   const web = root.get('webServer')
@@ -413,9 +439,11 @@ export async function startWebServer(
   })
   context.web.registerFallback((req, res, url) => handleStatic(req, res, url.pathname, webRoot))
 
-  const server = createServer((req, res) => {
+  const onRequest = (req: IncomingMessage, res: ServerResponse): void => {
     void handleRequest(req, res, context)
-  })
+  }
+  // An agent node's only door is the private network's: callers need a certificate from its CA.
+  const server = agentNode ? createTlsServer(serverTlsOptions(agentNode.tls), onRequest) : createServer(onRequest)
   // WebSocket upgrades go to whichever plugin registered the path (a daemon dialling in).
   server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
@@ -438,7 +466,7 @@ export async function startWebServer(
   })
 
   return {
-    url: `http://${host}:${actualPort}`,
+    url: `${agentNode ? 'https' : 'http'}://${host}:${actualPort}`,
     port: actualPort,
     close: async () => {
       await new Promise<void>((resolveClose, rejectClose) => {

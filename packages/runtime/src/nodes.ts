@@ -1,0 +1,136 @@
+import { randomBytes } from 'node:crypto'
+import type { IncomingMessage } from 'node:http'
+import pg from 'pg'
+import type { Context, Plugin } from '@tnega/core'
+import { accountsPg, bootstrapAccountTables, poolClient, type SqlClient } from '@tnega/accounts-pg'
+import { gateway } from '@tnega/gateway'
+import { bootstrapLeaseTables, leasesPg } from '@tnega/leases-pg'
+import { peerRole, type NodeTls } from '@tnega/mtls'
+import { ownerGuard, type OwnerGuardConfig } from '@tnega/owner-guard'
+
+/**
+ * The roles of a server process (v2 gateway design §2.1):
+ *
+ * - `all` (default): one process does everything, as before; no private door.
+ * - `agent`: runs the work, listens only on the private network (mTLS), and
+ *   serves a workspace only while it owns its key ({@link agentNodeCapability}).
+ * - `gateway`: the public edge; checks tokens and forwards
+ *   ({@link gatewayCapability}). Holds no key but its certificate, and its
+ *   database login only reads ({@link provisionGatewayRole}).
+ */
+export type ServerRole = 'gateway' | 'agent' | 'all'
+
+export function isServerRole(value: unknown): value is ServerRole {
+  return value === 'gateway' || value === 'agent' || value === 'all'
+}
+
+/** This process as a node of the cluster: its role and where gateways reach it. */
+export interface NodeSpec {
+  role: 'agent' | 'all'
+  /** `https://10.0.0.5:8766`: an agent node's private door. */
+  internalUrl?: string
+}
+
+/** Whether a request reached this agent node from a gateway: a connection with a gateway's certificate. */
+export function fromGateway(req: IncomingMessage): boolean {
+  return peerRole(req.socket) === 'gateway'
+}
+
+/**
+ * What an agent node adds to a server host: the owner guard, after sign-in.
+ * Mount after `accountsCapability` and `controlCapability` (it needs the
+ * person and `ctx.leases`).
+ */
+export const agentNodeCapability: Plugin = {
+  name: 'capability:agent-node',
+  async apply(ctx: Context, config: OwnerGuardConfig = {}) {
+    await ctx.plugin(ownerGuard, config)
+  },
+}
+
+export interface GatewayCapabilitySpec {
+  /** The gateway's read-only database login (`TNEGA_GATEWAY_DATABASE_URL`). */
+  url?: string
+  /** A client the caller owns (PGlite in tests). Wins over `url`. */
+  sql?: SqlClient
+  tls: NodeTls
+  trustProxy?: boolean
+}
+
+/**
+ * A gateway process's scope (needs `ctx.webServer`): read-only views of the
+ * token tables and of who holds which key, and the forwarding routes.
+ */
+export const gatewayCapability: Plugin = {
+  name: 'capability:gateway',
+  async apply(ctx: Context, spec: GatewayCapabilitySpec) {
+    const pool = spec.sql ? undefined : new pg.Pool({ connectionString: spec.url, max: 4 })
+    const sql = spec.sql ?? (pool ? poolClient(pool) : undefined)
+    if (!sql) throw new TypeError('a gateway needs its database url')
+    if (pool) ctx.fiber.effect(() => () => pool.end(), 'gateway/pool')
+    await ctx.plugin(accountsPg, { sql, readOnly: true })
+    await ctx.plugin(leasesPg, { sql, role: 'gateway', readOnly: true })
+    await ctx.plugin(gateway, { tls: spec.tls, ...(spec.trustProxy !== undefined ? { trustProxy: spec.trustProxy } : {}) })
+  },
+}
+
+/** The database login gateways use unless told otherwise. */
+export const GATEWAY_DB_ROLE = 'tnega_gateway'
+
+/**
+ * What a gateway may read, and nothing more (§2.1): who holds which key, the
+ * nodes, the token columns of `device` and `account`, and a box's affinity
+ * columns of `machine` (for routing a box's daemon). Never sessions, secrets,
+ * password hashes or project data.
+ */
+export function gatewayGrants(role: string, withMachine: boolean): string[] {
+  const id = quoteIdent(role)
+  return [
+    `grant select on lease, lease_node to ${id}`,
+    `grant select (id, login, name, role, disabled_at, created_at) on account to ${id}`,
+    `grant select (id, account_id, kind, name, last_seen, revoked_at, token_hash) on device to ${id}`,
+    ...(withMachine ? [`grant select (id, account_id, workspace, scope, device_id) on machine to ${id}`] : []),
+  ]
+}
+
+function quoteIdent(name: string): string {
+  if (!/^[a-z_][a-z0-9_]{0,62}$/u.test(name)) throw new Error(`not a plain database role name: ${name}`)
+  return `"${name}"`
+}
+
+/**
+ * Make (or refresh) the gateway's read-only database login on the server's
+ * database, run as the server's own login (`tnega server init --gateway`).
+ * Creates the tables it reads first, so the grants have something to name.
+ * Returns the gateway's connection URL: the server's with this login.
+ */
+export async function provisionGatewayRole(input: { url?: string; sql?: SqlClient; role?: string; password?: string }): Promise<{ url?: string; role: string }> {
+  const role = input.role ?? GATEWAY_DB_ROLE
+  const password = input.password ?? randomBytes(24).toString('hex')
+  const pool = input.sql ? undefined : new pg.Pool({ connectionString: input.url, max: 1 })
+  const sql = input.sql ?? (pool ? poolClient(pool) : undefined)
+  if (!sql) throw new TypeError('provisionGatewayRole needs a url or a sql client')
+  try {
+    await bootstrapLeaseTables(sql)
+    await bootstrapAccountTables(sql)
+    const { rows } = await sql.query(`select 1 from pg_roles where rolname = $1`, [role])
+    // The password is hex we made, or the caller's; quote it as a literal either way.
+    const literal = `'${password.replaceAll("'", "''")}'`
+    await sql.query(`${rows.length ? 'alter' : 'create'} role ${quoteIdent(role)} with login password ${literal}`)
+    const machine = await sql.query(`select to_regclass('machine') is not null as present`)
+    const present = machine.rows[0]
+    const withMachine = typeof present === 'object' && present !== null && Reflect.get(present, 'present') === true
+    // The tables may live in a schema of their own (`search_path` in the URL).
+    const schema = await sql.query(`select current_schema() as name`)
+    const schemaName: unknown = Reflect.get(schema.rows[0] ?? {}, 'name')
+    if (typeof schemaName === 'string') await sql.query(`grant usage on schema "${schemaName.replaceAll('"', '""')}" to ${quoteIdent(role)}`)
+    for (const statement of gatewayGrants(role, withMachine)) await sql.query(statement)
+  } finally {
+    await pool?.end()
+  }
+  if (!input.url) return { role }
+  const url = new URL(input.url)
+  url.username = role
+  url.password = password
+  return { url: url.toString(), role }
+}

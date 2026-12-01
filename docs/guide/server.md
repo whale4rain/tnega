@@ -64,6 +64,39 @@ To listen on another address it needs HTTPS in front of it: `--trust-proxy`
 at init when your own reverse proxy terminates TLS, or `TNEGA_ALLOW_HTTP=1`
 if you accept plain HTTP. The environment wins over `server.env`.
 
+## Gateways and agent nodes (preview)
+
+One process does everything by default (`--role all`). To put the keys out
+of reach of the internet, split it in two tiers on one Postgres:
+
+```sh
+tnega server init --gateway          # private CA + certificates in ~/.tnega/server/tls,
+                                     # and a read-only database login for gateways
+tnega server start --role agent --port 8766   # private network only; set TNEGA_INTERNAL_URL
+tnega server start --role gateway             # the public port
+```
+
+- **Agent nodes** run the sessions and hold the model keys, the master key and
+  unsealed secrets. Their door takes only connections with a certificate from
+  the private CA, so nothing on the internet reaches them. Gateways reach a
+  node at its `TNEGA_INTERNAL_URL` (default `https://<host>:<port>`).
+- **Gateways** check each request's token and forward it to the node that
+  owns its workspace (or place it on one). They run no agent and keep no
+  secret: their only key is their certificate, and their database login
+  (`TNEGA_GATEWAY_DATABASE_URL`, made by `init --gateway`) reads who holds
+  which workspace and the token tables, never Sessions or secrets. Copy
+  `tls/ca.pem`, `tls/gateway.pem`, `tls/gateway-key.pem` and that URL to a
+  gateway's machine, and `tls/ca.pem`, `tls/agent*.pem` to an agent node's.
+- **A workspace lives on one node at a time.** A node keeps it while
+  requests on it are open and for five minutes after; when the node stops,
+  the next request moves it to another node, which rebuilds the session from
+  Postgres.
+
+Not yet: boxes on an agent node (their daemons dial the gateway, which does
+not pass them on yet), repairing a live event stream when its node stops
+(the client reconnects), and rolling deploys. Until then, `tnega server
+deploy` runs one `--role all` process.
+
 ## People
 
 | Role | May |
