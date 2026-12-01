@@ -3,7 +3,7 @@ import type { Context } from '@tnega/core'
 import { DeskError, type Assignment, type Decision, type DeskRecord, type Disposition, type Follow, type OutboxMessage, type PolicyRecord, type Signal, type SourceRecord, type Topic, type Work } from '@tnega/desk'
 import { DeskStore, type AtomicOptions, type DeskEffectRow, type DeskTx } from '@tnega/desk-store'
 import * as decode from './decode.js'
-import { json, millis, poolClient, sqlState, textColumn, type SqlClient, type SqlQueryable } from './sql.js'
+import { column, json, millis, poolClient, sqlState, textColumn, type SqlClient, type SqlQueryable } from './sql.js'
 
 export { poolClient, type PgPoolLike, type SqlClient, type SqlQueryable } from './sql.js'
 
@@ -162,6 +162,11 @@ class PgDeskTx implements DeskTx {
 
   async activeTopics(): Promise<Topic[]> {
     return data(await this.rows('select data from desk_topic where desk_id = $1 and active', [this.deskId])).map(decode.topic)
+  }
+
+  async lastSignalAt(topicId: string): Promise<number | undefined> {
+    const [row] = await this.rows('select max(at) as at from desk_signal_topic where desk_id = $1 and topic_id = $2', [this.deskId, topicId])
+    return row !== undefined && column(row, 'at') !== null ? millis(row, 'at') : undefined
   }
 
   async linkSignalTopic(signalId: string, topicId: string, at: number, human: boolean): Promise<void> {

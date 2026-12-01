@@ -263,3 +263,48 @@ it('takes a review on the Work\'s pull request straight to its thread, and ends 
     return (await desk.works(record.id))[0]?.work.ended?.outcome
   }, { timeout: 20_000, interval: 50 }).toBe('merged')
 }, 60_000)
+
+it('lets the person open, tell, stop and rerun a Work over HTTP, and only their own', async () => {
+  const { root, url, signIn } = await server()
+  const desk = root.get('desk')
+  const olaf = await signIn('olaf', 'member')
+  const pia = await signIn('pia', 'member')
+  const as = (token: string) => ({ authorization: `Bearer ${token}`, 'content-type': 'application/json' })
+  const { desk: record, policy } = await fetch(`${url}/api/desk`, { headers: as(olaf) }).then(response => response.json()) as { desk: { id: string }; policy: { version: number } }
+  const { source, hookSecret } = await fetch(`${url}/api/desk/sources`, { method: 'POST', headers: as(olaf), body: JSON.stringify({ kind: 'github', config: { repo: REPO, account: 'tnega-bot' } }) })
+    .then(response => response.json()) as { source: { id: string; hookPath: string }; hookSecret: string }
+  await fetch(`${url}/api/desk/policy`, { method: 'PUT', headers: as(olaf), body: JSON.stringify({ expectedVersion: policy.version, policy: { acceptMode: 'observe', rules: [], sources: { [source.id]: { allowed: ['alice'], bots: [] } } } }) })
+  const hook = commentWebhook(hookSecret, { repo: REPO, number: 11, login: 'alice', body: '@tnega-bot fix the flaky test' })
+  expect((await fetch(`${url}${source.hookPath}`, { method: 'POST', headers: hook.headers, body: hook.body })).status).toBe(202)
+  await expect.poll(async () => {
+    await desk.due()
+    return (await desk.works(record.id))[0]?.stage
+  }, { timeout: 20_000, interval: 50 }).toBe('ended')
+  const workId = (await desk.works(record.id))[0]?.work.id ?? ''
+  const post = (token: string, path: string, body: unknown = {}) => fetch(`${url}/api/desk${path}`, { method: 'POST', headers: as(token), body: JSON.stringify(body) })
+
+  const page = await fetch(`${url}/api/desk/works/${workId}`, { headers: as(olaf) })
+  expect(page.status).toBe(200)
+  expect(await page.json()).toMatchObject({ work: { work: { id: workId }, origin: { actor: { id: 'alice' }, text: '@tnega-bot fix the flaky test' }, topics: [{ externalKey: 'issue/11' }] } })
+  // Another member's Desk has no such Work.
+  expect((await fetch(`${url}/api/desk/works/${workId}`, { headers: as(pia) })).status).toBe(404)
+  expect((await post(pia, `/works/${workId}/stop`)).status).toBe(404)
+
+  const told = await post(olaf, `/works/${workId}/messages`, { text: 'Please also add a regression test.' })
+  expect(told.status).toBe(200)
+  expect((await told.json() as { work: { work: { ended?: unknown } } }).work.work.ended).toBeUndefined()
+  expect((await post(olaf, `/works/${workId}/messages`, { text: ' ' })).status).toBe(400)
+  const stopped = await post(olaf, `/works/${workId}/stop`, { reason: 'enough' })
+  expect(await stopped.json()).toMatchObject({ work: { stage: 'ended', work: { ended: { outcome: 'stopped', reason: 'enough' } } } })
+  expect((await post(olaf, `/works/${workId}/messages`, { text: 'go on' })).status).toBe(400)
+  expect(await (await post(olaf, `/works/${workId}/retry`)).json()).toMatchObject({ work: { work: { inputs: expect.arrayContaining([expect.objectContaining({ kind: 'notice' })]) } } })
+  expect((await post(olaf, `/works/${workId}/explode`)).status).toBe(404)
+  expect((await post(olaf, '/works/%E0%A4%A/stop')).status).toBe(404)
+  expect((await post(olaf, '/signals/nope/reassess')).status).toBe(404)
+
+  const off = await fetch(`${url}/api/desk/sources/${source.id}`, { method: 'PUT', headers: as(olaf), body: JSON.stringify({ enabled: false }) })
+  expect(await off.json()).toMatchObject({ source: { id: source.id, enabled: false } })
+  const listed = await fetch(`${url}/api/desk/sources`, { headers: as(olaf) }).then(response => response.json()) as { sources: Array<{ enabled: boolean; hookSecret?: string }> }
+  expect(listed.sources.map(entry => [entry.enabled, entry.hookSecret])).toEqual([[false, undefined]])
+  expect((await fetch(`${url}/api/desk/sources/${source.id}`, { method: 'PUT', headers: as(pia), body: JSON.stringify({ enabled: true }) })).status).toBe(404)
+}, 60_000)

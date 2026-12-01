@@ -649,6 +649,23 @@ Done when: in the web app you ask "upgrade the docs build to Node 24", see a
 Work chip appear, answer its question from the conversation, and see the PR
 result appear as a Result message, on a phone-width window too.
 
+**Status (2026-12-01): backend and client API built; the Desk view in the app
+is not.** Built: `GET /api/desk/works/:id` (the Work, the request quoted,
+its Topics with their latest message), `POST /api/desk/works/:id/{messages,
+stop,retry}`, `POST /api/desk/signals/:id/reassess`, `GET /api/desk/sources`
+and `PUT /api/desk/sources/:id`, the coordinator's `work_note`, and in
+`@tnega/client` the wire types, `api.desk*` and `deskDock` (Works grouped by
+whose turn). Where it differs:
+
+- "To: <Work>" is `POST /api/desk/works/:id/messages`, not an `app` Source:
+  the person owns the Desk, so their words go to the Work as a note (not a
+  quote) without a Signal or the Gate. A note restarts an ended Work, but not
+  a stopped one (that is `retry`). The coordinator's `work_note` reaches only
+  open Works. The `app` Source waits for voice and the conversation mapping.
+- Reassess makes the Signal an explicit request whoever wrote it, since the
+  person asked; the coordinator sees that it was reassessed.
+- No SSE yet: the client polls `GET /api/desk/works`.
+
 ### SA4 Gate, Policy and Forecast · 1 PR · ~1 week
 
 - Allowed lists, bot lists and admission tables per Source; Policy versions

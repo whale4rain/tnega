@@ -17,9 +17,9 @@ and CI). Mounted by `packages/runtime`'s
 | `source-github` (`@tnega/desk-source-github`) | The GitHub kind: signed webhooks in (comments, reviews, opened / closed / merged, failed checks), issue comments out |
 | `desk-engine` (`@tnega/desk-engine`) | Provider of `ctx.desk`: intake, Gate, assessments, accept, Works, the ordered reply outbox |
 | `desk-threads` (`@tnega/desk-threads`) | Executor adapter: candidates to the coordinator, Works to threads, Inputs to running threads |
-| `tool-desk-route` (`@tnega/tool-desk-route`) | Coordinator tools `desk_read`, `work_route` (a project extension) |
+| `tool-desk-route` (`@tnega/tool-desk-route`) | Coordinator tools `desk_read`, `work_route`, `work_note` (a project extension) |
 | `tool-work` (`@tnega/tool-work`) | Work thread tools `work_ack`, `work_report`, `topic_follow`, `topic_unrelated`, `signal_hand_back` (a project extension) |
-| `desk-routes` (`@tnega/desk-routes`) | `POST /hooks/<hookId>`, `GET /api/desk`, `POST /api/desk/sources`, `PUT /api/desk/policy`, `GET /api/desk/works` |
+| `desk-routes` (`@tnega/desk-routes`) | `POST /hooks/<hookId>`; `GET /api/desk`; Sources (`GET`/`POST /api/desk/sources`, `PUT /api/desk/sources/<id>`); `PUT /api/desk/policy`; Works (`GET /api/desk/works`, `GET /api/desk/works/<id>`, `POST …/<id>/messages`, `/stop`, `/retry`); `POST /api/desk/signals/<id>/reassess` |
 
 ## How a mention becomes a reply
 
@@ -55,9 +55,11 @@ Every command writes the outside actions it causes in the same transaction
 handler checks the stored facts before acting, so a repeated effect does
 nothing new.
 
+The app reads all of this through `@tnega/client` (`api.desk*`, and
+`deskDock` for the dock's groups).
+
 ## Not yet (SA3 and later)
 
 Polling for servers without a public URL, following a pull request a thread
-opened without saying so (by its branch), the app Source (your own messages as Signals), Slack and Feishu, the
-Desk view in the app, budgets and slots. A Desk's coordinator can have at most
+opened without saying so (by its branch), the Desk view in the app (the client API is ready), SSE for Desk changes, Slack and Feishu, budgets and slots. A Desk's coordinator can have at most
 `maxChildren` threads at once, as any project.

@@ -209,7 +209,7 @@ export interface Decision {
 /** Where one Signal went. */
 export type Disposition =
   | { kind: 'filtered'; reason: string }
-  | { kind: 'queued'; strength: Strength; handedBack?: { workId: string; reason: string } }
+  | { kind: 'queued'; strength: Strength; handedBack?: { workId: string; reason: string }; reassessedBy?: string }
   | { kind: 'fanned-out'; workIds: string[] }
   | { kind: 'decided'; decisionId: string; outcome: DecisionOutcome }
   /** A Topic's state changed (merged, closed, reopened); Works that own it ended or not. */
@@ -392,6 +392,8 @@ export interface CandidateSignal {
   url?: string
   /** A Work's thread said it is beyond that Work's Mandate. */
   handedBack?: { workId: string; workTitle: string; reason: string }
+  /** The person asked for it to be looked at again after the Desk set it aside. */
+  reassessed?: boolean
 }
 
 export interface Candidate {
@@ -428,6 +430,27 @@ export interface WorkView {
   assignment?: Assignment
   follows: Follow[]
 }
+
+/** A Topic as a Work's page shows it. */
+export interface TopicView {
+  id: string
+  sourceId: string
+  externalKey: string
+  title?: string
+  url?: string
+  closed?: { at: number; outcome: 'merged' | 'closed' }
+  lastSignalAt?: number
+}
+
+/** A Work with the request it came from and the Topics it follows (`GET /api/desk/works/:id`). */
+export interface WorkDetail extends WorkView {
+  /** The words it was asked with: untrusted, shown as a quote. */
+  origin?: { actor: SignalActor; text: string; url?: string; at: number }
+  topics: TopicView[]
+}
+
+/** Who tells a Work something: the Desk's owner (may restart it) or the coordinator relaying (may not). */
+export type NoteFrom = 'person' | 'coordinator'
 
 /** A new Source: its kind and configuration; the kind names it (`owner/repo`). */
 export interface SourceInput {
@@ -502,6 +525,17 @@ export abstract class DeskService extends Service {
   abstract inputsRead(deskId: string, workId: string, inputIds: readonly string[]): Promise<void>
 
   abstract stop(deskId: string, workId: string, by: string, reason?: string): Promise<WorkView>
+  /** Runs a Work again on its Mandate: a new Assignment, whatever its state (a person's command). */
+  abstract retry(deskId: string, workId: string, by: string): Promise<WorkView>
+  /**
+   * Tells a Work something, as an Input to its thread. From the person, an
+   * ended Work (not a stopped one) resumes; from the coordinator, the Work must be open.
+   */
+  abstract note(deskId: string, workId: string, input: { from: NoteFrom; by: string; text: string }): Promise<WorkView>
+  /** Puts a Signal the Desk filtered or set aside in front of the coordinator again, as an explicit request. */
+  abstract reassess(deskId: string, signalId: string, by: string): Promise<Disposition>
+  abstract setSource(deskId: string, sourceId: string, patch: { enabled: boolean }): Promise<SourceRecord>
+  abstract workDetail(deskId: string, workId: string): Promise<WorkDetail | undefined>
   abstract works(deskId: string): Promise<WorkView[]>
   abstract work(deskId: string, workId: string): Promise<WorkView | undefined>
   abstract outbox(deskId: string, workId?: string): Promise<OutboxMessage[]>

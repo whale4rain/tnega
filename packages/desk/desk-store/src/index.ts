@@ -59,6 +59,8 @@ export interface DeskTx {
   /** Topics with Signals queued or an Assessment in progress. */
   activeTopics(): Promise<Topic[]>
   linkSignalTopic(signalId: string, topicId: string, at: number, human: boolean): Promise<void>
+  /** When the latest Signal on a Topic arrived, if any. */
+  lastSignalAt(topicId: string): Promise<number | undefined>
 
   disposition(signalId: string): Promise<Disposition | undefined>
   putDisposition(signalId: string, disposition: Disposition): Promise<void>

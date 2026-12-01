@@ -16,6 +16,13 @@ import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJ
  * - `PUT /api/desk/policy`: replace the Desk's Policy (`{ policy, expectedVersion? }`);
  *   a stale `expectedVersion` is a 409, so two editors do not undo each other.
  * - `GET /api/desk/works`: the Desk's Works with their stages.
+ * - `GET /api/desk/works/<id>`: one Work, the request it came from, its Topics.
+ * - `POST /api/desk/works/<id>/messages` (`{ text }`): tell the Work something;
+ *   an ended Work (not a stopped one) resumes.
+ * - `POST /api/desk/works/<id>/stop` (`{ reason? }`), `/retry`.
+ * - `POST /api/desk/signals/<id>/reassess`: a Signal the Desk set aside goes to
+ *   the coordinator again.
+ * - `GET /api/desk/sources`, `PUT /api/desk/sources/<id>` (`{ enabled }`).
  */
 
 export interface DeskRoutesConfig {
@@ -53,6 +60,30 @@ export function publicSource(source: SourceRecord): Record<string, unknown> {
     id: source.id, kind: source.kind, name: source.name, config: source.config, enabled: source.enabled, createdAt: source.createdAt,
     ...(source.hookId ? { hookPath: `${HOOKS}${source.hookId}` } : {}),
   }
+}
+
+const WORKS = '/api/desk/works/'
+const SIGNALS = '/api/desk/signals/'
+const SOURCES = '/api/desk/sources/'
+
+/** `<prefix><id>` or `<prefix><id>/<action>`; ids are opaque and never hold a slash. */
+function pathParts(pathname: string, prefix: string): { id: string; action?: string } {
+  const [id, action, ...rest] = pathname.slice(prefix.length).split('/')
+  if (!id || rest.length > 0) throw new HttpError(404, 'not found')
+  let decoded: string
+  try {
+    decoded = decodeURIComponent(id)
+  } catch {
+    throw new HttpError(404, 'not found')
+  }
+  return { id: decoded, ...(action ? { action } : {}) }
+}
+
+function optionalText(body: Record<string, unknown>, name: string): string | undefined {
+  const value = body[name]
+  if (value === undefined) return undefined
+  if (typeof value !== 'string') throw new HttpError(400, `${name} must be a string`)
+  return value.trim() || undefined
 }
 
 function status(error: unknown): number {
@@ -138,6 +169,57 @@ export const deskRoutes = {
     handle('GET', '/api/desk/works', 'exact', async (req, res) => {
       const deskId = await signedIn(req)
       sendJson(res, 200, { works: await desk.works(deskId) })
+    })
+    const owner = async (deskId: string): Promise<string> => {
+      const record = await desk.desk(deskId)
+      if (!record) throw new HttpError(404, 'no Desk for this account')
+      return record.owner
+    }
+    handle('GET', WORKS, 'prefix', async (req, res, url) => {
+      const deskId = await signedIn(req)
+      const { id, action } = pathParts(url.pathname, WORKS)
+      if (action) throw new HttpError(404, 'not found')
+      const work = await desk.workDetail(deskId, id)
+      if (!work) throw new HttpError(404, 'no such Work')
+      sendJson(res, 200, { work })
+    })
+    handle('POST', WORKS, 'prefix', async (req, res, url) => {
+      const deskId = await signedIn(req)
+      const { id, action } = pathParts(url.pathname, WORKS)
+      const body = await readJsonBody(req)
+      const by = await owner(deskId)
+      if (action === 'messages') {
+        const text = optionalText(body, 'text')
+        if (!text) throw new HttpError(400, 'text must not be empty')
+        return sendJson(res, 200, { work: await desk.note(deskId, id, { from: 'person', by, text }) })
+      }
+      if (action === 'stop') {
+        if (!await desk.work(deskId, id)) throw new HttpError(404, 'no such Work')
+        const reason = optionalText(body, 'reason')
+        return sendJson(res, 200, { work: await desk.stop(deskId, id, by, reason) })
+      }
+      if (action === 'retry') return sendJson(res, 200, { work: await desk.retry(deskId, id, by) })
+      throw new HttpError(404, 'not found')
+    })
+    handle('POST', SIGNALS, 'prefix', async (req, res, url) => {
+      const deskId = await signedIn(req)
+      const { id, action } = pathParts(url.pathname, SIGNALS)
+      if (action !== 'reassess') throw new HttpError(404, 'not found')
+      await readJsonBody(req)
+      const disposition = await desk.reassess(deskId, id, await owner(deskId))
+      sendJson(res, 200, { ok: true, disposition })
+    })
+    handle('GET', '/api/desk/sources', 'exact', async (req, res) => {
+      const deskId = await signedIn(req)
+      sendJson(res, 200, { sources: (await desk.sources(deskId)).map(publicSource) })
+    })
+    handle('PUT', SOURCES, 'prefix', async (req, res, url) => {
+      const deskId = await signedIn(req)
+      const { id, action } = pathParts(url.pathname, SOURCES)
+      if (action) throw new HttpError(404, 'not found')
+      const body = await readJsonBody(req)
+      if (typeof body.enabled !== 'boolean') throw new HttpError(400, 'enabled must be true or false')
+      sendJson(res, 200, { source: publicSource(await desk.setSource(deskId, id, { enabled: body.enabled })) })
     })
   },
 }

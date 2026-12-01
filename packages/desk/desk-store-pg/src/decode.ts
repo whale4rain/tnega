@@ -211,7 +211,12 @@ export function disposition(value: unknown): Disposition {
   if (kind === 'filtered') return { kind, reason: str(o, 'reason') }
   if (kind === 'queued') {
     const back = o.handedBack ? obj(o.handedBack, 'handedBack') : undefined
-    return { kind, strength: oneOf(o, 'strength', STRENGTHS), ...(back ? { handedBack: { workId: str(back, 'workId'), reason: str(back, 'reason') } } : {}) }
+    const reassessedBy = optStr(o, 'reassessedBy')
+    return {
+      kind, strength: oneOf(o, 'strength', STRENGTHS),
+      ...(back ? { handedBack: { workId: str(back, 'workId'), reason: str(back, 'reason') } } : {}),
+      ...(reassessedBy !== undefined ? { reassessedBy } : {}),
+    }
   }
   if (kind === 'fanned-out') return { kind, workIds: strings(o, 'workIds') }
   if (kind === 'topic-state') return { kind, state: oneOf(o, 'state', TOPIC_STATES), workIds: strings(o, 'workIds') }

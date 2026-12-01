@@ -515,3 +515,64 @@ it('hands back an unaddressed message from an allowed person, ends a Work asked 
   const view = await engine.report('desk-1', thread, { kind: 'ready', text: 'done', pr: '#63' })
   expect(view.work.ended?.outcome).toBe('merged')
 })
+
+// SA3: the person's commands -------------------------------------------------------
+
+it('lets the person tell a Work something, restart it, run it again, and see its page', async () => {
+  const { engine, hook, accepted, asked, settle } = await desk()
+  const workId = await accepted(70, '@tnega-bot speed up the tests', 'Faster tests')
+  // Open: the note reaches its thread as the owner's words, not a quote.
+  let view = await engine.note('desk-1', workId, { from: 'person', by: 'acct-alice', text: 'Skip the e2e folder.' })
+  expect(view.work.inputs.at(-1)).toMatchObject({ kind: 'note', text: expect.stringContaining('owns this Desk') })
+  await settle()
+  expect(ofKind(asked, DESK_EFFECTS.deliver)).toHaveLength(1)
+
+  // Ended: the coordinator cannot restart it; the person can.
+  await engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'faster' })
+  await expect(engine.note('desk-1', workId, { from: 'coordinator', by: 'coordinator', text: 'more' })).rejects.toThrow(/only the person/)
+  view = await engine.note('desk-1', workId, { from: 'person', by: 'acct-alice', text: 'Also the lint step.' })
+  expect(view.work.ended).toBeUndefined()
+  await settle()
+  expect(ofKind(asked, DESK_EFFECTS.launch)).toHaveLength(2)
+
+  // Stopped: a note does not restart it; retry does, with a notice for its thread.
+  await engine.stop('desk-1', workId, 'acct-alice')
+  await expect(engine.note('desk-1', workId, { from: 'person', by: 'acct-alice', text: 'go' })).rejects.toThrow(/retry/)
+  view = await engine.retry('desk-1', workId, 'acct-alice')
+  expect(view.work.ended).toBeUndefined()
+  expect(view.work.inputs.at(-1)?.kind).toBe('notice')
+  await settle()
+  expect(ofKind(asked, DESK_EFFECTS.launch)).toHaveLength(3)
+
+  await hook({ repo: REPO, number: 70, login: 'bob', body: 'thanks!' })
+  await settle()
+  const detail = await engine.workDetail('desk-1', workId)
+  expect(detail?.origin).toMatchObject({ actor: { id: 'alice' }, text: '@tnega-bot speed up the tests' })
+  expect(detail?.topics).toEqual([expect.objectContaining({ externalKey: 'issue/70', lastSignalAt: expect.any(Number) })])
+  expect(await engine.workDetail('desk-1', 'nope')).toBeUndefined()
+})
+
+it('puts a set-aside request in front of the coordinator again when the person asks', async () => {
+  const { engine, source, settle } = await desk()
+  const stored = await engine.receive('desk-1', source.id, {
+    externalId: 'r1', at: clock, actor: { id: 'dana', bot: false }, addressed: 'mention', body: { text: '@tnega-bot could someone renew the cert?' }, topics: [{ externalKey: 'issue/80' }],
+  })
+  expect(stored).toMatchObject({ disposition: { kind: 'filtered', reason: 'not_allowed' } })
+  const signalId = stored.status === 'stored' ? stored.signalId : ''
+  expect(await engine.reassess('desk-1', signalId, 'acct-alice')).toMatchObject({ kind: 'queued', strength: 'explicit' })
+  await settle()
+  const [candidate] = await engine.candidates('desk-1')
+  expect(candidate?.signals).toEqual([expect.objectContaining({ signalId, strength: 'explicit', reassessed: true })])
+  // Waiting for a decision now: not set aside, so not reassessed twice.
+  await expect(engine.reassess('desk-1', signalId, 'acct-alice')).rejects.toThrow(/not set aside/)
+  await engine.route('desk-1', [{ signalId, outcome: 'ignore', reason: 'not ours' }])
+  expect(await engine.reassess('desk-1', signalId, 'acct-alice')).toMatchObject({ kind: 'queued' })
+})
+
+it('turns a Source off and on', async () => {
+  const { engine, source, hook } = await desk()
+  expect((await engine.setSource('desk-1', source.id, { enabled: false })).enabled).toBe(false)
+  expect(await hook({ repo: REPO, number: 90, login: 'alice', body: '@tnega-bot hi' })).toEqual({ status: 202, text: 'source is off' })
+  expect((await engine.setSource('desk-1', source.id, { enabled: true })).enabled).toBe(true)
+  await expect(engine.setSource('desk-1', 'nope', { enabled: true })).rejects.toThrow(/no Source/)
+})

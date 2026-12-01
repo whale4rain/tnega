@@ -15,6 +15,9 @@ import {
   type Disposition,
   type Follow,
   type FollowInput,
+  type NoteFrom,
+  type TopicView,
+  type WorkDetail,
   type OutboxMessage,
   type OutboxPurpose,
   type PolicyBody,
@@ -413,6 +416,7 @@ class DeskEngine extends DeskService {
       signals.push({
         signalId, strength: disposition.strength, actor: signal.actor, at: signal.at, text: signal.body.text,
         ...(handedBack ? { handedBack } : {}),
+        ...(disposition.reassessedBy ? { reassessed: true } : {}),
         ...(signal.addressed ? { addressed: signal.addressed } : {}),
         ...(signal.body.url ? { url: signal.body.url } : {}),
       })
@@ -881,6 +885,104 @@ class DeskEngine extends DeskService {
     // Its thread's halt goes out now, not at the next pass.
     this.kick()
     return view
+  }
+
+  async retry(deskId: string, workId: string, by: string): Promise<WorkView> {
+    const view = await this.store.atomic(deskId, async tx => {
+      const work = await tx.work(workId)
+      if (!work) throw new DeskError(`no Work ${workId}`, 'DESK_NOT_FOUND')
+      delete work.ended
+      delete work.ask
+      delete work.latestReport
+      // Something for the thread to wake on, also when nothing new came in.
+      await this.addInput(tx, work, { kind: 'notice', text: `${by} asked the Desk to run this Work again on the same mandate.` })
+      await this.startAssignment(tx, work)
+      return await this.view(tx, work)
+    })
+    this.kick()
+    return view
+  }
+
+  async note(deskId: string, workId: string, input: { from: NoteFrom; by: string; text: string }): Promise<WorkView> {
+    const text = input.text.trim()
+    if (!text) throw new DeskError('a note needs text', 'DESK_INVALID')
+    const view = await this.store.atomic(deskId, async tx => {
+      const work = await tx.work(workId)
+      if (!work) throw new DeskError(`no Work ${workId}`, 'DESK_NOT_FOUND')
+      // The person's own words are not quoted as data: they own the Desk. The coordinator only relays.
+      const body = input.from === 'person'
+        ? `The person who owns this Desk (${input.by}) wrote to you:\n${text}`
+        : `The Desk's coordinator passes this on:\n${text}`
+      if (!work.ended) {
+        await this.addInput(tx, work, { kind: 'note', text: body })
+        return await this.view(tx, work)
+      }
+      if (input.from !== 'person') throw new DeskError('this Work has ended; only the person can restart it', 'DESK_INVALID')
+      if (work.ended.outcome === 'stopped') throw new DeskError('this Work was stopped; run it again with retry', 'DESK_INVALID')
+      delete work.ended
+      delete work.ask
+      delete work.latestReport
+      await this.addInput(tx, work, { kind: 'note', text: body })
+      await this.startAssignment(tx, work)
+      return await this.view(tx, work)
+    })
+    this.kick()
+    return view
+  }
+
+  async reassess(deskId: string, signalId: string, by: string): Promise<Disposition> {
+    const disposition = await this.store.atomic(deskId, async tx => {
+      const signal = await tx.signal(signalId)
+      if (!signal) throw new DeskError(`no Signal ${signalId}`, 'DESK_NOT_FOUND')
+      const current = await tx.disposition(signalId)
+      const settled = current?.kind === 'filtered'
+        || (current?.kind === 'decided' && (current.outcome === 'ignore' || current.outcome === 'unavailable' || current.outcome === 'forecast'))
+      if (!settled) throw new DeskError(`signal ${signalId} is not set aside: it is ${current?.kind ?? 'unknown'}`, 'DESK_INVALID')
+      const primary = signal.topicIds[0] ? await tx.topic(signal.topicIds[0]) : undefined
+      if (!primary) throw new DeskError(`signal ${signalId} has no Topic`, 'DESK_INVALID')
+      // The person asked: an explicit request, whoever wrote it.
+      primary.queued.push({ signalId, strength: 'explicit', expiries: 0 })
+      await tx.putTopic(primary)
+      const next: Disposition = { kind: 'queued', strength: 'explicit', reassessedBy: by }
+      await tx.putDisposition(signalId, next)
+      return next
+    })
+    this.kick()
+    return disposition
+  }
+
+  async setSource(deskId: string, sourceId: string, patch: { enabled: boolean }): Promise<SourceRecord> {
+    return await this.store.atomic(deskId, async tx => {
+      const source = await tx.source(sourceId)
+      if (!source) throw new DeskError(`no Source ${sourceId}`, 'DESK_NOT_FOUND')
+      const next: SourceRecord = { ...source, enabled: patch.enabled }
+      await tx.putSource(next)
+      return next
+    })
+  }
+
+  async workDetail(deskId: string, workId: string): Promise<WorkDetail | undefined> {
+    return await this.store.atomic(deskId, async tx => {
+      const work = await tx.work(workId)
+      if (!work) return undefined
+      const view = await this.view(tx, work)
+      const signal = await tx.signal(work.origin.signalId)
+      const topics: TopicView[] = []
+      for (const follow of view.follows) {
+        const topic = await tx.topic(follow.topicId)
+        if (!topic) continue
+        const last = await tx.lastSignalAt(topic.id)
+        topics.push({
+          id: topic.id, sourceId: topic.sourceId, externalKey: topic.externalKey,
+          ...(topic.title ? { title: topic.title } : {}), ...(topic.url ? { url: topic.url } : {}),
+          ...(topic.closed ? { closed: topic.closed } : {}), ...(last !== undefined ? { lastSignalAt: last } : {}),
+        })
+      }
+      return {
+        ...view, topics,
+        ...(signal ? { origin: { actor: signal.actor, text: signal.body.text, at: signal.at, ...(signal.body.url ? { url: signal.body.url } : {}) } } : {}),
+      }
+    }, { lock: false })
   }
 
   async works(deskId: string): Promise<WorkView[]> {

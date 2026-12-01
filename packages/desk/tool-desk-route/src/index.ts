@@ -13,7 +13,7 @@ import { ToolInputError, record, type ToolApproval } from '@tnega/tools'
  * tools. It registers them only in a Desk.
  */
 
-export const DESK_ROUTE_TOOLS = ['desk_read', 'work_route'] as const
+export const DESK_ROUTE_TOOLS = ['desk_read', 'work_route', 'work_note'] as const
 
 /** The part of a Project host's extension target this package reads. */
 export interface DeskProjectTarget {
@@ -27,6 +27,7 @@ function candidateText(candidate: Candidate): string {
     const who = `${signal.actor.name ?? signal.actor.id}${signal.actor.bot ? ' (bot)' : ''}`
     lines.push(`- signal ${signal.signalId} [${signal.strength}${signal.addressed ? `, ${signal.addressed}` : ''}] from ${who}:`)
     for (const line of signal.text.split('\n')) lines.push(`    > ${line}`)
+    if (signal.reassessed) lines.push('    The person asked you to look at this again after the Desk had set it aside.')
     if (signal.handedBack) lines.push(`    Handed back by work ${signal.handedBack.workId} "${signal.handedBack.workTitle}" as beyond its mandate: ${signal.handedBack.reason}`)
   }
   if (candidate.works.length) {
@@ -161,6 +162,26 @@ export function deskRouteTools(deskOf: () => DeskService) {
           return results.map(result => result.ok
             ? `signal ${result.signalId}: decided${result.workId ? `, work ${result.workId}` : ''}`
             : `signal ${result.signalId}: not decided, ${result.error}`).join('\n')
+        },
+      })
+      tools.register({
+        approval: deskOnly,
+        schema: {
+          name: 'work_note',
+          description: 'Pass something on to a Work that is under way, such as what the user just told you about it. It reaches the Work\'s thread as a message from you. It cannot restart a Work that ended; the user can, from the Desk.',
+          parameters: {
+            type: 'object',
+            properties: { work_id: { type: 'string', minLength: 1 }, text: { type: 'string', minLength: 1 } },
+            required: ['work_id', 'text'],
+            additionalProperties: false,
+          },
+        },
+        async execute(input) {
+          const value = record(input)
+          if (typeof value.work_id !== 'string' || !value.work_id.trim()) throw new ToolInputError('work_id must be a Work id')
+          if (typeof value.text !== 'string' || !value.text.trim()) throw new ToolInputError('text must not be empty')
+          const view = await desk.note(deskId, value.work_id.trim(), { from: 'coordinator', by: 'coordinator', text: value.text })
+          return `Passed on to work ${view.work.id} (${view.stage}).`
         },
       })
     },
