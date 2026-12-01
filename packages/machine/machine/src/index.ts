@@ -98,7 +98,24 @@ export interface BoxEgress {
   caCertificate: string
 }
 
-export type MachineState = 'running' | 'paused' | 'exited' | 'missing'
+/** `frozen`: running, but its processes are stopped in memory ({@link MachineProvider.freeze}). */
+export type MachineState = 'running' | 'frozen' | 'paused' | 'exited' | 'missing'
+
+/**
+ * The lease epoch of the server node that acts on a box (v2 gateway §2.3). A
+ * Provider that is given one keeps the highest it has seen per box and refuses
+ * a lower one with `STALE_EPOCH`, so a node that lost the box cannot act on it.
+ */
+export interface MachineFence {
+  epoch: number
+}
+
+export interface MachineStats {
+  /** Resident memory, in bytes. */
+  memoryBytes?: number
+  /** CPU time used so far, in nanoseconds. */
+  cpuNanos?: number
+}
 
 export interface MachineRef {
   /** The Provider's handle for the box (a container id, a VM id …). */
@@ -118,6 +135,10 @@ export interface MachineRef {
  *   resumes it. `stop(ref)` kills the box and releases it, workspace included.
  *   Both succeed on a box that is already gone.
  * - `status(ref)` never throws for a box that is gone: it answers `missing`.
+ * - `freeze(ref)` / `thaw(ref)` (optional, v2 box scheduling §3.5) stop and
+ *   continue a running box's processes in place: memory, open connections and
+ *   the daemon's socket stay, only CPU is given back. Milliseconds each way. A
+ *   Provider without them is never frozen. `stats(ref)` reads what a box uses.
  */
 export interface MachineProvider {
   /** Short name of the mechanism (`docker`, `e2b`, …), for logs and settings. */
@@ -126,6 +147,9 @@ export interface MachineProvider {
   pause(ref: string): Promise<void>
   stop(ref: string): Promise<void>
   status(ref: string): Promise<MachineState>
+  freeze?(ref: string, fence?: MachineFence): Promise<void>
+  thaw?(ref: string, fence?: MachineFence): Promise<void>
+  stats?(ref: string): Promise<MachineStats>
 }
 
 export type MachineErrorCode =
@@ -137,6 +161,8 @@ export type MachineErrorCode =
   | 'MACHINE_INVALID'
   /** The key's box was built from another spec; `ref` names it. Nothing was started. */
   | 'MACHINE_SPEC_CHANGED'
+  /** A node acted on a box with a lease epoch lower than one the box has seen: it lost the box. */
+  | 'STALE_EPOCH'
   | 'MACHINE_FAILED'
 
 export class MachineError extends Error {
@@ -162,6 +188,9 @@ export abstract class MachineService extends Service implements MachineProvider 
   abstract pause(ref: string): Promise<void>
   abstract stop(ref: string): Promise<void>
   abstract status(ref: string): Promise<MachineState>
+  freeze?(ref: string, fence?: MachineFence): Promise<void>
+  thaw?(ref: string, fence?: MachineFence): Promise<void>
+  stats?(ref: string): Promise<MachineStats>
 }
 
 /** Check a spec before any Provider acts on it, so every Provider refuses the same things. */

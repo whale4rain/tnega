@@ -37,7 +37,7 @@ function spec(overrides: Partial<BoxSpec> = {}): BoxSpec {
 /** A stand-in for runsc, ip, nft and sysctl: records each command and keeps the sandboxes runsc would. */
 function fakeHost(options: { runsc?: boolean; failOn?: (command: HostCommand) => boolean; checkpoint?: boolean; runLogs?: string } = {}) {
   const commands: HostCommand[] = []
-  const sandboxes = new Map<string, 'running'>()
+  const sandboxes = new Map<string, 'running' | 'paused'>()
   const exec = async (command: HostCommand): Promise<CommandResult> => {
     commands.push(command)
     const ok = (stdout = ''): CommandResult => ({ code: 0, stdout, stderr: '' })
@@ -46,7 +46,7 @@ function fakeHost(options: { runsc?: boolean; failOn?: (command: HostCommand) =>
     if (command.command !== 'runsc') return ok()
     if (options.runsc === false) return { code: 127, stdout: '', stderr: 'spawn runsc ENOENT' }
     const args = command.args
-    const verb = args.find(arg => ['--version', 'run', 'state', 'kill', 'delete', 'checkpoint', 'restore'].includes(arg))
+    const verb = args.find(arg => ['--version', 'run', 'state', 'kill', 'delete', 'checkpoint', 'restore', 'pause', 'resume', 'events'].includes(arg))
     const id = args.at(-1) === 'KILL' ? args.at(-2) ?? '' : args.at(-1) ?? ''
     switch (verb) {
       case '--version': return ok('runsc version release-20261102.0\n')
@@ -60,7 +60,10 @@ function fakeHost(options: { runsc?: boolean; failOn?: (command: HostCommand) =>
       case 'state': return sandboxes.has(id) ? ok(JSON.stringify({ id, status: sandboxes.get(id) })) : fail('no such container')
       case 'kill': return sandboxes.has(id) ? ok() : fail('no such container')
       case 'delete': sandboxes.delete(id); return ok()
-      case 'checkpoint': if (options.checkpoint === false) return fail('checkpoint is not supported'); sandboxes.delete(id); return ok()
+      case 'pause': if (!sandboxes.has(id)) return fail('no such container'); sandboxes.set(id, 'paused'); return ok()
+      case 'resume': if (!sandboxes.has(id)) return fail('no such container'); sandboxes.set(id, 'running'); return ok()
+      case 'events': return sandboxes.has(id) ? ok(`${JSON.stringify({ type: 'stats', id, data: { cpu: { usage: { total: 12_000_000 } }, memory: { usage: { usage: 314_572_800 } } } })}\n`) : fail('no such container')
+      case 'checkpoint': if (sandboxes.get(id) === 'paused') return fail('cannot checkpoint a paused container'); if (options.checkpoint === false) return fail('checkpoint is not supported'); sandboxes.delete(id); return ok()
       default: return fail(`unexpected ${args.join(' ')}`)
     }
   }
@@ -160,6 +163,41 @@ describe('gVisor machines', () => {
     await machines.start('machine-1', spec())
     expect(commands.some(command => command.args.includes('restore'))).toBe(true)
     expect(await machines.status(ref)).toBe('running')
+  })
+
+  it('freezes and thaws a running box in place, and reads what it uses', async () => {
+    const { machines, commands, sandboxes } = await host()
+    const { ref } = await machines.start('machine-1', spec())
+    await machines.freeze(ref)
+    expect(sandboxes.get(ref)).toBe('paused')
+    expect(await machines.status(ref)).toBe('frozen')
+    await machines.thaw(ref)
+    expect(await machines.status(ref)).toBe('running')
+    expect(await machines.stats(ref)).toEqual({ memoryBytes: 314_572_800, cpuNanos: 12_000_000 })
+    expect(commands.filter(command => command.args.includes('run'))).toHaveLength(1)
+  })
+
+  it('refuses a freeze or thaw with a lease epoch lower than one the box has seen', async () => {
+    const { machines } = await host()
+    const { ref } = await machines.start('machine-1', spec())
+    await machines.freeze(ref, { epoch: 2 })
+    await expect(machines.thaw(ref, { epoch: 1 })).rejects.toMatchObject({ code: 'STALE_EPOCH' })
+    expect(await machines.status(ref)).toBe('frozen')
+    await machines.thaw(ref, { epoch: 3 })
+    await expect(machines.freeze(ref, { epoch: 2 })).rejects.toMatchObject({ code: 'STALE_EPOCH' })
+    expect(await machines.status(ref)).toBe('running')
+  })
+
+  it('lets a frozen box run again on start, and before a checkpoint', async () => {
+    const { machines, commands } = await host()
+    const { ref } = await machines.start('machine-1', spec())
+    await machines.freeze(ref)
+    expect(await machines.start('machine-1', spec())).toEqual({ ref })
+    expect(await machines.status(ref)).toBe('running')
+    expect(commands.filter(command => command.args.includes('run'))).toHaveLength(1)
+    await machines.freeze(ref)
+    await machines.pause(ref)
+    expect(await machines.status(ref)).toBe('paused')
   })
 
   it('pauses cold when checkpointing fails, and starts again on the kept workspace', async () => {

@@ -11,8 +11,10 @@ import {
   MachineService,
   validateBoxSpec,
   type BoxSpec,
+  type MachineFence,
   type MachineRef,
   type MachineState,
+  type MachineStats,
 } from '@tnega/machine'
 import { boxNet, MAX_BOXES, netnsPath, networkDown, networkUp, type BoxNet, type HostCommand } from './network.js'
 import { GvisorMachinesClient } from './boxd.js'
@@ -149,6 +151,8 @@ interface BoxRecord {
   netIndex: number
   /** The rule the network was made with, so a restore makes the same one. */
   allow: string[] | 'open'
+  /** The highest lease epoch a node has acted on this box with (freeze / thaw), for fencing. */
+  epoch?: number
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -159,13 +163,26 @@ function parseRecord(text: string): BoxRecord | undefined {
   let value: unknown
   try { value = JSON.parse(text) } catch { return undefined }
   if (!isRecord(value) || value.version !== 1) return undefined
-  const { key, id, template, specHash, state, netIndex, allow } = value
+  const { key, id, template, specHash, state, netIndex, allow, epoch } = value
   if (typeof key !== 'string' || typeof id !== 'string' || typeof template !== 'string' || typeof specHash !== 'string') return undefined
   if (state !== 'running' && state !== 'paused' && state !== 'cold') return undefined
   if (typeof netIndex !== 'number' || !Number.isInteger(netIndex)) return undefined
   const rule = allow === 'open' ? 'open' : Array.isArray(allow) && allow.every(item => typeof item === 'string') ? allow.filter((item): item is string => typeof item === 'string') : undefined
   if (rule === undefined) return undefined
-  return { version: 1, key, id, template, specHash, state, netIndex, allow: rule }
+  return { version: 1, key, id, template, specHash, state, netIndex, allow: rule, ...(typeof epoch === 'number' && Number.isInteger(epoch) ? { epoch } : {}) }
+}
+
+/** Resident memory and CPU time from `runsc events --stats`. */
+export function parseRunscStats(stdout: string): MachineStats {
+  let value: unknown
+  try { value = JSON.parse(stdout.trim().split('\n')[0] ?? '') } catch { return {} }
+  const data = isRecord(value) && isRecord(value.data) ? value.data : undefined
+  const memory = data && isRecord(data.memory) && isRecord(data.memory.usage) ? data.memory.usage.usage : undefined
+  const cpu = data && isRecord(data.cpu) && isRecord(data.cpu.usage) ? data.cpu.usage.total : undefined
+  return {
+    ...(typeof memory === 'number' ? { memoryBytes: memory } : {}),
+    ...(typeof cpu === 'number' ? { cpuNanos: cpu } : {}),
+  }
 }
 
 const TEMPLATE_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/u
@@ -321,7 +338,15 @@ export class GvisorMachines extends MachineService {
     if (existing && existing.specHash !== (spec.specHash ?? '')) {
       throw new MachineError(`machine ${key} runs an older environment; save its work, stop it and start again`, 'MACHINE_SPEC_CHANGED', { ref: id })
     }
-    if (existing?.state === 'running' && await this.runscStatus(id) === 'running') return { ref: id }
+    if (existing?.state === 'running') {
+      const now = await this.runscStatus(id)
+      if (now === 'running') return { ref: id }
+      // Frozen by a node that went away: let it run again rather than start it anew.
+      if (now === 'frozen') {
+        await this.thaw(id)
+        return { ref: id }
+      }
+    }
     const rootfs = join(this.templatesDir, spec.template, 'rootfs')
     if (!await exists(join(rootfs, 'usr/local/bin/tnega-box-start'))) {
       throw new MachineError(`template ${spec.template} has no root filesystem at ${rootfs}; build it with deploy/gvisor/build-rootfs.sh`, 'MACHINE_INVALID')
@@ -392,11 +417,50 @@ export class GvisorMachines extends MachineService {
     const paths = this.paths(ref, record.template, net)
     await rm(paths.checkpoint, { recursive: true, force: true })
     await mkdir(paths.checkpoint, { recursive: true, mode: 0o700 })
+    // A frozen box is let run first: a checkpoint is taken of a running sandbox.
+    if (await this.runscStatus(ref) === 'frozen') await this.exec(this.runscCommand([...runscGlobals(this.globals), 'resume', ref]))
     // A checkpoint keeps memory and processes; it stops the sandbox when written.
     const checkpoint = await this.exec(this.runscCommand([...runscGlobals(this.globals), 'checkpoint', '--image-path', paths.checkpoint, ref]))
     if (checkpoint.code !== 0) await rm(paths.checkpoint, { recursive: true, force: true })
     await this.clearSandbox(ref, net)
     await this.writeRecord({ ...record, state: checkpoint.code === 0 ? 'paused' : 'cold' })
+  }
+
+  /**
+   * Check `fence` against the highest epoch this box has seen and keep the
+   * higher one; a lower epoch means the caller lost the box.
+   */
+  private async fenced(ref: string, record: BoxRecord, fence: MachineFence | undefined): Promise<void> {
+    if (!fence) return
+    if (record.epoch !== undefined && fence.epoch < record.epoch) {
+      throw new MachineError(`box ${ref} was acted on with lease epoch ${record.epoch}; ${fence.epoch} is stale`, 'STALE_EPOCH')
+    }
+    if (record.epoch !== fence.epoch) await this.writeRecord({ ...record, epoch: fence.epoch })
+  }
+
+  /** `runsc pause`: the box's processes stop where they are; memory and sockets stay. */
+  override async freeze(ref: string, fence?: MachineFence): Promise<void> {
+    const record = await this.readRecord(ref)
+    if (!record || record.state !== 'running') throw new MachineError(`box ${ref} is not running`, 'MACHINE_FAILED')
+    await this.fenced(ref, record, fence)
+    if (await this.runscStatus(ref) === 'frozen') return
+    const result = await this.exec(this.runscCommand([...runscGlobals(this.globals), 'pause', ref]))
+    if (result.code !== 0) throw new MachineError(`runsc could not freeze ${ref}: ${result.stderr.trim().slice(0, 200)}`, 'MACHINE_FAILED')
+  }
+
+  /** `runsc resume`: a frozen box runs again. */
+  override async thaw(ref: string, fence?: MachineFence): Promise<void> {
+    const record = await this.readRecord(ref)
+    if (!record || record.state !== 'running') throw new MachineError(`box ${ref} is not running`, 'MACHINE_FAILED')
+    await this.fenced(ref, record, fence)
+    if (await this.runscStatus(ref) !== 'frozen') return
+    const result = await this.exec(this.runscCommand([...runscGlobals(this.globals), 'resume', ref]))
+    if (result.code !== 0) throw new MachineError(`runsc could not thaw ${ref}: ${result.stderr.trim().slice(0, 200)}`, 'MACHINE_FAILED')
+  }
+
+  override async stats(ref: string): Promise<MachineStats> {
+    const result = await this.exec(this.runscCommand([...runscGlobals(this.globals), 'events', '--stats', ref]))
+    return result.code === 0 ? parseRunscStats(result.stdout) : {}
   }
 
   async stop(ref: string): Promise<void> {
@@ -421,7 +485,8 @@ export class GvisorMachines extends MachineService {
     try {
       const state: unknown = JSON.parse(result.stdout)
       if (isRecord(state) && (state.status === 'running' || state.status === 'created')) return 'running'
-      if (isRecord(state) && state.status === 'paused') return 'paused'
+      // `runsc pause` (a freeze); a checkpoint leaves no sandbox, which the record says.
+      if (isRecord(state) && state.status === 'paused') return 'frozen'
     } catch {
       // An answer that is not JSON is no running box.
     }
