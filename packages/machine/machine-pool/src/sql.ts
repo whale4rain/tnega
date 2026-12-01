@@ -43,7 +43,7 @@ export function poolClient(pool: PgPoolLike): SqlClient {
   }
 }
 
-function field(row: unknown, column: string): unknown {
+export function field(row: unknown, column: string): unknown {
   if (typeof row !== 'object' || row === null || !(column in row)) throw new TypeError(`row has no column ${column}`)
   return Reflect.get(row, column)
 }
@@ -67,4 +67,9 @@ export function millis(row: unknown, column: string): number {
   if (value instanceof Date) return value.getTime()
   if (typeof value === 'string') return new Date(value).getTime()
   throw new TypeError(`column ${column} is not a time`)
+}
+
+export function flag(row: unknown, column: string): boolean {
+  const value = field(row, column)
+  return value === true || value === 't'
 }

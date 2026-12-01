@@ -707,7 +707,8 @@ export interface AdminOverview {
   people: Array<Pick<AccountInfo, 'id' | 'login' | 'name' | 'role' | 'disabled'>>
   devices: AdminDevice[]
   /** Absent when the server runs no boxes. */
-  boxes?: { provider: string; maxRunning: number; list: AdminBox[] }
+  /** `maxRunning`: the count cap, absent when the host admits boxes by `memoryBudgetMb` alone. */
+  boxes?: { provider: string; maxRunning?: number; memoryBudgetMb?: number; list: AdminBox[] }
 }
 
 export interface InviteCode {

@@ -6,7 +6,7 @@ import { api, ApiError } from '../lib/api'
 import { AccountContext } from '../lib/account'
 import type { AccountInfo, AdminOverview, AuthSession, ConfigSnapshot } from '../lib/types'
 import { AccountSettings } from './AccountSettings'
-import { People, ServerAdmin } from './ServerAdmin'
+import { People, ServerAdmin, boxSummary } from './ServerAdmin'
 import { AuthGate } from './AuthGate'
 import { SettingsDialog } from './SettingsDialog'
 
@@ -178,4 +178,9 @@ it('keeps the Account section off a local host', () => {
   const tabs = view.getAllByRole('tab').map(tab => tab.textContent)
   expect(tabs).not.toContain('Account')
   expect(tabs).toContain('Models')
+})
+
+it('sums up boxes by count cap, or by memory budget when the host has no count cap', () => {
+  expect(boxSummary(1, { provider: 'gvisor', maxRunning: 3 })).toBe('1 of 3 running · gvisor')
+  expect(boxSummary(4, { provider: 'gvisor', memoryBudgetMb: 6144 })).toBe('4 running · 6144 MiB for boxes · gvisor')
 })

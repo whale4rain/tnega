@@ -13,12 +13,14 @@
     "@tnega/daemons": "workspace:*",
     "@tnega/egress-proxy": "workspace:*",
     "@tnega/environment": "workspace:*",
+    "@tnega/leases": "workspace:*",
     "@tnega/machine": "workspace:*",
     "pg": "8.23.1"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.12",
     "@tnega/accounts-pg": "workspace:*",
+    "@tnega/leases-memory": "workspace:*",
     "@types/pg": "8.23.1"
   }
 }

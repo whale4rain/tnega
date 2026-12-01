@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { availableParallelism, hostname } from 'node:os'
 import { join } from 'node:path'
 import pg from 'pg'
 import { Service, type Context } from '@tnega/core'
@@ -8,12 +9,17 @@ import type { DaemonLink } from '@tnega/daemon-protocol'
 import type { DaemonRegistry } from '@tnega/daemons'
 import { startEgressProxy, type EgressPolicy, type EgressProxy, type KeyPairPem } from '@tnega/egress-proxy'
 import { DEFAULT_SETUP_HOSTS, ENVIRONMENT_FILE, GITHUB_TOKEN_SECRET, egressCredentials, githubCredentials, parseEnvironment, type Environment } from '@tnega/environment'
+import { leaseKeys, processNodeId, type LeaseGrant, type LeaseService } from '@tnega/leases'
 import { MachineError, type BoxIsolation, type BoxNetwork, type BoxResources, type BoxSpec, type MachineService } from '@tnega/machine'
-import { millis, optionalText, poolClient, text, type SqlClient, type SqlQueryable } from './sql.js'
+import { field, flag, millis, optionalText, poolClient, text, type SqlClient, type SqlQueryable } from './sql.js'
 import { LeasedLink } from './leased-link.js'
+import { BoxMeter, METER_TABLES, MeteredLink, type BoxMetrics } from './meter.js'
+import { SlotGate } from './slots.js'
 
 export { poolClient, type PgPoolLike, type SqlClient, type SqlQueryable } from './sql.js'
 export { LeasedLink, type LeasedLinkOptions } from './leased-link.js'
+export { SlotGate } from './slots.js'
+export { BoxMeter, MeteredLink, BOX_PHASES, type MeteredLinkHooks, type SlotWaitSummary, type BoxMetrics, type BoxPhase, type BoxPhaseTotals, type BoxTransition, type BoxTransitionKind, type TransitionSummary } from './meter.js'
 
 declare module '@tnega/core' {
   interface ServiceMap {
@@ -71,12 +77,37 @@ export interface MachinePoolConfig {
    * same protocol; the box's start script picks by `TNEGA_DAEMON_IMPL`.
    */
   daemon?: 'node' | 'go'
-  /** Most boxes running on this host at once. Default 3. */
+  /**
+   * Most boxes running on this host at once, whatever their size. Default 3
+   * when no `memoryBudgetMb` is given, else no count cap.
+   */
   maxRunning?: number
+  /**
+   * Memory this host gives boxes, in MiB (§3.2): a box starts or resumes only
+   * if the memory limits of the host's running and starting boxes, its own
+   * included, fit. The hard budget; boxes waiting for the model still hold
+   * their memory.
+   */
+  memoryBudgetMb?: number
+  /**
+   * Boxes that may run a tool call at once, about one per vCPU (§3.2). Soft: a
+   * call waits for a slot. Default the number of CPUs.
+   */
+  activeSlots?: number
   /** How long a started box has to connect its daemon. Default 90 s. */
   connectTimeoutMs?: number
   /** How often idle boxes are reclaimed. Default 10 minutes. */
   sweepMs?: number
+  /** This box host's name in `box_host`: the boxes started here count against its `maxRunning`. Default the OS host name. */
+  host?: string
+  /** How long a lease row lives without a renewal; a dead node's leases stop keeping boxes awake after this. Default 30 s. */
+  leaseTtlMs?: number
+  /** How often to look for boxes idle past `idlePauseMs`, whichever node let go of them last. Default 30 s. */
+  idleSweepMs?: number
+  /** How often the box meter writes its numbers. Default one minute. */
+  metricsFlushMs?: number
+  /** The meter's clock, for tests. Default `Date.now`. */
+  now?: () => number
   /** The workspace's remembered secrets, for the keys the egress proxy adds. */
   rememberedSecrets?: (workspace: string) => Promise<Readonly<Record<string, string>>>
 }
@@ -117,7 +148,7 @@ export interface MachineRow {
   lastUsed: number
 }
 
-export type MachinePoolErrorCode = 'POOL_FULL' | 'DAEMON_TIMEOUT'
+export type MachinePoolErrorCode = 'POOL_FULL' | 'DAEMON_TIMEOUT' | 'BOX_ELSEWHERE' | 'BOX_PAUSING'
 
 export class MachinePoolError extends Error {
   override name = 'MachinePoolError'
@@ -142,6 +173,28 @@ const TABLES = [
   `alter table machine add column if not exists scope text not null default ''`,
   `alter table machine drop constraint if exists machine_account_id_workspace_key`,
   `create unique index if not exists machine_account_workspace_scope on machine (account_id, workspace, scope)`,
+  // v2 gateway §2.7: what was in one process's memory is in Postgres, so several nodes can share the pool.
+  // `idle_since`: when the last lease on the box ended (null while one is held).
+  `alter table machine add column if not exists idle_since timestamptz`,
+  // `host`: the box host it runs on; `starting_until`: a start in progress holds its place under the host's cap.
+  `alter table machine add column if not exists host text not null default ''`,
+  `alter table machine add column if not exists starting_until timestamptz`,
+  // A pause in progress (the Provider call runs outside any transaction): new leases wait for it.
+  `alter table machine add column if not exists pausing_until timestamptz`,
+  // One row per lease, renewed by the node that holds it: a box is busy while it has a live one.
+  // The memory limit a box was started with, for the host's memory budget (§3.2).
+  `alter table machine add column if not exists memory_mb int not null default 0`,
+  `create table if not exists machine_lease (
+    id uuid primary key, machine_id uuid not null references machine on delete cascade,
+    holder text not null, until timestamptz not null
+  )`,
+  `create index if not exists machine_lease_machine on machine_lease (machine_id, until)`,
+  // A box host: locking its row is what makes "is there room, then take it" one step across nodes.
+  `create table if not exists box_host (
+    id text primary key, kind text not null,
+    capacity jsonb not null default '{}', heartbeat_at timestamptz not null default now(),
+    draining boolean not null default false
+  )`,
   `create table if not exists machine_session (
     machine_id uuid not null references machine on delete cascade,
     workspace text not null, session_id text not null,
@@ -153,17 +206,26 @@ const TABLES = [
 export async function bootstrapMachineTables(sql: SqlClient): Promise<void> {
   await sql.transaction(async tx => {
     await tx.query(`select pg_advisory_xact_lock(7104553552)`)
-    for (const statement of TABLES) await tx.query(statement)
+    for (const statement of [...TABLES, ...METER_TABLES]) await tx.query(statement)
   })
 }
 
-const COLUMNS = `id::text as id, account_id::text as account_id, workspace, scope, provider, ref, state, spec_hash, device_id::text as device_id, egress_hash, last_used`
+const COLUMNS = `id::text as id, account_id::text as account_id, workspace, scope, provider, ref, state, spec_hash, device_id::text as device_id, egress_hash, last_used, coalesce(idle_since, last_used) as idle_since`
+
+/** What a box's memory limit counts as when its spec names none: the gVisor Provider's default. */
+export const DEFAULT_BOX_MEMORY_MB = 768
+
+/** A box some node holds a lease on right now (`m` is the machine row). */
+const LIVE_LEASE = `exists (select 1 from machine_lease l where l.machine_id = m.id and l.until > now())`
+/** How long a pause may take before new leases stop waiting for it. */
+const PAUSE_TIMEOUT_MS = 120_000
+const MS = (param: string): string => `(${param}::double precision * interval '1 millisecond')`
 
 function isState(value: string): value is MachineRow['state'] {
   return value === 'cold' || value === 'running' || value === 'paused'
 }
 
-type StoredRow = MachineRow & { egressHash?: string }
+type StoredRow = MachineRow & { egressHash?: string; idleSince: number }
 
 function rowFrom(row: unknown): StoredRow {
   const state = text(row, 'state')
@@ -180,6 +242,7 @@ function rowFrom(row: unknown): StoredRow {
     state,
     specHash: text(row, 'spec_hash'),
     lastUsed: millis(row, 'last_used'),
+    idleSince: millis(row, 'idle_since'),
     ...(ref ? { ref } : {}),
     ...(deviceId ? { deviceId } : {}),
     ...(egressHash ? { egressHash } : {}),
@@ -195,12 +258,27 @@ export class MachinePool extends Service {
   private readonly machines: MachineService
   private readonly daemons: DaemonRegistry
   private readonly accounts: AccountService
-  private readonly busy = new Map<string, number>()
+  /** This node's lease rows, per box. Whether a box is busy is the database's answer, over every node. */
+  private readonly held = new Map<string, Set<string>>()
+  /** Boxes this node owns (`ctx.leases`, key `box:…`): only the owner starts, pauses or stops one. */
+  private readonly owned = new Map<string, LeaseGrant>()
+  private readonly fallbackNode = processNodeId(hostname(), process.pid, randomBytes(4).toString('hex'))
+  private renewTimer: NodeJS.Timeout | undefined
+  /** Database writes nobody waits for (a lease's release); dispose waits for them. */
+  private readonly background = new Set<Promise<unknown>>()
+  private idleSweep: NodeJS.Timeout | undefined
   private readonly idleTimers = new Map<string, NodeJS.Timeout>()
   private readonly locks = new Map<string, Promise<unknown>>()
   /** Egress policies by the SHA-256 of their token. */
   private readonly policies = new Map<string, EgressPolicy>()
-  private room: Promise<unknown> = Promise.resolve()
+  /** One metered wrapper per daemon link, so a link keeps its identity across leases. */
+  private readonly metered = new WeakMap<DaemonLink, MeteredLink>()
+  private flushTimer: NodeJS.Timeout | undefined
+  private disposed: Promise<void> | undefined
+  /** Time per phase and transition latencies; it changes nothing the pool does. */
+  readonly meter: BoxMeter
+  /** This host's active slots, shared by every box's link. */
+  readonly slots: SlotGate
   proxy: EgressProxy | undefined
 
   constructor(ctx: Context, private readonly config: MachinePoolConfig, sql: SqlClient) {
@@ -209,6 +287,105 @@ export class MachinePool extends Service {
     this.machines = ctx.get('machines')
     this.daemons = ctx.get('daemons')
     this.accounts = ctx.get('accounts')
+    this.meter = new BoxMeter(config.now)
+    this.slots = new SlotGate(config.activeSlots ?? availableParallelism())
+  }
+
+  private get leases(): LeaseService | undefined {
+    return this.ctx.get('leases')
+  }
+
+  private get holder(): string {
+    return this.leases?.nodeId ?? this.fallbackNode
+  }
+
+  private get host(): string {
+    return this.config.host ?? hostname()
+  }
+
+  private get leaseTtlMs(): number {
+    return this.config.leaseTtlMs ?? 30_000
+  }
+
+  private localLeases(id: string): number {
+    return this.held.get(id)?.size ?? 0
+  }
+
+  /**
+   * Make this node the box's owner, or learn that another node is. Without
+   * `ctx.leases` (one process) this node owns every box.
+   */
+  private async own(row: Pick<MachineRow, 'id' | 'accountId' | 'workspace' | 'scope'>): Promise<boolean> {
+    const leases = this.leases
+    if (!leases) return true
+    const current = this.owned.get(row.id)
+    if (current && leases.valid(current)) return true
+    const result = await leases.claim(leaseKeys.box(row.accountId, row.workspace, row.scope))
+    if (!result.held) return false
+    this.owned.set(row.id, result.grant)
+    return true
+  }
+
+  /** Let another node own the box (it is paused or gone). */
+  private async disown(id: string): Promise<void> {
+    const grant = this.owned.get(id)
+    this.owned.delete(id)
+    if (grant) await this.leases?.release(grant).catch(() => undefined)
+  }
+
+  /** Keep this node's lease rows and box ownerships alive. */
+  async renewLeases(): Promise<void> {
+    const ids = [...this.held.values()].flatMap(set => [...set])
+    if (ids.length) {
+      await this.sql.query(`update machine_lease set until = now() + ${MS('$2')} where id = any($1::uuid[])`, [ids, this.leaseTtlMs])
+    }
+    const leases = this.leases
+    if (!leases) return
+    for (const [id, grant] of [...this.owned]) {
+      const renewed = await leases.renew(grant).catch(() => grant)
+      // Lost: another node may own the box now. Act on it no more until it is won again.
+      if (renewed) this.owned.set(id, renewed)
+      else this.owned.delete(id)
+    }
+  }
+
+  /** Start the timers that keep leases alive and pause idle boxes. */
+  startTimers(): void {
+    this.renewTimer = setInterval(() => { void this.renewLeases().catch(() => undefined) }, Math.max(10, Math.floor(this.leaseTtlMs / 3)))
+    this.renewTimer.unref()
+    this.idleSweep = setInterval(() => { void this.pauseIdle().catch(() => undefined) }, this.config.idleSweepMs ?? 30_000)
+    this.idleSweep.unref()
+  }
+
+  /** What the meter has seen: time per phase per box, transition latencies, duty cycle. */
+  metrics(): BoxMetrics {
+    return this.meter.metrics()
+  }
+
+  /** Write the meter's numbers to `box_phase` and `box_transition`, every minute and on dispose. */
+  async flushMetrics(): Promise<void> {
+    await this.meter.flush(this.sql)
+  }
+
+  /** Start writing the meter's numbers every `everyMs`. */
+  startMetrics(everyMs: number): void {
+    if (this.flushTimer) clearInterval(this.flushTimer)
+    this.flushTimer = setInterval(() => { void this.flushMetrics().catch(() => undefined) }, everyMs)
+    this.flushTimer.unref()
+  }
+
+  private meteredLink(id: string, link: DaemonLink): DaemonLink {
+    let metered = this.metered.get(link)
+    if (!metered) {
+      metered = new MeteredLink(link, {
+        onStart: () => this.meter.callStarted(id),
+        onEnd: () => this.meter.callEnded(id),
+        slots: this.slots,
+        onSlotWait: (ms, waited) => this.meter.slotWaited(ms, waited),
+      })
+      this.metered.set(link, metered)
+    }
+    return metered
   }
 
   private get network(): 'egress' | 'none' | 'open' {
@@ -323,15 +500,20 @@ export class MachinePool extends Service {
 
   /** Load the policies of boxes that may still run, and note boxes that stopped while the server was away. */
   async restore(): Promise<void> {
+    // Rows from before boxes named their host ran here: one host per database then.
+    await this.sql.query(`update machine set host = $1 where host = '' and provider = $2`, [this.host, this.machines.kind])
     const { rows } = await this.sql.query(`select ${COLUMNS} from machine where state <> 'cold'`)
     for (const raw of rows) {
       const row = rowFrom(raw)
       if (row.egressHash) this.policies.set(row.egressHash, await this.policyFor(row))
       if (row.state === 'running' && row.ref && await this.machines.status(row.ref) !== 'running') {
         await this.setState(row.id, 'cold')
-      } else if (row.state === 'running' && !this.busy.get(row.id)) {
+        continue
+      }
+      this.meter.state(row.id, row.state)
+      if (row.state === 'running' && !this.localLeases(row.id)) {
         // A box that ran when the server stopped pauses on the same clock as before.
-        this.pauseWhenIdle(row.id, row.lastUsed + this.idleMs - Date.now())
+        this.pauseWhenIdle(row.id, row.idleSince + this.idleMs - Date.now())
       }
     }
   }
@@ -349,6 +531,7 @@ export class MachinePool extends Service {
 
   private async setState(id: string, state: MachineRow['state'], tx: SqlQueryable = this.sql): Promise<void> {
     await tx.query(`update machine set state = $2 where id = $1::uuid`, [id, state])
+    this.meter.state(id, state)
   }
 
   /**
@@ -366,8 +549,14 @@ export class MachinePool extends Service {
   }
 
   /** Most boxes this host runs at once. */
-  get maxRunning(): number {
-    return this.config.maxRunning ?? 3
+  /** The count cap on running boxes, if there is one (none when only a memory budget is set). */
+  get maxRunning(): number | undefined {
+    return this.config.maxRunning ?? (this.config.memoryBudgetMb === undefined ? 3 : undefined)
+  }
+
+  /** The memory budget for this host's boxes, in MiB, if one is set. */
+  get memoryBudgetMb(): number | undefined {
+    return this.config.memoryBudgetMb
   }
 
   async row(id: string): Promise<StoredRow | undefined> {
@@ -393,13 +582,34 @@ export class MachinePool extends Service {
        returning ${COLUMNS}`,
       [randomUUID(), input.accountId, input.workspace, input.scope ?? '', this.machines.kind],
     )
-    const id = rowFrom(rows[0]).id
-    this.busy.set(id, (this.busy.get(id) ?? 0) + 1)
+    const machine = rowFrom(rows[0])
+    const id = machine.id
+    // Ownership first: a node that does not own the box touches nothing of it.
+    if (!await this.own(machine)) {
+      throw new MachinePoolError(`box ${id.slice(0, 8)} is run by another server node`, 'BOX_ELSEWHERE')
+    }
+    let leaseId: string
+    try {
+      leaseId = await this.insertLease(id, input.signal)
+    } catch (error) {
+      await this.disownIfDone(id)
+      throw error
+    }
+    const mine = this.held.get(id) ?? new Set<string>()
+    mine.add(leaseId)
+    this.held.set(id, mine)
+    this.meter.leases(id, mine.size)
     const timer = this.idleTimers.get(id)
     if (timer) clearTimeout(timer)
     this.idleTimers.delete(id)
     try {
-      const { deviceId, link } = await this.locked(id, () => this.ensureRunning(id, input.signal))
+      const { deviceId, link } = await this.locked(id, async () => {
+        // A pause may have let the key go while this lease waited for it: win it again before resuming.
+        if (!await this.own(machine)) {
+          throw new MachinePoolError(`box ${id.slice(0, 8)} is run by another server node`, 'BOX_ELSEWHERE')
+        }
+        return await this.ensureRunning(id, input.signal)
+      })
       await this.sql.query(`update machine set last_used = now() where id = $1::uuid`, [id])
       if (input.sessionId) {
         await this.sql.query(
@@ -412,18 +622,56 @@ export class MachinePool extends Service {
       return {
         machineId: id,
         deviceId,
-        link,
+        link: this.meteredLink(id, link),
         workspacePath: WORKSPACE_PATH,
         release: () => {
           if (released) return
           released = true
-          this.leave(id)
+          this.leave(id, leaseId)
         },
       }
     } catch (error) {
-      this.leave(id)
+      this.leave(id, leaseId)
+      await Promise.all([...this.background])
+      await this.disownIfDone(id)
       throw error
     }
+  }
+
+  /**
+   * Add a lease row under the machine row's lock, so a pause deciding on the
+   * same row either sees it or finished first. A pause in progress makes it
+   * wait (the Provider call runs outside the transaction).
+   */
+  private async insertLease(id: string, signal?: AbortSignal): Promise<string> {
+    const leaseId = randomUUID()
+    const giveUp = Date.now() + PAUSE_TIMEOUT_MS
+    for (;;) {
+      signal?.throwIfAborted()
+      const inserted = await this.sql.transaction(async tx => {
+        const { rows } = await tx.query(
+          `select pausing_until > now() as pausing from machine where id = $1::uuid for update`,
+          [id],
+        )
+        if (rows[0] !== undefined && flag(rows[0], 'pausing')) return false
+        await tx.query(
+          `insert into machine_lease (id, machine_id, holder, until) values ($1::uuid, $2::uuid, $3, now() + ${MS('$4')})`,
+          [leaseId, id, this.holder, this.leaseTtlMs],
+        )
+        await tx.query(`update machine set idle_since = null where id = $1::uuid`, [id])
+        return true
+      })
+      if (inserted) return leaseId
+      if (Date.now() > giveUp) throw new MachinePoolError(`box ${id.slice(0, 8)} is still pausing; try again`, 'BOX_PAUSING')
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+  }
+
+  /** Give up owning a box this node holds no lease on and does not run (a start that failed). */
+  private async disownIfDone(id: string): Promise<void> {
+    if (this.localLeases(id) || !this.owned.has(id)) return
+    const row = await this.row(id).catch(() => undefined)
+    if (row?.state !== 'running') await this.disown(id)
   }
 
   /**
@@ -442,7 +690,7 @@ export class MachinePool extends Service {
     if (row?.state !== 'running' || !row.deviceId) return undefined
     const live = this.daemons.get(row.deviceId)
     if (!live) return undefined
-    return { machineId: row.id, deviceId: live.deviceId, link: live.link, workspacePath: WORKSPACE_PATH, release: () => undefined }
+    return { machineId: row.id, deviceId: live.deviceId, link: this.meteredLink(row.id, live.link), workspacePath: WORKSPACE_PATH, release: () => undefined }
   }
 
   /**
@@ -466,15 +714,27 @@ export class MachinePool extends Service {
     for (const row of rows) await this.stop(text(row, 'id'))
   }
 
-  private leave(id: string): void {
-    const left = Math.max(0, (this.busy.get(id) ?? 1) - 1)
-    if (left) {
-      this.busy.set(id, left)
-      return
-    }
-    this.busy.delete(id)
-    void this.sql.query(`update machine set last_used = now() where id = $1::uuid`, [id]).catch(() => undefined)
-    this.pauseWhenIdle(id, this.idleMs)
+  private leave(id: string, leaseId: string): void {
+    const mine = this.held.get(id)
+    mine?.delete(leaseId)
+    const left = mine?.size ?? 0
+    if (!left) this.held.delete(id)
+    this.meter.leases(id, left)
+    this.later(async () => {
+      await this.sql.query(`delete from machine_lease where id = $1::uuid`, [leaseId])
+      // Idle from now, unless another lease (on any node) still holds the box.
+      const { rows } = await this.sql.query(
+        `update machine m set last_used = now(), idle_since = now() where id = $1::uuid and not ${LIVE_LEASE} returning id`,
+        [id],
+      )
+      if (rows.length && !this.localLeases(id)) this.pauseWhenIdle(id, this.idleMs)
+    })
+  }
+
+  private later(work: () => Promise<void>): void {
+    const task = work().catch(() => undefined)
+    this.background.add(task)
+    void task.finally(() => this.background.delete(task))
   }
 
   private get idleMs(): number {
@@ -487,7 +747,7 @@ export class MachinePool extends Service {
     if (previous) clearTimeout(previous)
     const timer = setTimeout(() => {
       this.idleTimers.delete(id)
-      if (!this.busy.get(id)) void this.pause(id).catch(() => undefined)
+      if (!this.localLeases(id)) void this.pauseIfIdle(id).catch(() => undefined)
     }, Math.max(0, delayMs))
     timer.unref()
     this.idleTimers.set(id, timer)
@@ -498,10 +758,16 @@ export class MachinePool extends Service {
     if (!row) throw new MachineError(`machine ${id} is gone`, 'MACHINE_FAILED')
     const live = row.deviceId ? this.daemons.get(row.deviceId) : undefined
     if (row.state === 'running' && live) return { deviceId: live.deviceId, link: live.link }
-    // Making room and claiming it are one step, so two starts never both take the last place.
-    const claim = this.room.catch(() => undefined).then(() => this.makeRoom(id))
-    this.room = claim
-    await claim
+    await this.makeRoom(id)
+    try {
+      return await this.startBox(row, signal)
+    } finally {
+      await this.sql.query(`update machine set starting_until = null where id = $1::uuid`, [id]).catch(() => undefined)
+    }
+  }
+
+  private async startBox(row: StoredRow, signal?: AbortSignal): Promise<{ deviceId: string; link: DaemonLink }> {
+    const id = row.id
     const minted = await this.accounts.createDevice(row.accountId, { kind: 'daemon', name: `box ${id.slice(0, 8)}` }, row.accountId)
     const egressToken = randomBytes(32).toString('base64url')
     const egressHash = sha256(egressToken)
@@ -529,6 +795,8 @@ export class MachinePool extends Service {
       await this.accounts.revokeDevice(row.accountId, minted.principal.device.id).catch(() => false)
       this.policies.delete(egressHash)
     }
+    // From asking the Provider to the daemon being connected: what a person waits for.
+    const began = performance.now()
     let ref: string
     try {
       ref = (await this.machines.start(id, spec)).ref
@@ -544,6 +812,7 @@ export class MachinePool extends Service {
       ref = (await this.machines.start(id, spec)).ref
     }
     await this.sql.query(`update machine set ref = $2, state = 'running', spec_hash = $3 where id = $1::uuid`, [id, ref, specHash])
+    this.meter.state(id, 'running')
     // A box resumed from a checkpoint dials with its old token; a new one with the new token.
     const candidates = [minted.principal.device.id, ...(row.deviceId ? [row.deviceId] : [])]
     const timeoutMs = this.config.connectTimeoutMs ?? 90_000
@@ -557,6 +826,7 @@ export class MachinePool extends Service {
       throw new MachinePoolError(`box ${id.slice(0, 8)} started but its daemon did not connect within ${Math.round(timeoutMs / 1000)} s`, 'DAEMON_TIMEOUT')
     }
     const resumed = connected.deviceId !== minted.principal.device.id
+    this.meter.transition(id, resumed ? 'resume' : 'start', performance.now() - began)
     if (resumed) {
       await forget()
       // The resumed box keeps its egress token: read its keys again, so a secret saved while it was paused counts.
@@ -590,29 +860,156 @@ export class MachinePool extends Service {
     }
   }
 
-  /** Below the cap, or pause the least recently used idle box; refuse when every running box is busy. */
+  private get boxMemoryMb(): number {
+    return this.config.resources?.memoryMb ?? DEFAULT_BOX_MEMORY_MB
+  }
+
+  /**
+   * Take a place on this host for `forId`: under the count cap (`maxRunning`)
+   * and the memory budget (`memoryBudgetMb`), pausing the least recently used
+   * idle boxes first; refuse when what is left is busy. Counting and taking
+   * the place happen under the `box_host` row's lock, so two starts on any
+   * nodes never both take the last place.
+   */
   private async makeRoom(forId: string): Promise<void> {
-    const max = this.config.maxRunning ?? 3
-    const { rows } = await this.sql.query(`select ${COLUMNS} from machine where state = 'running' and id <> $1::uuid order by last_used asc`, [forId])
-    const running = rows.map(rowFrom)
-    if (running.length < max) return
-    const idle = running.filter(row => !this.busy.get(row.id))
-    const excess = running.length - max + 1
-    if (idle.length < excess) {
-      throw new MachinePoolError(`this host already runs ${running.length} boxes, all of them busy; try again when one is free`, 'POOL_FULL')
+    const budget = this.config.memoryBudgetMb
+    const max = this.maxRunning ?? Infinity
+    const need = this.boxMemoryMb
+    if (budget !== undefined && need > budget) {
+      throw new MachinePoolError(`a box needs ${need} MiB and this host gives boxes ${budget} MiB`, 'POOL_FULL')
     }
-    for (const row of idle.slice(0, excess)) await this.pause(row.id)
+    let refusal = ''
+    // Idle boxes this node could not pause (another node owns them, or one just took a lease).
+    const unpausable = new Set<string>()
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const victims = await this.sql.transaction(async tx => {
+        await tx.query(
+          `insert into box_host (id, kind) values ($1, $2) on conflict (id) do update set heartbeat_at = now()`,
+          [this.host, this.machines.kind],
+        )
+        await tx.query(`select id from box_host where id = $1 for update`, [this.host])
+        const { rows } = await tx.query(
+          `select m.id::text as id, m.state, ${LIVE_LEASE} as busy, coalesce(nullif(m.memory_mb, 0), $3)::int as memory_mb from machine m
+           where m.host = $1 and m.id <> $2::uuid and (m.state = 'running' or m.starting_until > now())
+           order by m.last_used asc`,
+          [this.host, forId, need],
+        )
+        const boxes = rows.map(row => ({
+          id: text(row, 'id'),
+          idle: text(row, 'state') === 'running' && !flag(row, 'busy') && !unpausable.has(text(row, 'id')),
+          memoryMb: Number(field(row, 'memory_mb')),
+        }))
+        // Pause the oldest idle boxes until both budgets fit, if they can.
+        let count = boxes.length
+        let memory = boxes.reduce((sum, box) => sum + box.memoryMb, 0)
+        const fits = (): boolean => count + 1 <= max && (budget === undefined || memory + need <= budget)
+        const chosen: string[] = []
+        for (const box of boxes) {
+          if (fits()) break
+          if (!box.idle) continue
+          chosen.push(box.id)
+          count--
+          memory -= box.memoryMb
+        }
+        if (!fits()) {
+          refusal = budget === undefined
+            ? `this host already runs ${boxes.length} boxes, all of them busy; try again when one is free`
+            : `this host's boxes use ${boxes.reduce((sum, box) => sum + box.memoryMb, 0)} of ${budget} MiB and are busy; try again when one is free`
+          return undefined
+        }
+        if (chosen.length) return chosen
+        await tx.query(
+          `update machine set host = $2, memory_mb = $4, starting_until = now() + ${MS('$3')} where id = $1::uuid`,
+          [forId, this.host, (this.config.connectTimeoutMs ?? 90_000) + 30_000, need],
+        )
+        return []
+      })
+      if (!victims) break
+      if (!victims.length) return
+      for (const victim of victims) {
+        if (!await this.tryPause(victim)) unpausable.add(victim)
+      }
+    }
+    throw new MachinePoolError(refusal || 'this host has no room for another box; try again when one is free', 'POOL_FULL')
   }
 
   /** Pause a box: memory and processes kept where the Provider can, its daemon's token kept for the resume. */
   async pause(id: string): Promise<void> {
-    await this.locked(id, async () => {
+    await this.pauseWhen(id, '')
+  }
+
+  /** {@link pause}, saying whether the box was paused. */
+  private async tryPause(id: string): Promise<boolean> {
+    return await this.pauseWhen(id, '').catch(() => false)
+  }
+
+  /**
+   * Pause the box if it has been idle for `idlePauseMs` (the idle clock and the
+   * sweep). A box let go by a node that died has no `idle_since`: it has been
+   * idle since its last lease ran out.
+   */
+  private async pauseIfIdle(id: string): Promise<boolean> {
+    return await this.pauseWhen(id,
+      `and coalesce(m.idle_since, (select max(l.until) from machine_lease l where l.machine_id = m.id), m.last_used) <= now() - ${MS('$2')}`,
+      [this.idleMs])
+  }
+
+  /**
+   * Pause a box nobody (on any node) holds a lease on. The decision is made
+   * under the machine row's lock, with the lease check in its own statement
+   * (a fresh snapshot after the lock, so a lease committed while we waited is
+   * seen). It marks the box pausing and commits; new leases wait for the mark,
+   * and the Provider call runs with no connection held.
+   */
+  private async pauseWhen(id: string, condition: string, params: unknown[] = []): Promise<boolean> {
+    return await this.locked(id, async () => {
+      if (this.localLeases(id)) return false
       const row = await this.row(id)
-      if (!row || row.state !== 'running' || !row.ref) return
-      if (this.busy.get(id)) return
-      await this.machines.pause(row.ref)
-      await this.setState(id, 'paused')
+      if (!row || row.state !== 'running' || !row.ref) return false
+      if (!await this.own(row)) return false
+      const ref = await this.sql.transaction(async tx => {
+        const { rows: locked } = await tx.query(
+          `select ref from machine where id = $1::uuid and state = 'running' and (pausing_until is null or pausing_until < now()) for update`,
+          [id],
+        )
+        const found = locked[0] === undefined ? undefined : optionalText(locked[0], 'ref')
+        if (!found) return undefined
+        const { rows: idle } = await tx.query(`select 1 from machine m where m.id = $1::uuid and not ${LIVE_LEASE} ${condition}`, [id, ...params])
+        if (!idle.length) return undefined
+        await tx.query(`update machine set pausing_until = now() + ${MS('$2')} where id = $1::uuid`, [id, PAUSE_TIMEOUT_MS])
+        return found
+      })
+      if (!ref) return false
+      try {
+        const began = performance.now()
+        await this.machines.pause(ref)
+        this.meter.transition(id, 'pause', performance.now() - began)
+        await this.sql.query(`update machine set state = 'paused' where id = $1::uuid`, [id])
+        this.meter.state(id, 'paused')
+        // Let the key go before leases waiting on the mark wake up: whoever resumes the box claims it afresh.
+        await this.disown(id)
+      } finally {
+        await this.sql.query(`update machine set pausing_until = null where id = $1::uuid`, [id]).catch(() => undefined)
+      }
+      return true
     })
+  }
+
+  /** Pause this host's boxes that have been idle long enough, whichever node let go of them. Returns how many. */
+  async pauseIdle(): Promise<number> {
+    // Expired lease rows are the idle clock of boxes whose node died: keep them past the idle time.
+    await this.sql.query(`delete from machine_lease where until < now() - ${MS('$1')}`, [Math.max(3_600_000, this.idleMs + 60_000)])
+    const { rows } = await this.sql.query(
+      `select m.id::text as id from machine m
+       where m.state = 'running' and m.host = $1 and not ${LIVE_LEASE}
+         and coalesce(m.idle_since, (select max(l.until) from machine_lease l where l.machine_id = m.id), m.last_used) <= now() - ${MS('$2')}`,
+      [this.host, this.idleMs],
+    )
+    let paused = 0
+    for (const row of rows) {
+      if (await this.pauseIfIdle(text(row, 'id')).catch(() => false)) paused++
+    }
+    return paused
   }
 
   /** Stop a box for good: workspace volume gone (a host folder stays), token revoked, row removed. */
@@ -620,7 +1017,14 @@ export class MachinePool extends Service {
     await this.locked(id, async () => {
       const row = await this.row(id)
       if (!row) return
-      if (row.ref) await this.machines.stop(row.ref)
+      if (!await this.own(row)) {
+        throw new MachinePoolError(`box ${id.slice(0, 8)} is run by another server node`, 'BOX_ELSEWHERE')
+      }
+      if (row.ref) {
+        const began = performance.now()
+        await this.machines.stop(row.ref)
+        this.meter.transition(id, 'stop', performance.now() - began)
+      }
       if (row.deviceId) {
         await this.accounts.revokeDevice(row.accountId, row.deviceId).catch(() => false)
         this.daemons.disconnect(row.deviceId, 'box stopped')
@@ -628,26 +1032,53 @@ export class MachinePool extends Service {
       const { rows } = await this.sql.query(`delete from machine where id = $1::uuid returning egress_hash`, [id])
       const hash = rows[0] === undefined ? undefined : optionalText(rows[0], 'egress_hash')
       if (hash) this.policies.delete(hash)
+      this.held.delete(id)
+      await this.disown(id)
+      this.meter.forget(id)
     })
   }
 
   /** Stop boxes nobody used for `reclaimAfterMs`. Returns how many went. */
   async reclaim(now = Date.now()): Promise<number> {
     const before = new Date(now - (this.config.reclaimAfterMs ?? 7 * 24 * 3_600_000)).toISOString()
-    const { rows } = await this.sql.query(`select ${COLUMNS} from machine where last_used < $1::timestamptz`, [before])
+    const { rows } = await this.sql.query(`select ${COLUMNS} from machine m where last_used < $1::timestamptz and not ${LIVE_LEASE}`, [before])
     let stopped = 0
     for (const row of rows.map(rowFrom)) {
-      if (this.busy.get(row.id)) continue
+      if (this.localLeases(row.id)) continue
+      if (!await this.own(row)) continue
       await this.stop(row.id)
       stopped++
     }
     return stopped
   }
 
-  /** Timers only; boxes keep running so their daemons reconnect to the next server. */
-  dispose(): void {
+  /** Timers, and a last write of the meter; boxes keep running so their daemons reconnect to the next server. */
+  dispose(): Promise<void> {
+    if (this.disposed) return this.disposed
     for (const timer of this.idleTimers.values()) clearTimeout(timer)
     this.idleTimers.clear()
+    for (const timer of [this.flushTimer, this.renewTimer, this.idleSweep]) if (timer) clearInterval(timer)
+    this.flushTimer = undefined
+    this.renewTimer = undefined
+    this.idleSweep = undefined
+    // Runs end with the server: their leases go now rather than when they expire.
+    const leases = [...this.held.values()].flatMap(set => [...set])
+    this.held.clear()
+    this.disposed = (async () => {
+      await Promise.all([...this.background])
+      if (leases.length) {
+        await this.sql.transaction(async tx => {
+          const { rows } = await tx.query(`delete from machine_lease where id = any($1::uuid[]) returning machine_id::text as machine_id`, [leases])
+          // Boxes nobody else holds are idle from now, not from when their runs started.
+          await tx.query(
+            `update machine m set idle_since = now(), last_used = now() where id = any($1::uuid[]) and not ${LIVE_LEASE}`,
+            [[...new Set(rows.map(row => text(row, 'machine_id')))]],
+          )
+        }).catch(() => undefined)
+      }
+      await this.flushMetrics().catch(() => undefined)
+    })()
+    return this.disposed
   }
 }
 
@@ -658,18 +1089,21 @@ export const machinePool = {
     const pgPool = config.sql ? undefined : new pg.Pool({ connectionString: config.url, max: 4 })
     const sql = config.sql ?? (pgPool ? poolClient(pgPool) : undefined)
     if (!sql) throw new TypeError('machine-pool needs a url or a sql client')
-    if (pgPool) ctx.fiber.effect(() => () => pgPool.end(), 'machine-pool/pg')
+    const created = new MachinePool(ctx, config, sql)
+    // Disposers run together: the last meter write must finish before the connections close.
+    if (pgPool) ctx.fiber.effect(() => async () => { await created.dispose(); await pgPool.end() }, 'machine-pool/pg')
     if (config.bootstrap !== false) await bootstrapMachineTables(sql)
-    const pool = new MachinePool(ctx, config, sql)
     if (config.egress && (config.network ?? 'egress') === 'egress') {
-      pool.proxy = await startEgressProxy(config.egress.listen, { root: config.egress.root, policy: token => pool.egressPolicy(token) })
-      const proxy = pool.proxy
+      created.proxy = await startEgressProxy(config.egress.listen, { root: config.egress.root, policy: token => created.egressPolicy(token) })
+      const proxy = created.proxy
       ctx.fiber.effect(() => () => proxy.close(), 'machine-pool/egress')
     }
-    await pool.restore()
-    const sweep = setInterval(() => { void pool.reclaim().catch(() => undefined) }, config.sweepMs ?? 10 * 60_000)
+    await created.restore()
+    created.startMetrics(config.metricsFlushMs ?? 60_000)
+    created.startTimers()
+    const sweep = setInterval(() => { void created.reclaim().catch(() => undefined) }, config.sweepMs ?? 10 * 60_000)
     sweep.unref()
-    ctx.fiber.effect(() => () => { clearInterval(sweep); pool.dispose() }, 'machine-pool/timers')
+    ctx.fiber.effect(() => async () => { clearInterval(sweep); await created.dispose() }, 'machine-pool/timers')
   },
 }
 

@@ -31,6 +31,7 @@
     "@tnega/desk-store-pg": "workspace:*",
     "@tnega/desk-threads": "workspace:*",
     "@tnega/effects-pg": "workspace:*",
+    "@tnega/leases-pg": "workspace:*",
     "@tnega/egress-proxy": "workspace:*",
     "@tnega/environment": "workspace:*",
     "@tnega/execution-sandbox": "workspace:*",

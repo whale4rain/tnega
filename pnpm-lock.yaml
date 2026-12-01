@@ -737,6 +737,40 @@ importers:
         specifier: 8.23.1
         version: 8.23.1
 
+  packages/control/leases:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+
+  packages/control/leases-memory:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/leases':
+        specifier: workspace:*
+        version: link:../leases
+
+  packages/control/leases-pg:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/leases':
+        specifier: workspace:*
+        version: link:../leases
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@electric-sql/pglite':
+        specifier: 0.5.12
+        version: 0.5.12
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+
   packages/core: {}
 
   packages/daemon/browser-remote:
@@ -1565,6 +1599,9 @@ importers:
       '@tnega/environment':
         specifier: workspace:*
         version: link:../environment
+      '@tnega/leases':
+        specifier: workspace:*
+        version: link:../../control/leases
       '@tnega/machine':
         specifier: workspace:*
         version: link:../machine
@@ -1578,6 +1615,9 @@ importers:
       '@tnega/accounts-pg':
         specifier: workspace:*
         version: link:../../accounts/accounts-pg
+      '@tnega/leases-memory':
+        specifier: workspace:*
+        version: link:../../control/leases-memory
       '@types/pg':
         specifier: 8.23.1
         version: 8.23.1
@@ -2324,6 +2364,9 @@ importers:
       '@tnega/jobs-local':
         specifier: workspace:*
         version: link:../jobs/jobs-local
+      '@tnega/leases-pg':
+        specifier: workspace:*
+        version: link:../control/leases-pg
       '@tnega/loop-guard':
         specifier: workspace:*
         version: link:../loop/loop-guard
