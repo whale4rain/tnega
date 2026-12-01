@@ -139,12 +139,14 @@ export class PgLeaseService extends LeaseService {
 
   async claim(key: string, options: ClaimOptions = {}): Promise<ClaimResult> {
     this.writable('claim')
-    // A lease can expire between the claim and the look at its owner; try again a few times.
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const result = await this.claimOnce(key, options)
-      if (result) return result
-    }
-    throw new Error(`lease ${key}: its holder kept changing; try again`)
+    return this.claimants.serial(key, async () => {
+      // A lease can expire between the claim and the look at its owner; try again a few times.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const result = await this.claimOnce(key, options)
+        if (result) return result
+      }
+      throw new Error(`lease ${key}: its holder kept changing; try again`)
+    })
   }
 
   private async claimOnce(key: string, options: ClaimOptions): Promise<ClaimResult | undefined> {
@@ -186,13 +188,15 @@ export class PgLeaseService extends LeaseService {
 
   async release(grant: LeaseGrant): Promise<void> {
     this.writable('release')
-    // Someone else on this node still uses the lease.
-    if (!this.claimants.letGo(grant)) return
-    // Expire rather than delete: the next holder's epoch stays higher.
-    await this.sql.query(
-      `update lease set until = '-infinity' where key = $1 and node_id = $2 and epoch = $3`,
-      [grant.key, this.nodeId, grant.epoch],
-    )
+    await this.claimants.serial(grant.key, async () => {
+      // Someone else on this node still uses the lease.
+      if (!this.claimants.letGo(grant)) return
+      // Expire rather than delete: the next holder's epoch stays higher.
+      await this.sql.query(
+        `update lease set until = '-infinity' where key = $1 and node_id = $2 and epoch = $3`,
+        [grant.key, this.nodeId, grant.epoch],
+      )
+    })
   }
 
   async owner(key: string): Promise<{ nodeId: string; epoch: number; node?: NodeInfo } | undefined> {

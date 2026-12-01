@@ -103,6 +103,21 @@ export class LocalClaims {
     return true
   }
 
+  private readonly chains = new Map<string, Promise<unknown>>()
+
+  /**
+   * Run claims and releases of one key one at a time: a release that counted
+   * the last claimant must reach the store before a new claim of the key, or
+   * it would expire the lease that claim just kept.
+   */
+  serial<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const run = (this.chains.get(key) ?? Promise.resolve()).catch(() => undefined).then(work)
+    this.chains.set(key, run)
+    const clear = (): void => { if (this.chains.get(key) === run) this.chains.delete(key) }
+    run.then(clear, clear)
+    return run
+  }
+
   /** Forget every count (the node left the store). */
   clear(): void {
     this.counts.clear()

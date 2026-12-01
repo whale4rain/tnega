@@ -70,17 +70,26 @@ export const agentNodeCapability: Plugin = {
  * door's `admit` on an agent node; it needs `ctx.ownedKeys` by the time a
  * daemon dials.
  */
-export function ownedDaemonAdmit(ctx: Context): (principal: Principal) => Promise<DaemonAdmission> {
-  return async principal => {
+export function ownedDaemonAdmit(ctx: Context): (principal: Principal, req: IncomingMessage) => Promise<DaemonAdmission> {
+  return async (principal, req) => {
+    // Daemons reach an agent node only through a gateway, never from another node's certificate.
+    if (!fromGateway(req)) return { refuse: { status: 403, reason: 'daemons reach this node through a gateway' } }
     const keys = ctx.get('ownedKeys')
     const pool = ctx.get('machinePool', false)
-    const key = (await pool?.keyOfDaemon(principal.device.id)) ?? leaseKeys.device(principal.device.id)
+    let box: { key: string; workspace: string } | undefined
+    try {
+      box = await pool?.boxOfDaemon(principal.device.id)
+    } catch {
+      // Not knowing whose box this is, never take it under another key: the daemon dials again.
+      return { refuse: { status: 503, reason: 'could not look up this daemon; try again shortly' } }
+    }
+    const key = box?.key ?? leaseKeys.device(principal.device.id)
     let link: DaemonLink | undefined
     let lost = false
     const held = await keys.hold(key, () => {
       lost = true
       link?.close('this server no longer serves this daemon; dial again')
-    })
+    }, box?.workspace)
     if (!held.held) {
       return { refuse: { status: MISDIRECTED, reason: 'another node serves this daemon', headers: held.owner ? { [OWNER_HEADER]: held.owner } : {} } }
     }

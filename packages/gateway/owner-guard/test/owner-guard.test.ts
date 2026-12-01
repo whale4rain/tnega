@@ -141,3 +141,37 @@ it('keeps a quiet key while the node says the workspace is busy, and lets go onl
   expect(order).toEqual(['released /w', 'owner a'])
   expect(await a.ctx.get('leases').owner(ownerKey(new URL('http://x/api/sessions?workspace=/w'), 'acc') ?? '')).toBeUndefined()
 })
+
+it('holds a key for a daemon, learns its workspace from a later request, and ends the hold when the key is lost', async () => {
+  const a = await node('a')
+  const keys = a.ctx.get('ownedKeys')
+  const key = ownerKey(new URL('http://x/api/sessions?workspace=/w'), 'acc') ?? ''
+  const gone: GoneKey[] = []
+  keys.onGone(event => { gone.push(event) })
+  let lost = 0
+  // A box's daemon dials in before any request names the workspace.
+  const held = await keys.hold(key, () => { lost += 1 })
+  if (!held.held) throw new Error('expected to hold')
+  expect(await (await ask(a)).json()).toEqual({ node: 'a' })
+  await db.query(`update lease set node_id = 'z', epoch = epoch + 1`)
+  await keys.tick()
+  expect(lost).toBe(1)
+  // What the node keeps for the workspace is dropped, because the request named it.
+  expect(gone).toEqual([{ key, workspace: '/w', reason: 'lost' }])
+  held.release()
+})
+
+it('shares a key between two holds on one node until both let go', async () => {
+  const a = await node('a')
+  const b = await node('b')
+  const leases = a.ctx.get('leases')
+  const key = ownerKey(new URL('http://x/api/sessions?workspace=/w'), 'acc') ?? ''
+  const pool = await leases.claim(key)
+  if (!pool.held) throw new Error('expected to hold')
+  await ask(a)
+  // The guard lets the quiet key go; the other claim (a box pool's) still holds it.
+  await a.ctx.get('ownedKeys').releaseAll()
+  expect((await ask(b)).status).toBe(MISDIRECTED)
+  await leases.release(pool.grant)
+  expect(await (await ask(b)).json()).toEqual({ node: 'b' })
+})

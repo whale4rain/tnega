@@ -152,6 +152,25 @@ it('splices a daemon to the node that owns its key, and to the other node when t
   expect(second.ctx.get('ownedKeys').keys()).toContain(`device:${deviceId}`)
 })
 
+it('closes a daemon\'s link when its node loses the key, and the daemon comes back once the key is free', async () => {
+  const [a, b] = [await agentNode('node-a'), await agentNode('node-b')]
+  const base = await startGateway()
+  const issued = await a.ctx.get('accounts').createDevice(accountId, { kind: 'daemon', name: 'box' }, accountId)
+  const deviceId = issued.principal.device.id
+  dial(base, issued.token)
+  const on = (node: Node): boolean => node.ctx.get('daemons').get(deviceId) !== undefined
+  await until(() => on(a) || on(b))
+  const first = on(a) ? a : b
+  const link = first.ctx.get('daemons').get(deviceId)?.link
+  // The key went elsewhere while this node was cut off from the database.
+  await db.query(`update lease set node_id = 'node-z', epoch = epoch + 1 where key = $1`, [`device:${deviceId}`])
+  await first.ctx.get('ownedKeys').tick()
+  await until(() => link?.closed === true)
+  // node-z never comes; once its lease is gone the daemon lands on a serving node again.
+  await db.query(`update lease set until = '-infinity' where key = $1`, [`device:${deviceId}`])
+  await until(() => on(a) || on(b), 8_000)
+})
+
 it('refuses a daemon with no token, or with a client token, at the gateway', async () => {
   await agentNode('node-a')
   const base = await startGateway()

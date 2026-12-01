@@ -221,13 +221,27 @@ const TABLES = [
  * no box's (a person's laptop), or before the pool's tables exist.
  */
 export async function boxKeyOfDaemon(sql: SqlQueryable, deviceId: string): Promise<string | undefined> {
+  return (await boxOfDaemon(sql, deviceId))?.key
+}
+
+/** {@link boxKeyOfDaemon}, with the box's workspace. A database error other than a missing table throws. */
+export async function boxOfDaemon(sql: SqlQueryable, deviceId: string): Promise<{ key: string; workspace: string } | undefined> {
   if (!/^[0-9a-f-]{36}$/iu.test(deviceId)) return undefined
-  const { rows } = await sql.query(
-    `select account_id, workspace, scope from machine where device_id = $1::uuid or next_device_id = $1::uuid limit 1`,
-    [deviceId],
-  ).catch(() => ({ rows: [] }))
+  let rows: unknown[]
+  try {
+    rows = (await sql.query(
+      `select account_id, workspace, scope from machine where device_id = $1::uuid or next_device_id = $1::uuid limit 1`,
+      [deviceId],
+    )).rows
+  } catch (error) {
+    // No box table (no boxes on this server yet): no daemon is a box's.
+    if (Reflect.get(error instanceof Error ? error : {}, 'code') === '42P01') return undefined
+    throw error
+  }
   const row = rows[0]
-  return row === undefined ? undefined : leaseKeys.box(text(row, 'account_id'), text(row, 'workspace'), text(row, 'scope'))
+  if (row === undefined) return undefined
+  const workspace = text(row, 'workspace')
+  return { key: leaseKeys.box(text(row, 'account_id'), workspace, text(row, 'scope')), workspace }
 }
 
 export async function bootstrapMachineTables(sql: SqlClient): Promise<void> {
@@ -356,6 +370,8 @@ export class MachinePool extends Service {
     if (!leases) return true
     const current = this.owned.get(row.id)
     if (current && leases.valid(current)) return true
+    // This claim is over; another one on this node (the owner guard) may still hold the lease.
+    if (current) await leases.release(current).catch(() => undefined)
     const result = await leases.claim(leaseKeys.box(row.accountId, row.workspace, row.scope))
     if (!result.held) return false
     this.owned.set(row.id, result.grant)
@@ -553,6 +569,11 @@ export class MachinePool extends Service {
   /** The lease key of the box this daemon device belongs to ({@link boxKeyOfDaemon}). */
   keyOfDaemon(deviceId: string): Promise<string | undefined> {
     return boxKeyOfDaemon(this.sql, deviceId)
+  }
+
+  /** The box this daemon device belongs to: its key and workspace ({@link boxOfDaemon}). */
+  boxOfDaemon(deviceId: string): Promise<{ key: string; workspace: string } | undefined> {
+    return boxOfDaemon(this.sql, deviceId)
   }
 
   /** Whether the box is frozen between calls right now. */
@@ -973,6 +994,7 @@ export class MachinePool extends Service {
     }
     const forget = async (): Promise<void> => {
       await this.accounts.revokeDevice(row.accountId, minted.principal.device.id).catch(() => false)
+      await this.sql.query(`update machine set next_device_id = null where id = $1::uuid`, [id]).catch(() => undefined)
       this.policies.delete(egressHash)
     }
     // From asking the Provider to the daemon being connected: what a person waits for.

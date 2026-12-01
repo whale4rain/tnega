@@ -100,8 +100,16 @@ export class OwnedKeys extends Service {
   /** Claim `key` for a request, or learn who has it. */
   async claim(key: string, workspace?: string): Promise<Claimed> {
     const entry = this.held.get(key)
-    if (entry && this.leases.valid(entry.grant)) return { held: true, entry }
-    if (entry) this.drop(key, 'lost')
+    if (entry && this.leases.valid(entry.grant)) {
+      // Claimed first without one (a daemon dialled in): what is dropped with the key must be known.
+      entry.workspace ??= workspace
+      return { held: true, entry }
+    }
+    if (entry) {
+      this.drop(key, 'lost')
+      // This claim is over; another one on this node may still hold the lease.
+      await this.leases.release(entry.grant).catch(() => undefined)
+    }
     let pending = this.claiming.get(key)
     if (!pending) {
       pending = this.leases.claim(key).then((result): Claimed => {
@@ -132,8 +140,8 @@ export class OwnedKeys extends Service {
    * §2.6): claimed, kept while it is open, and `lost` runs if this node stops
    * owning the key first, so the connection can end and redial its new owner.
    */
-  async hold(key: string, lost: () => void): Promise<{ held: true; release(): void } | { held: false; owner?: string }> {
-    const claimed = await this.claim(key)
+  async hold(key: string, lost: () => void, workspace?: string): Promise<{ held: true; release(): void } | { held: false; owner?: string }> {
+    const claimed = await this.claim(key, workspace)
     if (!claimed.held) return claimed
     const done = this.open(claimed.entry)
     const off = this.onGone(event => {

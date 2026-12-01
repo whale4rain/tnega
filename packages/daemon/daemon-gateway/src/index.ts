@@ -35,7 +35,7 @@ export interface DaemonGatewayConfig {
    * whose key it owns, and answers the rest with a refusal naming the owner
    * (v2 gateway §2.6). Default: every daemon is taken.
    */
-  admit?: (principal: Principal) => Promise<DaemonAdmission>
+  admit?: (principal: Principal, req: IncomingMessage) => Promise<DaemonAdmission>
 }
 
 /** What {@link DaemonGatewayConfig.admit} decides. */
@@ -64,7 +64,7 @@ export const daemonGateway = {
       const principal: Principal | undefined = token ? await accounts.authenticate(token) : undefined
       if (!token || !principal) return refuseUpgrade(socket, 401, 'a daemon needs a valid device token')
       if (principal.device.kind !== 'daemon') return refuseUpgrade(socket, 403, 'this token is not a daemon token')
-      const admission = config.admit ? await config.admit(principal) : undefined
+      const admission = config.admit ? await config.admit(principal, req) : undefined
       if (admission && 'refuse' in admission) return refuseUpgrade(socket, admission.refuse.status, admission.refuse.reason, admission.refuse.headers)
       const transport = ServerWebSocket.accept(req, socket, head)
       sockets.add(transport)
