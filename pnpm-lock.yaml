@@ -1009,6 +1009,164 @@ importers:
         specifier: workspace:*
         version: link:../../terminal/terminal
 
+  packages/desk/desk:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+
+  packages/desk/desk-engine:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/desk':
+        specifier: workspace:*
+        version: link:../desk
+      '@tnega/desk-policy':
+        specifier: workspace:*
+        version: link:../policy
+      '@tnega/desk-sources':
+        specifier: workspace:*
+        version: link:../sources
+      '@tnega/desk-store':
+        specifier: workspace:*
+        version: link:../desk-store
+      '@tnega/effects':
+        specifier: workspace:*
+        version: link:../../control/effects
+    devDependencies:
+      '@electric-sql/pglite':
+        specifier: 0.5.12
+        version: 0.5.12
+      '@tnega/desk-source-github':
+        specifier: workspace:*
+        version: link:../source-github
+      '@tnega/desk-store-pg':
+        specifier: workspace:*
+        version: link:../desk-store-pg
+      '@tnega/effects-pg':
+        specifier: workspace:*
+        version: link:../../control/effects-pg
+
+  packages/desk/desk-routes:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/desk':
+        specifier: workspace:*
+        version: link:../desk
+      '@tnega/desk-policy':
+        specifier: workspace:*
+        version: link:../policy
+      '@tnega/web-kit':
+        specifier: workspace:*
+        version: link:../../web-kit
+
+  packages/desk/desk-store:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/desk':
+        specifier: workspace:*
+        version: link:../desk
+
+  packages/desk/desk-store-pg:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/desk':
+        specifier: workspace:*
+        version: link:../desk
+      '@tnega/desk-store':
+        specifier: workspace:*
+        version: link:../desk-store
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@electric-sql/pglite':
+        specifier: 0.5.12
+        version: 0.5.12
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+
+  packages/desk/desk-threads:
+    dependencies:
+      '@tnega/box':
+        specifier: workspace:*
+        version: link:../../project/box
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/desk':
+        specifier: workspace:*
+        version: link:../desk
+      '@tnega/project':
+        specifier: workspace:*
+        version: link:../../project/project
+      '@tnega/thread':
+        specifier: workspace:*
+        version: link:../../project/thread
+      '@tnega/tool-desk-route':
+        specifier: workspace:*
+        version: link:../tool-desk-route
+
+  packages/desk/policy:
+    dependencies:
+      '@tnega/desk':
+        specifier: workspace:*
+        version: link:../desk
+
+  packages/desk/source-github:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/desk':
+        specifier: workspace:*
+        version: link:../desk
+      '@tnega/desk-sources':
+        specifier: workspace:*
+        version: link:../sources
+
+  packages/desk/sources:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/desk':
+        specifier: workspace:*
+        version: link:../desk
+
+  packages/desk/tool-desk-route:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/desk':
+        specifier: workspace:*
+        version: link:../desk
+      '@tnega/tools':
+        specifier: workspace:*
+        version: link:../../tools
+
+  packages/desk/tool-work:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/desk':
+        specifier: workspace:*
+        version: link:../desk
+      '@tnega/tools':
+        specifier: workspace:*
+        version: link:../../tools
+
   packages/directory-picker:
     dependencies:
       '@tnega/core':
@@ -1262,12 +1420,27 @@ importers:
         specifier: workspace:*
         version: link:../workspace-prompt
     devDependencies:
+      '@electric-sql/pglite':
+        specifier: 0.5.12
+        version: 0.5.12
+      '@tnega/accounts-pg':
+        specifier: workspace:*
+        version: link:../accounts/accounts-pg
+      '@tnega/accounts-routes':
+        specifier: workspace:*
+        version: link:../accounts/accounts-routes
       '@tnega/daemon':
         specifier: workspace:*
         version: link:../daemon/daemon
       '@tnega/daemon-protocol':
         specifier: workspace:*
         version: link:../daemon/protocol
+      '@tnega/desk-threads':
+        specifier: workspace:*
+        version: link:../desk/desk-threads
+      '@tnega/effects-pg':
+        specifier: workspace:*
+        version: link:../control/effects-pg
 
   packages/jobs/jobs:
     dependencies:
@@ -2146,6 +2319,27 @@ importers:
       '@tnega/daemons':
         specifier: workspace:*
         version: link:../daemon/daemons
+      '@tnega/desk':
+        specifier: workspace:*
+        version: link:../desk/desk
+      '@tnega/desk-engine':
+        specifier: workspace:*
+        version: link:../desk/desk-engine
+      '@tnega/desk-routes':
+        specifier: workspace:*
+        version: link:../desk/desk-routes
+      '@tnega/desk-source-github':
+        specifier: workspace:*
+        version: link:../desk/source-github
+      '@tnega/desk-sources':
+        specifier: workspace:*
+        version: link:../desk/sources
+      '@tnega/desk-store-pg':
+        specifier: workspace:*
+        version: link:../desk/desk-store-pg
+      '@tnega/desk-threads':
+        specifier: workspace:*
+        version: link:../desk/desk-threads
       '@tnega/effects-pg':
         specifier: workspace:*
         version: link:../control/effects-pg
@@ -2206,6 +2400,9 @@ importers:
       '@tnega/process-remote':
         specifier: workspace:*
         version: link:../daemon/process-remote
+      '@tnega/project':
+        specifier: workspace:*
+        version: link:../project/project
       '@tnega/ptc-runtime-quickjs':
         specifier: workspace:*
         version: link:../ptc/ptc-runtime-quickjs
@@ -2248,6 +2445,9 @@ importers:
       '@tnega/tool-computer':
         specifier: workspace:*
         version: link:../computer/tool-computer
+      '@tnega/tool-desk-route':
+        specifier: workspace:*
+        version: link:../desk/tool-desk-route
       '@tnega/tool-fs':
         specifier: workspace:*
         version: link:../fs/tool-fs
@@ -2287,6 +2487,9 @@ importers:
       '@tnega/tool-web-fetch':
         specifier: workspace:*
         version: link:../web/tool-web-fetch
+      '@tnega/tool-work':
+        specifier: workspace:*
+        version: link:../desk/tool-work
       '@tnega/tools':
         specifier: workspace:*
         version: link:../tools

@@ -309,6 +309,42 @@ How it fits together:
   the template (`pnpm try:boxes template`, or `deploy/gvisor/build-rootfs.sh`)
   and the session uses them; until then it goes without.
 
+## The Desk (preview)
+
+The Desk hears GitHub for each signed-in person and turns what is asked of
+them into work in their projects (see `docs/plans/super-agent-backend.md`).
+It is off by default. Turn it on in `server.env` (or the environment) and
+restart:
+
+```sh
+TNEGA_DESK=on
+```
+
+Each person then has a Desk at `GET /api/desk`. `POST /api/desk/sources` with
+`{"kind": "github", "config": {"repo": "owner/name", "account": "<bot login>"}}`
+answers with the webhook path and its secret, shown once: point a GitHub
+webhook at `<public url><hookPath>` with that secret, sending issue comments,
+issues, pull requests, pull request reviews and review comments, check runs and
+check suites. `PUT /api/desk/policy`
+with `{"policy": {...}, "expectedVersion": n}` sets who may start work;
+`expectedVersion` is the version `GET /api/desk` showed, and a stale one is
+refused with 409.
+
+A Policy has an accept mode (`off`, `observe`, `act`), written rules, and per
+Source an allowed list, a bot list and an optional admission table. A mention
+from an allowed person is an explicit request. A mention from a listed bot,
+or a message an admission row lets in (for example
+`{"from": "anyone", "event": "opened", "topic": "issue/"}` for every new
+issue) (a `topic` ending in `/` matches a family of Topics; otherwise it
+matches that Topic and those under it, so `check/main` never takes
+`check/main-experimental`), is only an inferred request: the coordinator may accept it only under
+a written rule it judges to apply, and outside `act` mode that accept is
+recorded as a forecast instead of starting work. `GET /api/desk/forecast`
+lists the last week's forecasts with a count per rule, and
+`POST /api/desk/forecast/<id>/review` with `{"right": true}` marks one right
+or wrong. Saving a Policy tells each open Work, once, when a rule it relies on
+or the person who asked for it changed.
+
 ## Your own computer as a daemon
 
 `tnega daemon` serves folders on your own computer to the server. Ask an

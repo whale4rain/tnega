@@ -45,6 +45,12 @@ export type BoxMessageKind =
   | 'failed'
   /** 活动通知：例如用户给 Thread 留言时给协调者一条可追溯的通知。 */
   | 'notice'
+  /**
+   * Something from outside the project (a Desk Source such as GitHub): a
+   * request for the coordinator to decide, or a new message for the thread
+   * running that work. Its sender is never the user, so it is no approval.
+   */
+  | 'signal'
 
 export const BOX_MESSAGE_KINDS: readonly BoxMessageKind[] = [
   'user-message',
@@ -57,6 +63,7 @@ export const BOX_MESSAGE_KINDS: readonly BoxMessageKind[] = [
   'blocked',
   'failed',
   'notice',
+  'signal',
 ]
 
 /** 消息显示在哪条时间线上。 */

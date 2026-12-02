@@ -567,6 +567,36 @@ Done when: on a test repo, "@tnega fix the typo in README" from you gets one
 acknowledging comment, a Work with its own box and branch, a PR, and one result
 comment linking it. A webhook delivered twice makes one Work.
 
+**Status (2026-11-30): SA0 and SA1 built in one PR**, tested end to end against
+a mock GitHub server (a real Project host and a scripted model: a signed
+mention becomes one candidate, the coordinator accepts it, a thread runs the
+Work and reports, and the acknowledgement and the result land as comments; a
+redelivered webhook stores nothing new). Where the build differs from the
+plan above:
+
+- `run.wake` did not need a `desk` source: the Desk's own effects
+  (`desk.candidate`, `desk.launch`, `desk.deliver`, `desk.reply`) mount the
+  Desk's project themselves, as `run.wake` does for routines.
+- Polling and `source-app` wait for SA2 and SA3; SA1 is webhooks only.
+- The Mandate is written into the thread's brief (durable in its Session)
+  rather than a separate `work/mandate` event.
+- A Source's hook secret is stored with the Source row, not in the secret
+  store; it is shown once when the Source is added.
+- The Desk's tools reach projects through a new, generic Project host
+  `extensions` option, and declare that they need no per-call approval
+  (in a read-only project the host still asks).
+- The effect relay claims rows (`for update skip locked`, a short claim) but
+  holds no transaction while enqueueing, so it is at least once; every handler
+  checks the stored facts first, and a reply is leased before it is sent, so
+  a repeat posts nothing twice.
+- A finished Work resumes only for a person the Policy allows on that Source.
+  On a Work still open, anyone's comment on its Topic reaches the thread as
+  quoted data (never as instructions); gating those waits for SA2's hand-back.
+- The GitHub API address is the server's setting, not a Source's: whoever
+  adds a Source cannot choose where the token is sent.
+- Webhook replay windows are not checked: GitHub signs no timestamp, and a
+  replayed delivery is a duplicate Signal, stored once.
+
 ### SA2 Follow · 1 PR · ~4 days
 
 - Follows: fan-out, PRs from a Work's branch, CI Signals, Topic close ends a
@@ -576,6 +606,38 @@ comment linking it. A webhook delivered twice makes one Work.
 
 Done when: a review comment on the Work's PR produces a new commit without a
 coordinator turn, and merging the PR ends the Work as merged.
+
+**Status (2026-12-01): built**, tested against the mock GitHub server and end
+to end (a scripted thread answers a review on its pull request with no
+coordinator turn; the merge ends the Work `merged`). Where the build differs:
+
+- A Work follows a pull request when its thread names it (`work_report`'s
+  `pr`, or `topic_follow` with `opened`), not by matching its branch: a box
+  thread's branch name is not known to the Desk. The brief tells the thread
+  to name it.
+- CI Signals are failed check runs only (`failure`, `timed_out`,
+  `action_required`, `startup_failure`), from the CI app as a bot, on each
+  pull request of the repository the run lists. Green runs are not sent, so
+  a Work is not woken by every passing check. A failure on a branch (no pull
+  request) comes from the `check_suite` event instead, as Topic
+  `check/<branch>`, and only when GitHub names this repository as the head
+  repository: a `check_run` payload does not say, and a fork's pull request
+  lists no pull requests either.
+- A close is a Signal with a `topicState` (`merged`, `closed`, `open`), stored
+  once like any Signal and never gated or delivered as words. It ends the
+  Works whose own pull requests are now all closed (`merged` wins over
+  `closed`), and a Work that opened none when its origin issue closes. A
+  reopen ends and resumes nothing. A Work ended from outside its thread
+  (stopped, merged, closed) has its thread stopped.
+- Hand back works on a person's message that reached the Work (a fanned-out
+  Signal), once per Signal; the coordinator sees which Work handed it back
+  and why. The hand-back counts as addressing the Desk, so the Gate checks
+  only who wrote it. `topic_unrelated` drops a Follow, never the origin Topic's.
+- An Input is read when its Box delivery is acknowledged (checked before the
+  next delivery) or when the thread reports after it was delivered.
+- `project-pr-state` was never used by Desk Works; nothing to remove.
+- Also fixed: a Work's first Input took the platform's time and later ones
+  the Desk's, so a clock skew could flip the stage table; all use the Desk's.
 
 ### SA3 Your conversation and the Desk view · 2 PRs · ~1 week (with a frontend thread)
 
@@ -591,6 +653,23 @@ Done when: in the web app you ask "upgrade the docs build to Node 24", see a
 Work chip appear, answer its question from the conversation, and see the PR
 result appear as a Result message, on a phone-width window too.
 
+**Status (2026-12-01): backend and client API built; the Desk view in the app
+is not.** Built: `GET /api/desk/works/:id` (the Work, the request quoted,
+its Topics with their latest message), `POST /api/desk/works/:id/{messages,
+stop,retry}`, `POST /api/desk/signals/:id/reassess`, `GET /api/desk/sources`
+and `PUT /api/desk/sources/:id`, the coordinator's `work_note`, and in
+`@tnega/client` the wire types, `api.desk*` and `deskDock` (Works grouped by
+whose turn). Where it differs:
+
+- "To: <Work>" is `POST /api/desk/works/:id/messages`, not an `app` Source:
+  the person owns the Desk, so their words go to the Work as a note (not a
+  quote) without a Signal or the Gate. A note restarts an ended Work, but not
+  a stopped one (that is `retry`). The coordinator's `work_note` reaches only
+  open Works. The `app` Source waits for voice and the conversation mapping.
+- Reassess makes the Signal an explicit request whoever wrote it, since the
+  person asked; the coordinator sees that it was reassessed.
+- No SSE yet: the client polls `GET /api/desk/works`.
+
 ### SA4 Gate, Policy and Forecast · 1 PR · ~1 week
 
 - Allowed lists, bot lists and admission tables per Source; Policy versions
@@ -602,6 +681,24 @@ result appear as a Result message, on a phone-width window too.
 Done when: a week of Observe on tnega's own repo gives a Forecast you can read
 in two minutes, and changing a rule sends one notice to the Works accepted
 under it.
+
+**Status (2026-12-01): built; the Observe week on tnega's own repo is still
+to run.** Built: admission tables (`from` allowed / bots / anyone, `event`,
+`topic` prefix) that only ever make inferred requests; the Gate's order
+(allowed mention, then listed bot or admission row, else filtered); Policy
+saves with `expectedVersion`; `policyEffects` notices to open Works whose rule
+text, rule switch or asker changed; Signals still waiting are gated again
+under the new Policy (reassessed and handed-back ones keep their place), and
+the open Assessment starts over; `GET /api/desk/forecast` (a week, with a
+count per rule) and `POST /api/desk/forecast/:id/review`. Where it differs:
+
+- No separate `forecast_assess` tool: `work_route` carries the judgements.
+  Accepting an inferred request needs at least one enabled rule judged to
+  apply; in Observe the accept is stored as a `forecast` Decision with what
+  the Work `would` have been, and in Act it becomes a Work whose Mandate
+  names those rules.
+- A Mandate is checked against the Policy version it was granted under, so a
+  later change shows as a notice, not a silent loss of the Mandate.
 
 ### SA5 Slack and Feishu · 2 PRs · ~1 week
 

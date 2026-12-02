@@ -57,7 +57,12 @@
     "@tnega/workspace-prompt": "workspace:*"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.5.12",
+    "@tnega/accounts-pg": "workspace:*",
+    "@tnega/accounts-routes": "workspace:*",
     "@tnega/daemon": "workspace:*",
-    "@tnega/daemon-protocol": "workspace:*"
+    "@tnega/daemon-protocol": "workspace:*",
+    "@tnega/desk-threads": "workspace:*",
+    "@tnega/effects-pg": "workspace:*"
   }
 }

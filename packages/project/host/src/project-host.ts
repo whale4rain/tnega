@@ -26,10 +26,10 @@ import { toolJobs } from '@tnega/tool-jobs'
 import { ApprovalBroker, mountApprovalReview, mountThreadApprovals, permissionGuard, reviewAutomaticApproval, type PermissionMode } from '@tnega/approval-host'
 import { ptcCapability, runtimeCapabilities, type SandboxNetworkSource } from '@tnega/runtime'
 import type { SystemConfig } from '@tnega/config'
-import { projectLoop } from '@tnega/project-loop'
+import { projectLoop, type SettleRule } from '@tnega/project-loop'
 import { loopGuard } from '@tnega/loop-guard'
 import { projectLocal } from '@tnega/project-local'
-import type { ProjectRecord, ProjectsService } from '@tnega/project'
+import type { ProjectKind, ProjectRecord, ProjectsService } from '@tnega/project'
 import { SessionLog, foldUsage, type SessionBackend, type SessionEvent } from '@tnega/session'
 import type { SessionStore } from '@tnega/session-store'
 import type { EffectService } from '@tnega/effects'
@@ -103,6 +103,35 @@ export interface ProjectHostOptions {
    * request or wake mounts it again. Unset keeps projects mounted.
    */
   idleUnmountMs?: number
+  /**
+   * Plugins mounted into every project scope, after its tools and before its
+   * loop starts (the Desk mounts its routing and Work tools this way). They
+   * decide from the record whether the project is theirs.
+   */
+  extensions?: readonly ProjectExtension[]
+}
+
+/**
+ * A plugin of a project scope. Its registrations belong to the project's
+ * Fiber and go when the project unmounts. Threads see the tools it registers;
+ * the coordinator sees only those it names in `coordinatorTools`.
+ */
+export interface ProjectExtension {
+  name: string
+  coordinatorTools?: readonly string[]
+  /**
+   * Whether a successful coordinator tool call settles one input of its turn
+   * (see `SettleRule` in `@tnega/project-loop`): the turn's closing words
+   * then stay out of the main conversation.
+   */
+  settles?: SettleRule
+  apply(ctx: Context, project: ProjectExtensionTarget): void | Promise<void>
+}
+
+export interface ProjectExtensionTarget {
+  record: ProjectRecord
+  /** The workspace the project host serves. */
+  workspace: string
 }
 
 /** A Project thread's box, as the composition layer opens it. */
@@ -334,12 +363,14 @@ export class ProjectHost {
   private readonly watchers = new Map<string, number>()
   private idleSweep: NodeJS.Timeout | undefined
   private indexScope: Promise<IndexScope> | undefined
+  private readonly coordinatorExtra: ReadonlySet<string>
 
   constructor(options: ProjectHostOptions) {
     if (!options?.workspace || typeof options.workspace !== 'string') {
       throw new Error('project host requires a workspace')
     }
     this.options = options
+    this.coordinatorExtra = new Set((options.extensions ?? []).flatMap(extension => extension.coordinatorTools ?? []))
     this.pullRequests = new PullRequestStates(options.pullRequestLookup)
     this.workspace = resolve(options.workspace)
     this.tnegaRoot = workspaceProjectStateRoot(this.workspace)
@@ -399,7 +430,7 @@ export class ProjectHost {
   }
 
   /** 建 Project：只建身份与目录，不拉起 Agent。 */
-  async create(input: { name: string; goal?: string }): Promise<ProjectRecord> {
+  async create(input: { name: string; goal?: string; kind?: ProjectKind }): Promise<ProjectRecord> {
     const projects = await this.projects()
     return await projects.create(input)
   }
@@ -1019,7 +1050,7 @@ export class ProjectHost {
         catch (error) { return `Cannot verify code delivery: ${error instanceof Error ? error.message : String(error)}` }
       },
       setupAgent: async (agentCtx: Context, thread: ThreadRecord) => {
-        scopeAgentTools(agentCtx, projectAgentRole(thread, maxDepth))
+        scopeAgentTools(agentCtx, projectAgentRole(thread, maxDepth, this.coordinatorExtra))
         const unattended = this.options.unattended
         if (unattended) {
           limitUnattendedTurns(agentCtx, unattended, {
@@ -1054,7 +1085,7 @@ export class ProjectHost {
         }
         if (!thread.parentId) return
         this.permissions.set(thread.id, thread.permission)
-        this.roles.set(thread.id, projectAgentRole(thread, maxDepth))
+        this.roles.set(thread.id, projectAgentRole(thread, maxDepth, this.coordinatorExtra))
         const box = await boxFor(thread)
         if (box) {
           agentCtx.fiber.effect(() => () => {
@@ -1185,7 +1216,7 @@ export class ProjectHost {
     const permission: PermissionMode = this.options.permission
     const track = (entry: ThreadRecord): void => {
       this.permissions.set(entry.id, entry.permission)
-      this.roles.set(entry.id, projectAgentRole(entry, maxDepth))
+      this.roles.set(entry.id, projectAgentRole(entry, maxDepth, this.coordinatorExtra))
     }
     await threads.ensureRoot(record)
     const threadApprovals = mountThreadApprovals(ctx, { projectId: record.id, approvals: this.options.approvals })
@@ -1202,7 +1233,15 @@ export class ProjectHost {
     }))
 
     mountProjectMemory(ctx, { directory, blackboard: ctx.blackboard, config: systemConfig })
-    await ctx.plugin(projectLoop, { projectId: record.id, isPaused: () => record.paused === true })
+    for (const extension of this.options.extensions ?? []) {
+      await ctx.plugin({ name: extension.name, apply: (scope: Context) => extension.apply(scope, { record, workspace: this.workspace }) })
+    }
+    const extensionSettles = (this.options.extensions ?? []).flatMap(extension => extension.settles ? [extension.settles] : [])
+    await ctx.plugin(projectLoop, {
+      projectId: record.id,
+      isPaused: () => record.paused === true,
+      ...(extensionSettles.length ? { settles: ((call, input) => extensionSettles.some(rule => rule(call, input))) satisfies SettleRule } : {}),
+    })
     const routines = new RoutineRunner({
       blackboard: ctx.get('blackboard'),
       threads,

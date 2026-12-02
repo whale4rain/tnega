@@ -1,0 +1,15 @@
+{
+  "name": "@tnega/desk-routes",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tnega/core": "workspace:*",
+    "@tnega/desk": "workspace:*",
+    "@tnega/desk-policy": "workspace:*",
+    "@tnega/web-kit": "workspace:*"
+  }
+}
