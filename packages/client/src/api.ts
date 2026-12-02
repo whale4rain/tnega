@@ -3,6 +3,7 @@
  * the web app (same-origin, `baseUrl` empty) and the terminal UI (an
  * in-process server on a loopback port).
  */
+import type { DeskDecision, DeskDisposition, DeskForecast, DeskPolicy, DeskSnapshot, DeskSource, DeskWorkDetail, DeskWorkView } from './desk.js'
 import type {
   ComputerApprovalMode,
   ComputerTier,
@@ -214,7 +215,29 @@ export function createClient(options: ClientOptions = {}) {
     return response.json() as Promise<T>
   }
 
+  const desk = (path: string): string => `/api/desk${path}`
   const api = {
+    /** The signed-in person's Desk (a server with the Desk on): its Sources and Policy. */
+    desk: (signal?: AbortSignal) => call<DeskSnapshot>(desk(''), { signal }),
+    deskWorks: (signal?: AbortSignal) => call<{ works: DeskWorkView[] }>(desk('/works'), { signal }),
+    deskWork: (workId: string, signal?: AbortSignal) => call<{ work: DeskWorkDetail }>(desk(`/works/${encodeURIComponent(workId)}`), { signal }),
+    /** Tell a Work something, from you: it reaches its thread, and restarts it if it had ended. */
+    deskTellWork: (workId: string, text: string) => call<{ work: DeskWorkView }>(desk(`/works/${encodeURIComponent(workId)}/messages`), { method: 'POST', body: { text } }),
+    deskStopWork: (workId: string, reason?: string) => call<{ work: DeskWorkView }>(desk(`/works/${encodeURIComponent(workId)}/stop`), { method: 'POST', body: reason ? { reason } : {} }),
+    deskRetryWork: (workId: string) => call<{ work: DeskWorkView }>(desk(`/works/${encodeURIComponent(workId)}/retry`), { method: 'POST', body: {} }),
+    /** Put a message the Desk filtered or set aside in front of the coordinator again. */
+    deskReassess: (signalId: string) => call<{ ok: true; disposition: DeskDisposition }>(desk(`/signals/${encodeURIComponent(signalId)}/reassess`), { method: 'POST', body: {} }),
+    deskAddSource: (kind: string, config: Readonly<Record<string, unknown>>) =>
+      call<{ source: DeskSource; hookSecret?: string }>(desk('/sources'), { method: 'POST', body: { kind, config } }),
+    deskSetSource: (sourceId: string, patch: { enabled: boolean }) =>
+      call<{ source: DeskSource }>(desk(`/sources/${encodeURIComponent(sourceId)}`), { method: 'PUT', body: patch }),
+    /** What the Desk would have taken on since a time (default: the last week). */
+    deskForecast: (since?: number, signal?: AbortSignal) =>
+      call<DeskForecast>(since === undefined ? desk('/forecast') : `${desk('/forecast')}?${new URLSearchParams({ since: String(since) }).toString()}`, { signal }),
+    deskReviewForecast: (decisionId: string, right: boolean, note?: string) =>
+      call<{ decision: DeskDecision }>(desk(`/forecast/${encodeURIComponent(decisionId)}/review`), { method: 'POST', body: { right, ...(note ? { note } : {}) } }),
+    deskSavePolicy: (policy: DeskPolicy['body'], expectedVersion: number) =>
+      call<{ policy: DeskPolicy }>(desk('/policy'), { method: 'PUT', body: { policy, expectedVersion } }),
     processes: (workspace: string, signal?: AbortSignal) =>
       call<{ processes: BackgroundProcess[] }>(scoped('/api/processes', workspace), { signal }),
     processOutput: (workspace: string, id: string, signal?: AbortSignal) =>

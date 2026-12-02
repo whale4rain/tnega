@@ -853,6 +853,7 @@ export async function projectHostFor(
     ...(context.unattended ? { unattended: context.unattended } : {}),
     ...(context.pullRequestLookup ? { pullRequestLookup: context.pullRequestLookup(path) } : {}),
     ...(context.pullRequestForge ? { pullRequestForge: context.pullRequestForge(path) } : {}),
+    ...(context.projectExtensions?.length ? { extensions: context.projectExtensions } : {}),
     builtinTools: {
       cwd: path,
       processes: processesFor(context, path),

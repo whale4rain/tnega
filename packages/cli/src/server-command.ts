@@ -38,6 +38,8 @@ export interface ServerSettings {
   allowHttp: boolean
   /** The box settings (`TNEGA_MACHINE`, `TNEGA_BOX_*`, `TNEGA_BOXD_SOCKET`, `E2B_*`), file then environment. */
   boxes: Record<string, string>
+  /** `TNEGA_DESK=on`: the super-agent Desk, while it is opt-in. */
+  desk: boolean
 }
 
 /** Settings that pick and shape the boxes; see `machinesSpecFromEnv` in `@tnega/runtime`. */
@@ -56,7 +58,7 @@ export function defaultServerDir(env: NodeJS.ProcessEnv = process.env): string {
   return resolve(env.TNEGA_SERVER_DIR || join(env.TNEGA_HOME || join(homedir(), '.tnega'), 'server'))
 }
 
-type SettingKey = 'DATABASE_URL' | 'TNEGA_MASTER_KEY' | 'TNEGA_SERVER_HOST' | 'TNEGA_SERVER_PORT' | 'TNEGA_MEMBERS_ROOT' | 'TNEGA_PUBLIC_URL' | 'TNEGA_TRUST_PROXY' | 'TNEGA_ALLOW_HTTP'
+type SettingKey = 'DATABASE_URL' | 'TNEGA_MASTER_KEY' | 'TNEGA_SERVER_HOST' | 'TNEGA_SERVER_PORT' | 'TNEGA_MEMBERS_ROOT' | 'TNEGA_PUBLIC_URL' | 'TNEGA_TRUST_PROXY' | 'TNEGA_ALLOW_HTTP' | 'TNEGA_DESK'
   | 'TNEGA_SERVER_ROLE' | 'TNEGA_INTERNAL_URL' | 'TNEGA_GATEWAY_DATABASE_URL'
 
 async function readServerEnv(dir: string): Promise<Record<string, string>> {
@@ -96,6 +98,7 @@ export async function loadServerSettings(dir: string, env: NodeJS.ProcessEnv = p
     publicUrl: value('TNEGA_PUBLIC_URL') ?? `http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`,
     trustProxy: truthy(value('TNEGA_TRUST_PROXY')),
     allowHttp: truthy(value('TNEGA_ALLOW_HTTP')),
+    desk: value('TNEGA_DESK') === 'on',
     boxes: Object.fromEntries([...Object.entries(file), ...Object.entries(env)]
       .flatMap(([key, raw]) => BOX_SETTING.test(key) && raw?.trim() ? [[key, raw.trim()]] : [])),
   }
@@ -374,10 +377,12 @@ async function startNode(dir: string, role: 'agent' | 'all', parsed: Parsed, por
     accounts: { url: settings.databaseUrl, membersRoot: settings.membersRoot, trustProxy: settings.trustProxy },
     ...(machines ? { machines } : {}),
     ...(agentNode ? { agentNode } : {}),
+    desk: settings.desk,
     version: tnegaVersion(),
   })
   if (agentNode) io.out(`tnega agent node listening on ${server.url} (private network, gateways only); gateways reach it at ${agentNode.internalUrl}\n`)
   else io.out(`tnega server listening on ${server.url}; open ${settings.publicUrl}\n`)
+  if (settings.desk) io.out('The Desk is on: GitHub webhooks reach /hooks/<id>\n')
   if (machines) io.out(`Sessions run in ${machines.provider.kind} boxes (template ${machines.pool.template}); boxes dial ${machines.pool.serverUrl}\n`)
   return server
 }

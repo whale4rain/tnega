@@ -4,7 +4,7 @@ import type { PtcRuntimeQuickjsConfig } from '@tnega/ptc-runtime-quickjs'
 import { PlaywrightBrowserHost } from '@tnega/browser-playwright'
 import { ProcessRegistry, type ToolsService } from '@tnega/tools'
 import { ApprovalBroker, type PermissionMode } from '@tnega/approval-host'
-import { ProjectHost, type PullRequestForge, type PullRequestLookup, type ThreadMachines, type UnattendedLimits } from '@tnega/project-host'
+import { ProjectHost, type ProjectExtension, type PullRequestForge, type PullRequestLookup, type ThreadMachines, type UnattendedLimits } from '@tnega/project-host'
 import type { HotPluginHost } from '@tnega/plugin-host'
 import type { PluginWorkshop } from '@tnega/plugin-host'
 import type { WebServerService } from '@tnega/web-kit'
@@ -97,4 +97,6 @@ export interface ServerContext {
   pullRequestLookup?: (workspace: string) => PullRequestLookup
   /** Where a folder's threads open pull requests, when not with `gh` (a server). */
   pullRequestForge?: (workspace: string) => PullRequestForge
+  /** Plugins every project scope mounts (the Desk's tools on a server with the Desk on). */
+  projectExtensions?: readonly ProjectExtension[]
 }

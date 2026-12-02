@@ -27,6 +27,7 @@ packages:
   - packages/questions/*
   - packages/web/*
   - packages/reply/*
+  - packages/desk/*
   - apps/*
 
 onlyBuiltDependencies:

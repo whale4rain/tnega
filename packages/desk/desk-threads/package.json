@@ -1,0 +1,17 @@
+{
+  "name": "@tnega/desk-threads",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tnega/box": "workspace:*",
+    "@tnega/core": "workspace:*",
+    "@tnega/desk": "workspace:*",
+    "@tnega/project": "workspace:*",
+    "@tnega/thread": "workspace:*",
+    "@tnega/tool-desk-route": "workspace:*"
+  }
+}

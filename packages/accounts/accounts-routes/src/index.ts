@@ -296,6 +296,11 @@ export const accountsRoutes = {
         return true
       }
       if (url.pathname === '/api/config' && method === 'GET') return false
+      // A route that serves only the sender's own data (their Desk) finds it from who they are.
+      if (web.principalScoped(method, url.pathname)) {
+        await homeOf(principal.account)
+        return false
+      }
       if (MEMBER_WORKSPACE_ROUTES.some(route => matchesRoute(url.pathname, route))) {
         const workspace = workspaceParam(url)
         if (workspace && await memberMayUse(principal.account, workspace)) return false
