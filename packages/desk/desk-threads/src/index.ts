@@ -113,12 +113,14 @@ class DeskThreads {
     await desk.candidateDelivered(deskId, assessmentId)
   }
 
-  async launch(deskId: string, workId: string, assignmentId: string): Promise<void> {
+  async launch(deskId: string, workId: string, assignmentId: string, replaces?: string): Promise<void> {
     const desk = this.ctx.get('desk')
     const view = await desk.work(deskId, workId)
     if (!view || view.assignment?.id !== assignmentId || view.assignment.status !== 'pending') return
     const project = await this.project(deskId)
     if (!project) throw new Error(`the Desk's project ${deskId} is gone`)
+    // It replaced a running turn (a retry): that turn stops before this one starts on the thread.
+    if (replaces) await this.halt(deskId, replaces)
     const marker = workMarker(workId)
     const coordinatorId = project.record.coordinatorId
     const existing = (await project.threads.list({ parentId: coordinatorId })).find(thread => thread.goal.startsWith(marker))
@@ -231,7 +233,8 @@ export const deskThreads = {
         await adapter.candidate(text(effect.payload, 'deskId'), text(effect.payload, 'assessmentId'))
       }),
       effects.handle(DESK_EFFECTS.launch, async effect => {
-        await adapter.launch(text(effect.payload, 'deskId'), text(effect.payload, 'workId'), text(effect.payload, 'assignmentId'))
+        const replaces = effect.payload.replaces
+        await adapter.launch(text(effect.payload, 'deskId'), text(effect.payload, 'workId'), text(effect.payload, 'assignmentId'), typeof replaces === 'string' && replaces ? replaces : undefined)
       }),
       effects.handle(DESK_EFFECTS.deliver, async effect => {
         await adapter.deliver(text(effect.payload, 'deskId'), text(effect.payload, 'workId'))

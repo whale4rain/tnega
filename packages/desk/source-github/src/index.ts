@@ -149,17 +149,9 @@ function checkRunSignals(source: SourceRecord, config: GithubSourceConfig, body:
     if (number === undefined || (baseRepo !== undefined && !baseRepo.toLowerCase().endsWith(`/repos/${config.repo.toLowerCase()}`))) return []
     return [prTopic(source, config, number)]
   })
-  const suite = obj(run.check_suite)
-  const branch = str(suite, 'head_branch')
-  // A run for no pull request (a push to main, a schedule) is a Topic of its own: the branch's checks.
-  // It has no reply path; a Work it starts reports where it opens a pull request. A run from a fork
-  // lists no pull requests either, and its branch is the fork's: when GitHub names the head repository,
-  // only this repository's own commits count.
-  const headRepo = str(obj(suite?.head_repository), 'full_name') ?? str(obj(run.head_repository), 'full_name')
-  const ownCommit = headRepo === undefined || headRepo.toLowerCase() === config.repo.toLowerCase()
-  if (pulls.length === 0 && branch && ownCommit) {
-    topics.push({ externalKey: `check/${branch}`, title: `Checks on ${branch}`, url: `https://github.com/${config.repo}/tree/${branch}` })
-  }
+  // A run for no pull request may be a push to a branch here, or a pull request from a fork (GitHub
+  // lists none for those either), and a `check_run` payload does not say which repository its commit
+  // is from. So it becomes no branch Topic here: the `check_suite` event, which names it, does that.
   if (topics.length === 0) return []
   const app = obj(run.app)
   const appName = str(app, 'name') ?? 'CI'
@@ -179,11 +171,42 @@ function checkRunSignals(source: SourceRecord, config: GithubSourceConfig, body:
 }
 
 /**
+ * A failed check suite on a branch of this repository (a push to main, a
+ * schedule): one Signal on a Topic of its own, the branch's checks. It has no
+ * reply path; a Work it starts reports where it opens a pull request. Only a
+ * suite whose head repository GitHub names as this one counts, so a fork's
+ * branch called `main` is never this repository's `main`.
+ */
+function checkSuiteSignals(config: GithubSourceConfig, body: Obj | undefined): SignalInput[] {
+  const suite = obj(body?.check_suite)
+  const conclusion = str(suite, 'conclusion')
+  const id = num(suite, 'id')
+  const branch = str(suite, 'head_branch')
+  if (!suite || id === undefined || !branch || !conclusion || !FAILED_CHECKS.has(conclusion)) return []
+  const headRepo = str(obj(suite.head_repository), 'full_name')
+  if (!headRepo || headRepo.toLowerCase() !== config.repo.toLowerCase()) return []
+  // A suite for a pull request here reaches that pull request through its check runs.
+  if (Array.isArray(suite.pull_requests) && suite.pull_requests.length > 0) return []
+  const app = obj(suite.app)
+  const sha = str(suite, 'head_sha')?.slice(0, 7)
+  return [{
+    externalId: `check-suite:${id}:${conclusion}`,
+    at: time(str(suite, 'updated_at')),
+    actor: { id: str(app, 'slug') ?? 'ci', name: str(app, 'name') ?? 'CI', bot: true },
+    event: 'check',
+    body: { text: `Checks on ${branch} ended ${conclusion.replace(/_/g, ' ')}${sha ? ` on ${sha}` : ''}.`, url: `https://github.com/${config.repo}/commit/${str(suite, 'head_sha') ?? branch}` },
+    topics: [{ externalKey: `check/${branch}`, title: `Checks on ${branch}`, url: `https://github.com/${config.repo}/tree/${branch}` }],
+    meta: { event: 'check_suite', action: 'completed', conclusion },
+  }]
+}
+
+/**
  * The Signals one GitHub event makes, before the Gate. Exported for tests:
  * `issue_comment`, `pull_request_review_comment` (created) and
  * `pull_request_review` (submitted) are messages; `issues` and `pull_request`
  * opened are messages too, and closed or reopened change their Topic's state;
- * `check_run` completed with a failure is a message from the CI app. The
+ * `check_run` (on a pull request here) and `check_suite` (on a branch here)
+ * completed with a failure are messages from the CI app. The
  * agent account's own messages and every other event give none.
  */
 export function signalsFromEvent(source: SourceRecord, event: string, payload: unknown): SignalInput[] {
@@ -193,6 +216,7 @@ export function signalsFromEvent(source: SourceRecord, event: string, payload: u
   if (!repo || repo.toLowerCase() !== config.repo.toLowerCase()) return []
   const action = str(body, 'action')
   if (event === 'check_run') return action === 'completed' ? checkRunSignals(source, config, body) : []
+  if (event === 'check_suite') return action === 'completed' ? checkSuiteSignals(config, body) : []
   let issue: Obj | undefined
   let item: Obj | undefined
   let externalId: string | undefined

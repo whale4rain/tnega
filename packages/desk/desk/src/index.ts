@@ -526,7 +526,10 @@ export interface SourceInput {
 export const DESK_EFFECTS = {
   /** Put a candidate in front of the coordinator. Payload: `deskId`, `assessmentId`. */
   candidate: 'desk.candidate',
-  /** Start a pending Assignment on a Thread. Payload: `deskId`, `workId`, `assignmentId`. */
+  /**
+   * Start a pending Assignment on a Thread. Payload: `deskId`, `workId`, `assignmentId`, and
+   * `replaces` (a thread id) when it replaced a running Assignment whose turn must stop first.
+   */
   launch: 'desk.launch',
   /** Hand a Work's waiting Inputs to its Thread. Payload: `deskId`, `workId`. */
   deliver: 'desk.deliver',

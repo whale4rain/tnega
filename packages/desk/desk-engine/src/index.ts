@@ -252,18 +252,20 @@ class DeskEngine extends DeskService {
         const signal = await tx.signal(signalId)
         const disposition = await tx.disposition(signalId)
         if (!signal || disposition?.kind !== 'queued') continue
-        // The person's own call (reassess) and a Work's hand-back keep their place.
-        if (disposition.reassessedBy || disposition.handedBack) {
+        // The person's own call (reassess) keeps its place. A Work's hand-back is gated again,
+        // as addressed to the Desk the way it was handed back, and stays marked as handed back.
+        if (disposition.reassessedBy) {
           queued.push({ signalId, strength: disposition.strength, expiries })
           continue
         }
-        const verdict = gate(signal, after.body, topic.externalKey)
+        const handedBack = disposition.handedBack
+        const verdict = gate(handedBack && !signal.addressed ? { ...signal, addressed: 'direct' } : signal, after.body, topic.externalKey)
         if (!verdict.admitted) {
           await tx.putDisposition(signalId, { kind: 'filtered', reason: `policy_v${after.version}_${verdict.reason}` })
           continue
         }
         queued.push({ signalId, strength: verdict.strength, expiries })
-        if (verdict.strength !== disposition.strength) await tx.putDisposition(signalId, { kind: 'queued', strength: verdict.strength })
+        if (verdict.strength !== disposition.strength) await tx.putDisposition(signalId, { kind: 'queued', strength: verdict.strength, ...(handedBack ? { handedBack } : {}) })
       }
       // The Assessment in progress restarts under the new version.
       delete topic.assessment
@@ -612,8 +614,12 @@ class DeskEngine extends DeskService {
   }
 
   private async startAssignment(tx: DeskTx, work: Work): Promise<void> {
+    // A running turn it replaces is stopped by the launch itself, before the new one starts on
+    // that thread; a separate halt effect could run after the launch and stop the new turn.
+    let replaces: string | undefined
     for (const previous of await tx.assignmentsOf(work.id)) {
       if (previous.status === 'ended') continue
+      if (previous.status === 'running' && previous.threadId) replaces = previous.threadId
       previous.status = 'ended'
       previous.endedAt = this.now()
       previous.endReason = 'replaced'
@@ -623,7 +629,7 @@ class DeskEngine extends DeskService {
     delete work.delivery
     await tx.putWork(work)
     await tx.putAssignment(assignment)
-    await tx.enqueue({ kind: DESK_EFFECTS.launch, key: deskEffectKey(tx.deskId, 'launch', assignment.id), payload: { deskId: tx.deskId, workId: work.id, assignmentId: assignment.id } })
+    await tx.enqueue({ kind: DESK_EFFECTS.launch, key: deskEffectKey(tx.deskId, 'launch', assignment.id), payload: { deskId: tx.deskId, workId: work.id, assignmentId: assignment.id, ...(replaces ? { replaces } : {}) } })
   }
 
   private async addInput(tx: DeskTx, work: Work, input: { kind: 'signal' | 'note' | 'notice'; signalId?: string; text: string }): Promise<void> {
@@ -781,11 +787,12 @@ class DeskEngine extends DeskService {
       const at = this.now()
       // It reports after what it was given: those Inputs are read.
       for (const entry of work.inputs) if (entry.deliveredAt !== undefined) entry.readAt ??= at
-      if (input.pr?.trim()) await this.followIn(tx, work, { ref: input.pr.trim(), opened: true })
       work.latestReport = { kind: input.kind, text: input.text, ...(input.question ? { question: input.question } : {}), at }
       if (input.question?.trim()) work.ask = { question: input.question.trim(), at }
       else delete work.ask
       await tx.putWork(work)
+      // After the report is written: naming a pull request that already closed ends the Work, which clears its ask.
+      if (input.pr?.trim()) await this.followIn(tx, work, { ref: input.pr.trim(), opened: true })
       const topic = await tx.topic(work.origin.topicId)
       if (input.reply?.trim() && topic) await this.queueReply(tx, work, topic, input.kind === 'ready' ? 'result' : 'answer', input.reply.trim())
       if (work.ended) {
@@ -858,6 +865,8 @@ class DeskEngine extends DeskService {
       }
       if (!found) throw new DeskError(`the Work does not follow ${topic}`, 'DESK_NOT_FOUND')
       if (found.topicId === work.origin.topicId) throw new DeskError('the Work was asked for on this Topic; it cannot leave it', 'DESK_INVALID')
+      // The Work's own pull request decides when it ends; dropping it would leave the Work with nothing to end it.
+      if (found.own) throw new DeskError('this is a pull request the Work opened; close it on GitHub, or report dropped, instead of leaving it', 'DESK_INVALID')
       await tx.deleteFollow(found.topicId, work.id)
     })
   }
@@ -979,9 +988,10 @@ class DeskEngine extends DeskService {
       delete work.ended
       delete work.ask
       delete work.latestReport
+      // The new Assignment first, so the notice waits for its launch instead of going to the old turn.
+      await this.startAssignment(tx, work)
       // Something for the thread to wake on, also when nothing new came in.
       await this.addInput(tx, work, { kind: 'notice', text: 'The person who owns this Desk asked to run this Work again on the same mandate.' })
-      await this.startAssignment(tx, work)
       return await this.view(tx, work)
     })
     this.kick()

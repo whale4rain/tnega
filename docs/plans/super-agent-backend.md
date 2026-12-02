@@ -618,7 +618,11 @@ coordinator turn; the merge ends the Work `merged`). Where the build differs:
 - CI Signals are failed check runs only (`failure`, `timed_out`,
   `action_required`, `startup_failure`), from the CI app as a bot, on each
   pull request of the repository the run lists. Green runs are not sent, so
-  a Work is not woken by every passing check.
+  a Work is not woken by every passing check. A failure on a branch (no pull
+  request) comes from the `check_suite` event instead, as Topic
+  `check/<branch>`, and only when GitHub names this repository as the head
+  repository: a `check_run` payload does not say, and a fork's pull request
+  lists no pull requests either.
 - A close is a Signal with a `topicState` (`merged`, `closed`, `open`), stored
   once like any Signal and never gated or delivered as words. It ends the
   Works whose own pull requests are now all closed (`merged` wins over

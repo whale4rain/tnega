@@ -314,6 +314,23 @@ it('acts on an inferred request in act mode under its rule, and tells the Work o
   expect(await notices(workId)).toHaveLength(1)
 })
 
+it('gates a handed-back request again when its writer is no longer allowed', async () => {
+  const { engine, hook, source, accepted, settle } = await desk()
+  const workId = await accepted(14, '@tnega-bot fix the footer', 'Footer')
+  await hook({ repo: REPO, number: 14, login: 'alice', body: 'also redo the whole header' })
+  await settle()
+  const signalId = (await engine.work('desk-1', workId))?.work.inputs.at(-1)?.signalId ?? ''
+  expect(await engine.handBack('desk-1', 'thread-1', signalId, 'the header is its own work')).toMatchObject({ kind: 'queued', handedBack: { workId } })
+  // Still allowed after an unrelated change: it keeps its place and its mark.
+  await engine.savePolicy('desk-1', { acceptMode: 'observe', rules: [], sources: { [source.id]: { allowed: ['alice', 'bob'], bots: ['ci[bot]'] } } }, { by: 'acct-alice' })
+  await settle()
+  expect((await engine.candidates('desk-1'))[0]?.signals[0]).toMatchObject({ signalId, handedBack: { workId } })
+  // Alice is taken off the list: the hand-back does not carry her past the Gate.
+  await engine.savePolicy('desk-1', { acceptMode: 'observe', rules: [], sources: { [source.id]: { allowed: ['bob'], bots: ['ci[bot]'] } } }, { by: 'acct-alice' })
+  await settle()
+  expect(await engine.candidates('desk-1')).toEqual([])
+})
+
 it('gates waiting requests again when the Policy changes, restarting the Assessment', async () => {
   const { engine, hook, source, asked, settle } = await desk()
   await hook({ repo: REPO, number: 12, login: 'alice', body: '@tnega-bot one' })
@@ -624,6 +641,45 @@ it('hands back an unaddressed message from an allowed person, ends a Work asked 
   await settle()
   const view = await engine.report('desk-1', thread, { kind: 'ready', text: 'done', pr: '#63' })
   expect(view.work.ended?.outcome).toBe('merged')
+
+  // A question in that same report is not left on the ended Work.
+  const asking = await accepted(64, '@tnega-bot rename the flag', 'Rename')
+  const asker = (await engine.work('desk-1', asking))?.assignment?.threadId ?? ''
+  await event('pull_request', { action: 'closed', pull_request: pullRequest(65, { merged: true, merged_at: '2026-11-30T11:30:00Z' }), sender: { login: 'alice', type: 'User' } })
+  await settle()
+  const asked = await engine.report('desk-1', asker, { kind: 'waiting', text: 'opened', question: 'Keep the old name too?', pr: '#65' })
+  expect(asked.work.ended?.outcome).toBe('merged')
+  expect(asked.work.ask).toBeUndefined()
+  expect((await engine.work('desk-1', asking))?.work.ask).toBeUndefined()
+})
+
+it('keeps a Work\'s own pull request: topic_unrelated refuses it', async () => {
+  const { engine, accepted, settle } = await desk()
+  const workId = await accepted(66, '@tnega-bot add a changelog check', 'Changelog check')
+  await engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'opened', pr: '#67' })
+  await settle()
+  await expect(engine.unrelated('desk-1', 'thread-1', '#67')).rejects.toThrow(/opened/)
+  const view = await engine.work('desk-1', workId)
+  expect(view?.work.ended).toBeUndefined()
+  expect(view?.follows.filter(follow => follow.own)).toHaveLength(1)
+})
+
+it('stops a running turn before a retry starts the Work again on its thread', async () => {
+  const { engine, accepted, asked, settle } = await desk()
+  const workId = await accepted(68, '@tnega-bot fix the flaky upload test', 'Flaky upload')
+  const running = (await engine.work('desk-1', workId))?.assignment
+  expect(running).toMatchObject({ status: 'running', threadId: 'thread-1' })
+  const delivers = ofKind(asked, DESK_EFFECTS.deliver).length
+  await engine.retry('desk-1', workId, 'acct-alice')
+  await settle()
+  // No delivery to the replaced turn; the launch names the turn it replaces and takes the notice itself.
+  expect(ofKind(asked, DESK_EFFECTS.deliver)).toHaveLength(delivers)
+  const launches = ofKind(asked, DESK_EFFECTS.launch)
+  expect(launches.at(-1)?.payload).toMatchObject({ workId, replaces: 'thread-1' })
+  expect(launches[0]?.payload.replaces).toBeUndefined()
+  const view = await engine.work('desk-1', workId)
+  expect(view?.assignment?.status).toBe('running')
+  expect(view?.work.inputs.at(-1)).toMatchObject({ kind: 'notice', deliveredAt: expect.any(Number) })
 })
 
 // SA3: the person's commands -------------------------------------------------------

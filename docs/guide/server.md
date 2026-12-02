@@ -323,7 +323,9 @@ TNEGA_DESK=on
 Each person then has a Desk at `GET /api/desk`. `POST /api/desk/sources` with
 `{"kind": "github", "config": {"repo": "owner/name", "account": "<bot login>"}}`
 answers with the webhook path and its secret, shown once: point a GitHub
-webhook at `<public url><hookPath>` with that secret. `PUT /api/desk/policy`
+webhook at `<public url><hookPath>` with that secret, sending issue comments,
+issues, pull requests, pull request reviews and review comments, check runs and
+check suites. `PUT /api/desk/policy`
 with `{"policy": {...}, "expectedVersion": n}` sets who may start work;
 `expectedVersion` is the version `GET /api/desk` showed, and a stale one is
 refused with 409.

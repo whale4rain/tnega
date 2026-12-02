@@ -118,18 +118,23 @@ describe('github follow-up events', () => {
     expect(run('failure', [fork])).toEqual([])
   })
 
-  it('puts a failed run on a branch on that branch\'s checks', () => {
-    const [signal] = signalsFromEvent(source, 'check_run', {
+  it('puts a failed suite on a branch of this repository on that branch\'s checks, and nothing from a fork', () => {
+    // A check run with no pull request does not say whose commit it ran on: no branch Topic from it.
+    expect(signalsFromEvent(source, 'check_run', {
       action: 'completed', repository,
       check_run: { id: 901, name: 'build', conclusion: 'failure', head_sha: 'ffff0000', app: { slug: 'github-actions', name: 'GitHub Actions' }, pull_requests: [], check_suite: { head_branch: 'main' } },
-    })
-    expect(signal).toMatchObject({ event: 'check', topics: [{ externalKey: 'check/main', title: 'Checks on main' }] })
-    expect(signal?.topics[0]?.replyPath).toBeUndefined()
-    // A fork's branch of the same name is not this repository's main.
-    expect(signalsFromEvent(source, 'check_run', {
-      action: 'completed', repository: { full_name: 'acme/widgets' },
-      check_run: { id: 902, name: 'build', conclusion: 'failure', head_sha: 'eeee0000', app: { slug: 'github-actions', name: 'GitHub Actions' }, pull_requests: [], check_suite: { head_branch: 'main', head_repository: { full_name: 'mallory/widgets' } } },
     })).toEqual([])
+    const suite = (extra: Record<string, unknown>) => signalsFromEvent(source, 'check_suite', {
+      action: 'completed', repository,
+      check_suite: { id: 77, head_branch: 'main', head_sha: 'ffff000011', conclusion: 'failure', updated_at: '2026-11-30T10:00:00Z', pull_requests: [], app: { slug: 'github-actions', name: 'GitHub Actions' }, head_repository: { full_name: 'acme/widgets' }, ...extra },
+    })
+    const [signal] = suite({})
+    expect(signal).toMatchObject({ event: 'check', externalId: 'check-suite:77:failure', actor: { id: 'github-actions', bot: true }, topics: [{ externalKey: 'check/main', title: 'Checks on main' }] })
+    expect(signal?.topics[0]?.replyPath).toBeUndefined()
+    expect(suite({ head_repository: { full_name: 'mallory/widgets' } })).toEqual([])
+    expect(suite({ head_repository: undefined })).toEqual([])
+    expect(suite({ conclusion: 'success' })).toEqual([])
+    expect(suite({ pull_requests: [{ number: 14 }] })).toEqual([])
   })
 
   it('reads what a thread asks to follow, only in its own repository', () => {
