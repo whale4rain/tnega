@@ -144,8 +144,9 @@ export interface MachineProvider {
   /** Short name of the mechanism (`docker`, `e2b`, …), for logs and settings. */
   readonly kind: string
   start(key: string, spec: BoxSpec): Promise<MachineRef>
-  pause(ref: string): Promise<void>
-  stop(ref: string): Promise<void>
+  /** `fence`: the caller's lease epoch; a Provider that keeps one refuses a lower one with `STALE_EPOCH`. */
+  pause(ref: string, fence?: MachineFence): Promise<void>
+  stop(ref: string, fence?: MachineFence): Promise<void>
   status(ref: string): Promise<MachineState>
   freeze?(ref: string, fence?: MachineFence): Promise<void>
   thaw?(ref: string, fence?: MachineFence): Promise<void>
@@ -185,8 +186,8 @@ export abstract class MachineService extends Service implements MachineProvider 
   }
 
   abstract start(key: string, spec: BoxSpec): Promise<MachineRef>
-  abstract pause(ref: string): Promise<void>
-  abstract stop(ref: string): Promise<void>
+  abstract pause(ref: string, fence?: MachineFence): Promise<void>
+  abstract stop(ref: string, fence?: MachineFence): Promise<void>
   abstract status(ref: string): Promise<MachineState>
   freeze?(ref: string, fence?: MachineFence): Promise<void>
   thaw?(ref: string, fence?: MachineFence): Promise<void>

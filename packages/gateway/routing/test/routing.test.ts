@@ -11,6 +11,9 @@ it('keys a workspace request by the person\'s box for that workspace', () => {
   // The box pool's key for the person's own box in that folder: a run and its box meet on one node.
   expect(key).toBe(`box:acc-1/${folder}/`)
   expect(ownerKey(new URL(`http://x/api/files?workspace=${encodeURIComponent(folder)}`), 'acc-1')).toBe(key)
+  // Another spelling of the same folder is the same key, so it reaches the same node.
+  expect(ownerKey(new URL(`http://x/api/files?workspace=${encodeURIComponent(`${folder}/`)}`), 'acc-1')).toBe(key)
+  expect(ownerKey(new URL(`http://x/api/files?workspace=${encodeURIComponent(`${folder}/../app`)}`), 'acc-1')).toBe(key)
 })
 
 it('needs no owner without a workspace, a signed-in person, or outside the API', () => {

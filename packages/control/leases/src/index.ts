@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { Service, type Context } from '@tnega/core'
 
 declare module '@tnega/core' {
@@ -257,8 +258,15 @@ export abstract class LeaseService extends Service {
 }
 
 /** Lease keys, so every caller spells them the same way. */
+/** A folder path as hosts compare them: resolved, and case-folded on Windows. */
+export function canonicalPath(path: string): string {
+  const resolved = resolve(path)
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+}
+
 export const leaseKeys = {
-  box: (accountId: string, workspace: string, scope = ''): string => `box:${accountId}/${workspace}/${scope}`,
+  /** The workspace as the host keeps it (resolved; case-folded on Windows), so `/srv/mia` and `/srv/mia/` are one key. */
+  box: (accountId: string, workspace: string, scope = ''): string => `box:${accountId}/${canonicalPath(workspace)}/${scope}`,
   device: (deviceId: string): string => `device:${deviceId}`,
   project: (projectId: string): string => `project:${projectId}`,
   session: (sessionId: string): string => `session:${sessionId}`,

@@ -475,11 +475,11 @@ async function answer(state: BoxdState, method: unknown, params: unknown): Promi
         return { result: { ref: ref.ref } }
       }
       case 'pause':
-        await options.machines.pause(assertBoxRef(fields.ref))
+        await options.machines.pause(assertBoxRef(fields.ref), parseFence(fields.fence))
         return { result: {} }
       case 'stop': {
         const ref = assertBoxRef(fields.ref)
-        await options.machines.stop(ref)
+        await options.machines.stop(ref, parseFence(fields.fence))
         await releasePin(state, ref)
         return { result: {} }
       }
@@ -706,12 +706,12 @@ export class GvisorMachinesClient extends MachineService {
     return { ref }
   }
 
-  async pause(ref: string): Promise<void> {
-    await this.call('pause', { ref })
+  async pause(ref: string, fence?: MachineFence): Promise<void> {
+    await this.call('pause', { ref, ...(fence ? { fence } : {}) })
   }
 
-  async stop(ref: string): Promise<void> {
-    await this.call('stop', { ref })
+  async stop(ref: string, fence?: MachineFence): Promise<void> {
+    await this.call('stop', { ref, ...(fence ? { fence } : {}) })
   }
 
   override async freeze(ref: string, fence?: MachineFence): Promise<void> {

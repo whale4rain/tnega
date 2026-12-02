@@ -188,6 +188,25 @@ describe('gVisor machines', () => {
     expect(await machines.status(ref)).toBe('running')
   })
 
+  it('fences a pause or stop like a freeze, and runs them one after another with its freezes', async () => {
+    const { machines, commands } = await host()
+    const { ref } = await machines.start('machine-1', spec())
+    await machines.freeze(ref, { epoch: 3 })
+    // A node that lost the box can neither checkpoint nor remove it.
+    await expect(machines.pause(ref, { epoch: 2 })).rejects.toMatchObject({ code: 'STALE_EPOCH' })
+    await expect(machines.stop(ref, { epoch: 2 })).rejects.toMatchObject({ code: 'STALE_EPOCH' })
+    expect(await machines.status(ref)).toBe('frozen')
+    // A stale freeze sent while the owner pauses lands after the pause, and is refused.
+    const pausing = machines.pause(ref, { epoch: 4 })
+    const late = machines.freeze(ref, { epoch: 3 })
+    await pausing
+    await expect(late).rejects.toMatchObject({ code: 'MACHINE_FAILED' })
+    expect(await machines.status(ref)).toBe('paused')
+    expect(commands.filter(command => command.args.includes('checkpoint'))).toHaveLength(1)
+    await machines.stop(ref, { epoch: 4 })
+    expect(await machines.status(ref)).toBe('missing')
+  })
+
   it('lets a frozen box run again on start, and before a checkpoint', async () => {
     const { machines, commands } = await host()
     const { ref } = await machines.start('machine-1', spec())

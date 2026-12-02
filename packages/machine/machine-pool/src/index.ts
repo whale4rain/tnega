@@ -378,6 +378,14 @@ export class MachinePool extends Service {
     return true
   }
 
+  /** Whether another node holds the box's lease now: its state is that node's to change. */
+  private async ownedElsewhere(row: Pick<MachineRow, 'accountId' | 'workspace' | 'scope'>): Promise<boolean> {
+    const leases = this.leases
+    if (!leases) return false
+    const owner = await leases.owner(leaseKeys.box(row.accountId, row.workspace, row.scope)).catch(() => undefined)
+    return owner !== undefined && owner.nodeId !== leases.nodeId
+  }
+
   /** Let another node own the box (it is paused or gone). */
   private async disown(id: string): Promise<void> {
     const grant = this.owned.get(id)
@@ -523,9 +531,15 @@ export class MachinePool extends Service {
     return run
   }
 
+  /** The epoch to fence a Provider call with: only while this node may still act on the box (its local deadline is ahead). */
   private fence(id: string): { epoch: number } | undefined {
     const grant = this.owned.get(id)
-    return grant ? { epoch: grant.epoch } : undefined
+    if (!grant || (this.leases && !this.leases.valid(grant))) return undefined
+    return { epoch: grant.epoch }
+  }
+
+  private static stale(error: unknown): boolean {
+    return error instanceof MachineError && error.code === 'STALE_EPOCH'
   }
 
   private async freeze(id: string): Promise<void> {
@@ -542,8 +556,13 @@ export class MachinePool extends Service {
     const began = performance.now()
     try {
       await this.machines.freeze(row.ref, fence)
-    } catch {
+    } catch (error) {
       link.wake()
+      // Another node acted on the box with a higher epoch: it is that node's now, and so is its daemon.
+      if (MachinePool.stale(error)) {
+        this.lost(id)
+        link.close('this server no longer runs the box')
+      }
       return
     }
     this.frozen.set(id, { ref: row.ref, link })
@@ -553,14 +572,24 @@ export class MachinePool extends Service {
   private async thaw(id: string): Promise<void> {
     const entry = this.frozen.get(id)
     if (!entry || !this.machines.thaw) return
-    const fence = this.fence(id)
+    let fence = this.fence(id)
+    // Past this node's local deadline: claim the box again before touching it (the store may still say it is ours).
+    if (this.leases && !fence) {
+      const row = await this.row(id)
+      if (row && await this.own(row).catch(() => false)) fence = this.fence(id)
+    }
     // Not this node's box any more: its owner thaws it; this link is let go.
     if (this.leases && !fence) {
       this.lost(id)
       return
     }
     const began = performance.now()
-    await this.machines.thaw(entry.ref, fence)
+    try {
+      await this.machines.thaw(entry.ref, fence)
+    } catch (error) {
+      if (MachinePool.stale(error)) this.lost(id)
+      throw error
+    }
     this.frozen.delete(id)
     entry.link.wake()
     this.meter.transition(id, 'thaw', performance.now() - began)
@@ -695,17 +724,26 @@ export class MachinePool extends Service {
   async restore(): Promise<void> {
     // Rows from before boxes named their host ran here: one host per database then.
     await this.sql.query(`update machine set host = $1 where host = '' and provider = $2`, [this.host, this.machines.kind])
-    const { rows } = await this.sql.query(`select ${COLUMNS} from machine where state <> 'cold'`)
+    const { rows } = await this.sql.query(`select ${COLUMNS}, host as box_host from machine where state <> 'cold'`)
     for (const raw of rows) {
       const row = rowFrom(raw)
       if (row.egressHash) this.policies.set(row.egressHash, await this.policyFor(row))
+      // A box that mounts its host's folder runs on that host: this host's Provider cannot see another's.
+      const boxHost = optionalText(raw, 'box_host')
+      const here = !this.mountsHostWorkspace || !boxHost || boxHost === this.host
+      const status = row.state === 'running' && row.ref && here ? await this.machines.status(row.ref) : undefined
       // A box frozen when its server stopped runs again: nobody knows when its next call comes.
       // Only its owner thaws it (with the fence); another node's box is that node's to thaw.
-      if (row.state === 'running' && row.ref && await this.machines.status(row.ref) === 'frozen' && await this.own(row).catch(() => false)) {
-        await this.machines.thaw?.(row.ref, this.fence(row.id)).catch(() => undefined)
-        this.unfreeze(row.id)
+      if (status === 'frozen' && row.ref && await this.own(row).catch(() => false)) {
+        try {
+          await this.machines.thaw?.(row.ref, this.fence(row.id))
+          this.unfreeze(row.id)
+        } catch (error) {
+          console.warn(`[tnega] could not thaw box ${row.id.slice(0, 8)} after a restart:`, error)
+        }
       }
-      if (row.state === 'running' && row.ref && await this.machines.status(row.ref) !== 'running') {
+      // Gone (exited or missing) is cold; a frozen box is alive, and so is any box another node owns.
+      if (status !== undefined && status !== 'running' && status !== 'frozen' && !await this.ownedElsewhere(row)) {
         await this.setState(row.id, 'cold')
         continue
       }
@@ -1191,7 +1229,10 @@ export class MachinePool extends Service {
       this.unfreeze(id)
       try {
         const began = performance.now()
-        await this.machines.pause(ref)
+        await this.machines.pause(ref, this.fence(id)).catch((error: unknown) => {
+          if (MachinePool.stale(error)) this.lost(id)
+          throw error
+        })
         this.meter.transition(id, 'pause', performance.now() - began)
         await this.sql.query(`update machine set state = 'paused' where id = $1::uuid`, [id])
         this.meter.state(id, 'paused')
@@ -1231,7 +1272,7 @@ export class MachinePool extends Service {
       }
       if (row.ref) {
         const began = performance.now()
-        await this.machines.stop(row.ref)
+        await this.machines.stop(row.ref, this.fence(id))
         this.meter.transition(id, 'stop', performance.now() - began)
       }
       if (row.deviceId) {

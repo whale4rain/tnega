@@ -72,8 +72,10 @@ function isRefused(error: unknown): boolean {
 }
 
 export const DEFAULT_MAX_BODY_BYTES = 64 * 1024 * 1024
-/** The largest body from someone not signed in. */
+/** The largest API body from someone not signed in: sign-in and pairing need little. */
 export const ANONYMOUS_BODY_BYTES = 64 * 1024
+/** The largest body to a path outside the API from someone not signed in: a webhook (GitHub sends up to 25 MB). */
+export const WEBHOOK_BODY_BYTES = 25 * 1024 * 1024
 
 /** Headers about one hop of a connection, never forwarded (RFC 9110 §7.6.1). */
 const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'proxy-connection', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade'])
@@ -92,6 +94,12 @@ async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
   return Buffer.concat(chunks)
 }
 
+/** The entries of `X-Forwarded-For`, however many headers carry them. */
+function forwardedChain(value: string | string[] | undefined): string[] {
+  const header = Array.isArray(value) ? value.join(',') : value
+  return header?.split(',').map(entry => entry.trim()).filter(Boolean) ?? []
+}
+
 function first(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value
 }
@@ -105,9 +113,11 @@ export function forwardHeaders(req: IncomingMessage, body: Buffer, principal: Pr
     if (name.startsWith('x-forwarded-') && !trustProxy) continue
     headers[name] = value
   }
+  // The last entry is the caller as the gateway knows it, which is what nodes read (rate limits, the device's address):
+  // behind a trusted proxy, the address that proxy added; else the connection's own address.
   const address = req.socket.remoteAddress ?? ''
-  const forwardedFor = trustProxy ? first(req.headers['x-forwarded-for']) : undefined
-  headers['x-forwarded-for'] = forwardedFor ? `${forwardedFor}, ${address}` : address
+  const chain = trustProxy ? forwardedChain(req.headers['x-forwarded-for']) : []
+  headers['x-forwarded-for'] = (chain.length ? chain : [address]).join(', ')
   const encrypted = 'encrypted' in req.socket && req.socket.encrypted === true
   headers['x-forwarded-proto'] = (trustProxy ? first(req.headers['x-forwarded-proto']) : undefined) ?? (encrypted ? 'https' : 'http')
   const host = (trustProxy ? first(req.headers['x-forwarded-host']) : undefined) ?? req.headers.host
@@ -181,8 +191,9 @@ export const gateway = {
       const person = principal?.device.kind === 'client' ? principal : undefined
       let body: Buffer
       try {
-        // Someone not signed in gets a small body: sign-in and pairing need little, and the edge is public.
-        body = await readBody(req, person ? limit : Math.min(limit, ANONYMOUS_BODY_BYTES))
+        // Someone not signed in gets a small API body (the edge is public); webhooks outside the API carry more.
+        const anonymous = url.pathname.startsWith('/api/') ? ANONYMOUS_BODY_BYTES : WEBHOOK_BODY_BYTES
+        body = await readBody(req, person ? limit : Math.min(limit, anonymous))
       } catch (error) {
         if (error instanceof BodyTooLarge) return sendError(res, 413, 'request body too large')
         throw error
@@ -233,11 +244,19 @@ export const gateway = {
     ctx.fiber.effect(() => () => { for (const socket of spliced) socket.destroy() }, 'gateway/daemons')
 
     type Dialled = { upgraded: true; res: IncomingMessage; socket: Duplex; head: Buffer } | { upgraded: false; res: IncomingMessage }
-    const dial = (node: NodeInfo, req: IncomingMessage, url: URL, headers: OutgoingHttpHeaders): Promise<Dialled> =>
+    const dial = (node: NodeInfo, url: URL, headers: OutgoingHttpHeaders, daemon: Duplex): Promise<Dialled> =>
       new Promise((done, fail) => {
         // A socket of its own (no pooled agent): once upgraded it belongs to the daemon.
         const upstream = httpsRequest(new URL(`${url.pathname}${url.search}`, node.internalUrl), { method: 'GET', headers, agent: false, ...clientTlsOptions(config.tls, 'agent') })
-        upstream.once('upgrade', (res, socket, head) => done({ upgraded: true, res, socket, head }))
+        // The daemon went away while the node was being asked: stop asking.
+        const gone = (): void => { upstream.destroy() }
+        daemon.once('close', gone)
+        upstream.once('upgrade', (res, socket, head) => {
+          daemon.off('close', gone)
+          if (daemon.destroyed) socket.destroy()
+          done({ upgraded: true, res, socket, head })
+        })
+        upstream.once('close', () => daemon.off('close', gone))
         upstream.once('response', res => done({ upgraded: false, res }))
         upstream.once('error', fail)
         upstream.end()
@@ -249,7 +268,13 @@ export const gateway = {
       const principal = token ? await accounts.authenticate(token) : undefined
       if (!principal) return refuseUpgrade(socket, 401, 'a daemon needs a valid device token')
       if (principal.device.kind !== 'daemon') return refuseUpgrade(socket, 403, 'this token is not a daemon token')
-      const key = (await config.daemonKey?.(principal)) ?? leaseKeys.device(principal.device.id)
+      let key: string
+      try {
+        key = (await config.daemonKey?.(principal)) ?? leaseKeys.device(principal.device.id)
+      } catch {
+        // Not knowing whose box this is, never send it by another key: the daemon dials again.
+        return refuseUpgrade(socket, 503, 'could not look up this daemon; try again shortly')
+      }
       const url = new URL(req.url ?? DAEMON_PATH, 'http://localhost')
       const headers = forwardHeaders(req, Buffer.alloc(0), undefined, trustProxy)
       delete headers['content-length']
@@ -263,7 +288,7 @@ export const gateway = {
         if (!node) return refuseUpgrade(socket, 503, 'no agent node is serving; try again shortly')
         let dialled: Dialled
         try {
-          dialled = await dial(node, req, url, headers)
+          dialled = await dial(node, url, headers, socket)
         } catch (error) {
           if (attempt === 0 && isRefused(error)) {
             cachedNodes = undefined

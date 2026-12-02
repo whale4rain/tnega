@@ -27,7 +27,7 @@ export function ownerKey(url: URL, accountId: string | undefined): string | unde
   if (!accountId || !url.pathname.startsWith('/api/')) return undefined
   const workspace = url.searchParams.get('workspace')
   if (!workspace) return undefined
-  // Spelled as the request names it, as the box pool keys the box: the two must meet on one node.
+  // The box key, as the box pool keys the box: the two must meet on one node. Two spellings of one folder are one key.
   return leaseKeys.box(accountId, workspace)
 }
 

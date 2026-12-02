@@ -175,3 +175,38 @@ it('shares a key between two holds on one node until both let go', async () => {
   await leases.release(pool.grant)
   expect(await (await ask(b)).json()).toEqual({ node: 'b' })
 })
+
+it('holds a request that comes while a key is being let go until the workspace is torn down', async () => {
+  const a = await node('a', { idleMs: 1_000 })
+  const keys = a.ctx.get('ownedKeys')
+  const order: string[] = []
+  let finish: () => void = () => undefined
+  const tearingDown = new Promise<void>(done => { finish = done })
+  keys.onGone(async () => {
+    order.push('leaving')
+    await tearingDown
+    order.push('left')
+  })
+  await ask(a)
+  a.clock.at += 1_500
+  const ticking = keys.tick()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  expect(order).toEqual(['leaving'])
+  const asking = ask(a).then(response => { order.push('served'); return response })
+  await new Promise(resolve => setTimeout(resolve, 50))
+  expect(order).toEqual(['leaving'])
+  finish()
+  await ticking
+  expect(await (await asking).json()).toEqual({ node: 'a' })
+  expect(order).toEqual(['leaving', 'left', 'served'])
+  expect(keys.keys()).toHaveLength(1)
+})
+
+it('keeps the workspace a request names when it shares a claim a daemon started', async () => {
+  const a = await node('a')
+  const keys = a.ctx.get('ownedKeys')
+  const key = ownerKey(new URL('http://x/api/sessions?workspace=/w'), 'acc') ?? ''
+  const [daemon, request] = await Promise.all([keys.claim(key), keys.claim(key, '/w')])
+  expect(daemon.held && request.held && daemon.entry === request.entry).toBe(true)
+  expect(request.held ? request.entry.workspace : undefined).toBe('/w')
+})

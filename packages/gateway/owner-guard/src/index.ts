@@ -57,6 +57,8 @@ type Claimed = { held: true; entry: Held } | { held: false; owner?: string }
 export class OwnedKeys extends Service {
   private readonly held = new Map<string, Held>()
   private readonly claiming = new Map<string, Promise<Claimed>>()
+  /** Keys being let go: their listeners are tearing the workspace down, then the lease goes. */
+  private readonly releasing = new Map<string, Promise<void>>()
   private readonly gone = new Set<(event: GoneKey) => void | Promise<void>>()
   private readonly keepers = new Set<(key: string, workspace: string | undefined) => boolean>()
   private readonly leases: LeaseService
@@ -99,6 +101,8 @@ export class OwnedKeys extends Service {
 
   /** Claim `key` for a request, or learn who has it. */
   async claim(key: string, workspace?: string): Promise<Claimed> {
+    // A key being let go is claimed again only once its workspace is torn down and its lease is gone.
+    for (let release = this.releasing.get(key); release; release = this.releasing.get(key)) await release
     const entry = this.held.get(key)
     if (entry && this.leases.valid(entry.grant)) {
       // Claimed first without one (a daemon dialled in): what is dropped with the key must be known.
@@ -120,7 +124,10 @@ export class OwnedKeys extends Service {
       }).finally(() => { this.claiming.delete(key) })
       this.claiming.set(key, pending)
     }
-    return pending
+    const claimed = await pending
+    // Shared with a claim that named no workspace (a daemon dialling in): this one names it.
+    if (claimed.held) claimed.entry.workspace ??= workspace
+    return claimed
   }
 
   /** Mark a request on a held key open until `done` runs. */
@@ -175,10 +182,14 @@ export class OwnedKeys extends Service {
     await Promise.all([...this.held].map(async ([key, entry]) => {
       if (this.busy(key, entry)) entry.lastUsed = now
       else if (entry.open === 0 && now - entry.lastUsed >= this.idleMs) {
-        // Drop what this node keeps for the workspace first, then let the key go.
+        // Drop what this node keeps for the workspace first, then let the key go; claims wait for both.
         this.held.delete(key)
-        await this.announce({ key, workspace: entry.workspace, reason: 'released' })
-        await this.leases.release(entry.grant).catch(() => undefined)
+        const release = (async () => {
+          await this.announce({ key, workspace: entry.workspace, reason: 'released' })
+          await this.leases.release(entry.grant).catch(() => undefined)
+        })().finally(() => { if (this.releasing.get(key) === release) this.releasing.delete(key) })
+        this.releasing.set(key, release)
+        await release
         return
       }
       let renewed: LeaseGrant | undefined

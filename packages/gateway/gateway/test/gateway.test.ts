@@ -14,7 +14,9 @@ import { memoryNodeTls, peerRole, serverTlsOptions } from '@tnega/mtls'
 import { ownerGuard } from '@tnega/owner-guard'
 import { ownerKey, placeKey } from '@tnega/gateway-routing'
 import { readJsonBody, sendError, sendJson, webServer, type WebServerService } from '@tnega/web-kit'
-import { gateway } from '../src/index.js'
+import { gateway, type GatewayConfig } from '../src/index.js'
+import { request as httpRequest } from 'node:http'
+import type { Duplex } from 'node:stream'
 
 /**
  * A gateway and two agent nodes on one database, in one process: the agent
@@ -111,14 +113,19 @@ async function agentNode(id: string): Promise<AgentNode> {
   return { id, url, stop }
 }
 
-async function startGateway(nodesTtlMs = 0): Promise<string> {
+async function startGateway(nodesTtlMs = 0, extra: Partial<GatewayConfig> = {}): Promise<string> {
   const ctx = new Context()
   await ctx.plugin(webServer)
   await ctx.plugin(accountsPg, { sql, readOnly: true })
   await ctx.plugin(leasesPg, { sql, nodeId: 'gw', role: 'gateway', readOnly: true })
-  await ctx.plugin(gateway, { tls: tls.gateway, nodesTtlMs })
+  await ctx.plugin(gateway, { tls: tls.gateway, nodesTtlMs, ...extra })
   const web = ctx.get('webServer')
   const server: Server = createHttpServer((req, res) => { void serve(web)(req, res) })
+  server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const handler = web.upgrade(new URL(req.url ?? '/', 'http://localhost').pathname)
+    if (handler) handler(req, socket, head)
+    else socket.end('HTTP/1.1 404 Not Found\r\n\r\n')
+  })
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
   cleanups.push(async () => {
     server.closeAllConnections()
@@ -259,4 +266,45 @@ it('takes only a small body from someone not signed in', async () => {
     body: JSON.stringify({ login: 'owner', password: 'x'.repeat(100 * 1024) }),
   })
   expect(response.status).toBe(413)
+  // A webhook outside the API carries more, and goes on to a node (which has no such route here).
+  const hook = await fetch(`${base}/hooks/github`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ payload: 'x'.repeat(100 * 1024) }) })
+  expect(hook.status).toBe(404)
+})
+
+it('answers a daemon 503 when it cannot look up whose box the daemon is', async () => {
+  await agentNode('a')
+  const base = await startGateway(0, { daemonKey: async () => { throw new Error('database went away') } })
+  const setup = new Context()
+  await setup.plugin(accountsPg, { sql })
+  const owner = await setup.get('accounts').findAccount('owner')
+  if (!owner) throw new Error('no owner')
+  const daemon = await setup.get('accounts').createDevice(owner.id, { kind: 'daemon', name: 'box' }, owner.id)
+  await setup.fiber.dispose()
+  const status = await new Promise<number>((done, fail) => {
+    const req = httpRequest(`${base}/daemon`, { headers: {
+      connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13',
+      'sec-websocket-key': Buffer.alloc(16, 2).toString('base64'), authorization: `Bearer ${daemon.token}`,
+    } })
+    req.once('response', res => { res.resume(); done(res.statusCode ?? 0) })
+    req.once('upgrade', () => fail(new Error('upgraded')))
+    req.once('error', fail)
+    req.end()
+  })
+  expect(status).toBe(503)
+})
+
+it('keeps the person behind a trusted proxy as the address nodes rate-limit, not the proxy', async () => {
+  await agentNode('a')
+  const base = await startGateway(0, { trustProxy: true })
+  const attempt = (client: string) => fetch(`${base}/api/auth/session`, {
+    method: 'POST',
+    // What a TLS proxy in front of the gateway adds: whatever the client sent, then the client's address.
+    headers: { 'x-tnega-client': '1', 'content-type': 'application/json', 'x-forwarded-for': `10.9.9.9, ${client}` },
+    body: JSON.stringify({ login: 'owner', password: 'wrong password' }),
+  })
+  let status = 0
+  for (let tries = 0; tries < 20 && status !== 429; tries++) status = (await attempt('203.0.113.1')).status
+  expect(status).toBe(429)
+  // Someone else behind the same proxy is not locked out.
+  expect((await attempt('203.0.113.2')).status).toBe(401)
 })

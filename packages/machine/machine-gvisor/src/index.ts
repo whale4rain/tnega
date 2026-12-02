@@ -411,9 +411,15 @@ export class GvisorMachines extends MachineService {
     for (const command of networkDown(net)) await this.exec(command)
   }
 
-  async pause(ref: string): Promise<void> {
+  /** Checkpoint a box. Serialized with freezes and thaws of it, and fenced like them. */
+  pause(ref: string, fence?: MachineFence): Promise<void> {
+    return this.oneAtATime(ref, () => this.pauseNow(ref, fence))
+  }
+
+  private async pauseNow(ref: string, fence?: MachineFence): Promise<void> {
     const record = await this.readRecord(ref)
     if (!record || record.state !== 'running') return
+    await this.fenced(ref, record, fence)
     const net = boxNet(ref.slice('tnega-'.length), record.netIndex)
     const paths = this.paths(ref, record.template, net)
     await rm(paths.checkpoint, { recursive: true, force: true })
@@ -439,7 +445,7 @@ export class GvisorMachines extends MachineService {
     if (record.epoch !== fence.epoch) await this.writeRecord({ ...record, epoch: fence.epoch })
   }
 
-  /** Fenced freezes and thaws of one box run one after another: the epoch check and its write must not interleave. */
+  /** Fenced calls on one box (freeze, thaw, pause, stop) run one after another: the epoch check and its action must not interleave. */
   private readonly dozing = new Map<string, Promise<unknown>>()
 
   private oneAtATime<T>(ref: string, work: () => Promise<T>): Promise<T> {
@@ -483,9 +489,15 @@ export class GvisorMachines extends MachineService {
     return result.code === 0 ? parseRunscStats(result.stdout) : {}
   }
 
-  async stop(ref: string): Promise<void> {
+  /** Remove a box for good. Serialized with its freezes, thaws and pauses, and fenced like them. */
+  stop(ref: string, fence?: MachineFence): Promise<void> {
+    return this.oneAtATime(ref, () => this.stopNow(ref, fence))
+  }
+
+  private async stopNow(ref: string, fence?: MachineFence): Promise<void> {
     const record = await this.readRecord(ref)
     if (!record) return
+    await this.fenced(ref, record, fence)
     const net = boxNet(ref.slice('tnega-'.length), record.netIndex)
     await this.clearSandbox(ref, net)
     await rm(join(this.stateDir, 'boxes', ref), { recursive: true, force: true })

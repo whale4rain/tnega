@@ -162,7 +162,8 @@ function quoteIdent(name: string): string {
 /**
  * Make (or refresh) the gateway's read-only database login on the server's
  * database, run as the server's own login (`tnega server init --gateway`).
- * Creates the tables it reads first, so the grants have something to name.
+ * Creates the tables it reads first (the box table too, even before boxes are
+ * turned on), so the grants have something to name.
  * Returns the gateway's connection URL: the server's with this login.
  */
 export async function provisionGatewayRole(input: { url?: string; sql?: SqlClient; role?: string; password?: string }): Promise<{ url?: string; role: string }> {
@@ -178,16 +179,13 @@ export async function provisionGatewayRole(input: { url?: string; sql?: SqlClien
     // The password is hex we made, or the caller's; quote it as a literal either way.
     const literal = `'${password.replaceAll("'", "''")}'`
     await sql.query(`${rows.length ? 'alter' : 'create'} role ${quoteIdent(role)} with login password ${literal}`)
-    const machine = await sql.query(`select to_regclass('machine') is not null as present`)
-    const present = machine.rows[0]
-    const withMachine = typeof present === 'object' && present !== null && Reflect.get(present, 'present') === true
-    // Boxes made before gateways lack the columns a gateway routes daemons by.
-    if (withMachine) await bootstrapMachineTables(sql)
+    // The box table too, whether or not boxes run yet: a gateway routes box daemons by it once they do.
+    await bootstrapMachineTables(sql)
     // The tables may live in a schema of their own (`search_path` in the URL).
     const schema = await sql.query(`select current_schema() as name`)
     const schemaName: unknown = Reflect.get(schema.rows[0] ?? {}, 'name')
     if (typeof schemaName === 'string') await sql.query(`grant usage on schema "${schemaName.replaceAll('"', '""')}" to ${quoteIdent(role)}`)
-    for (const statement of gatewayGrants(role, withMachine)) await sql.query(statement)
+    for (const statement of gatewayGrants(role, true)) await sql.query(statement)
   } finally {
     await pool?.end()
   }

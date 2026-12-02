@@ -9,7 +9,7 @@ import { accountsPg } from '@tnega/accounts-pg'
 import type { DaemonLink } from '@tnega/daemon-protocol'
 import { daemons, type DaemonRegistry } from '@tnega/daemons'
 import { createRootCertificate } from '@tnega/egress-proxy'
-import { MachineService, type BoxSpec, type MachineFence, type MachineRef, type MachineState } from '@tnega/machine'
+import { MachineError, MachineService, type BoxSpec, type MachineFence, type MachineRef, type MachineState } from '@tnega/machine'
 import { leaseKeys } from '@tnega/leases'
 import { MemoryLeaseBoard, leasesMemory } from '@tnega/leases-memory'
 import { machinePool, MachinePoolError, type MachinePool, type MachinePoolConfig } from '../src/index.js'
@@ -678,6 +678,45 @@ describe('machine pool shared by several nodes (v2 gateway §2.7)', () => {
     resumed.release()
   })
 
+  it('leaves another node\'s dozing box alone when it restores, neither thawed nor marked cold', async () => {
+    dozeLinks = true
+    try {
+      const board = new MemoryLeaseBoard()
+      await ctx.plugin(leasesMemory, { board, nodeId: 'node-a' })
+      const pool = await openPool({ dozeAfterMs: 10 })
+      const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+      await lease.link.call('fs/stat', { workspaceId: 'ws_box', path: '.' }).catch(() => undefined)
+      await expect.poll(() => pool.dozing(lease.machineId), { timeout: 2_000 }).toBe(true)
+      const ref = [...machines.boxes.keys()][0] ?? ''
+      // Node B starts up (it restores at mount) and restores again.
+      const other = await secondNode({}, async node => { await node.plugin(leasesMemory, { board, nodeId: 'node-b' }) })
+      await other.pool.restore()
+      expect((await pool.row(lease.machineId))?.state).toBe('running')
+      expect(machines.boxes.get(ref)?.state).toBe('frozen')
+      expect(other.machines.calls.some(call => call.startsWith('thaw'))).toBe(false)
+      lease.release()
+    } finally {
+      dozeLinks = false
+    }
+  })
+
+  it('does not mark a box cold when thawing it after a restart fails', async () => {
+    dozeLinks = true
+    try {
+      const pool = await openPool({ dozeAfterMs: 10, idlePauseMs: 60_000 })
+      const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+      await lease.link.call('fs/stat', { workspaceId: 'ws_box', path: '.' }).catch(() => undefined)
+      await expect.poll(() => pool.dozing(lease.machineId), { timeout: 2_000 }).toBe(true)
+      await pool.dispose()
+      machines.thaw = async () => { throw new Error('runsc busy') }
+      await pool.restore()
+      expect((await pool.row(lease.machineId))?.state).toBe('running')
+      lease.release()
+    } finally {
+      dozeLinks = false
+    }
+  })
+
   it('lets only the node that owns a box (ctx.leases) start or pause it', async () => {
     const board = new MemoryLeaseBoard()
     await ctx.plugin(leasesMemory, { board, nodeId: 'node-a' })
@@ -891,6 +930,36 @@ describe('machine pool doze (v2 box scheduling §3.5)', () => {
     await settle(60)
     expect(pool.dozing(again.machineId)).toBe(true)
     again.release()
+  })
+
+  it('lets a box go when its Provider says another node fenced it', async () => {
+    dozeLinks = true
+    const board = new MemoryLeaseBoard()
+    await ctx.plugin(leasesMemory, { board, nodeId: 'node-a' })
+    machines.freeze = async () => { throw new MachineError('box was acted on with a higher epoch', 'STALE_EPOCH') }
+    const pool = await openPool({ dozeAfterMs: 10 })
+    const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+    await lease.link.call('fs/stat', { workspaceId: 'ws_box', path: '.' }).catch(() => undefined)
+    await expect.poll(() => lease.link.closed, { timeout: 2_000 }).toBe(true)
+    expect(pool.dozing(lease.machineId)).toBe(false)
+    lease.release()
+  })
+
+  it('claims a box again before thawing it once its local deadline passed', async () => {
+    dozeLinks = true
+    const board = new MemoryLeaseBoard()
+    const clock = { at: 0 }
+    await ctx.plugin(leasesMemory, { board, nodeId: 'node-a', monotonic: () => clock.at })
+    const pool = await openPool({ dozeAfterMs: 10 })
+    const lease = await pool.acquire({ accountId: mia.id, workspace: dir })
+    await lease.link.call('fs/stat', { workspaceId: 'ws_box', path: '.' }).catch(() => undefined)
+    await expect.poll(() => pool.dozing(lease.machineId), { timeout: 2_000 }).toBe(true)
+    // This node was stalled past its deadline; the store still says the box is its own.
+    clock.at += 60_000
+    await lease.link.call('fs/stat', { workspaceId: 'ws_box', path: '.' }).catch(() => undefined)
+    expect(machines.calls.at(-1)).toMatch(/^thaw .* @\d+$/u)
+    expect(lease.link.closed).toBe(false)
+    lease.release()
   })
 
   it('checkpoints a dozing box when it pauses, and lets one frozen at a restart run again', async () => {
