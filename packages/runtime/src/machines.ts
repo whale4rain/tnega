@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { networkInterfaces, totalmem } from 'node:os'
 import { join } from 'node:path'
 import type { Context, Plugin } from '@tnega/core'
-import { daemonGateway } from '@tnega/daemon-gateway'
+import { daemonGateway, type DaemonGatewayConfig } from '@tnega/daemon-gateway'
 import { daemons } from '@tnega/daemons'
 import { createRootCertificate, type KeyPairPem } from '@tnega/egress-proxy'
 /** The remembered secret the egress proxy sends to GitHub for a box, and a server reads pull request states with. */
@@ -50,9 +50,9 @@ export interface MachinesCapabilitySpec {
 export const daemonDoorCapability: Plugin = {
   name: 'capability:daemon-door',
   inject: ['accounts', 'webServer'],
-  async apply(ctx: Context, spec: { listen?: { host: string; port: number } } = {}) {
+  async apply(ctx: Context, spec: { listen?: { host: string; port: number }; admit?: DaemonGatewayConfig['admit'] } = {}) {
     await ctx.plugin(daemons)
-    await ctx.plugin(daemonGateway, spec.listen ? { listen: spec.listen } : {})
+    await ctx.plugin(daemonGateway, { ...(spec.listen ? { listen: spec.listen } : {}), ...(spec.admit ? { admit: spec.admit } : {}) })
   },
 }
 
@@ -173,6 +173,14 @@ export function defaultBoxMemoryBudgetMb(totalBytes = totalmem()): number {
   return Math.max(DEFAULT_BOX_MEMORY_MB, Math.floor((totalBytes / 2 ** 20 - 1024) * 0.75))
 }
 
+/** `TNEGA_BOX_DOZE_MS`: how long after its last call a box is frozen; `off` never. */
+function dozeSetting(env: NodeJS.ProcessEnv): { dozeAfterMs?: number | false } {
+  const raw = env.TNEGA_BOX_DOZE_MS?.trim().toLowerCase()
+  if (!raw) return {}
+  if (raw === 'off') return { dozeAfterMs: false }
+  return { dozeAfterMs: wholePositive(env, 'TNEGA_BOX_DOZE_MS', 1_000) }
+}
+
 /** A whole number of at least 1, or the fallback when unset. */
 function wholePositive(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
   const value = positive(env, name, fallback)
@@ -202,6 +210,7 @@ function positive(env: NodeJS.ProcessEnv, name: string, fallback: number): numbe
  * - Host budgets (v2 box scheduling §3.2): `TNEGA_BOX_MEMORY_MB`, the memory gVisor boxes may hold on
  *   this host (default {@link defaultBoxMemoryBudgetMb}); `TNEGA_BOX_SLOTS`, boxes running a tool call at
  *   once (default the CPU count); `TNEGA_BOX_MAX`, an extra cap on running boxes (E2B: default 3, the only cap).
+ * - `TNEGA_BOX_DOZE_MS`: freeze a box this long after its last call (default 1000), `off` never (§3.5).
  * - `TNEGA_BOX_IDLE_MINUTES` (default 10), `TNEGA_BOX_RECLAIM_DAYS` (default 7).
  * - gVisor: `TNEGA_BOXD_SOCKET`, the socket of `tnega boxd`. Set, this server
  *   runs no box command itself and needs no root; unset, it runs them and must be root.
@@ -225,6 +234,7 @@ export async function machinesSpecFromEnv(env: NodeJS.ProcessEnv, host: Machines
     ...(daemon === 'go' ? { daemon } : {}),
     ...(env.TNEGA_BOX_MAX?.trim() ? { maxRunning: wholePositive(env, 'TNEGA_BOX_MAX', 3) } : {}),
     ...(env.TNEGA_BOX_SLOTS?.trim() ? { activeSlots: wholePositive(env, 'TNEGA_BOX_SLOTS', 1) } : {}),
+    ...dozeSetting(env),
     idlePauseMs: positive(env, 'TNEGA_BOX_IDLE_MINUTES', 10) * 60_000,
     reclaimAfterMs: positive(env, 'TNEGA_BOX_RECLAIM_DAYS', 7) * 24 * 3_600_000,
     ...(network === 'egress'

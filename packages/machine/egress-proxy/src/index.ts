@@ -11,9 +11,9 @@ import {
   type ProxyTarget,
   type ProxyVerdict,
 } from '@tnega/sandbox-network-proxy'
-import { issueHostCertificate, type KeyPairPem } from './x509.js'
+import { issueHostCertificate, type KeyPairPem } from '@tnega/mtls'
 
-export { createRootCertificate, issueHostCertificate, type KeyPairPem } from './x509.js'
+export { createRootCertificate, issueHostCertificate, type KeyPairPem } from '@tnega/mtls'
 
 /**
  * `@tnega/egress-proxy`: the only way out of a box. Each box (and each phase of

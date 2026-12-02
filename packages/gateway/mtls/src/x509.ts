@@ -2,10 +2,11 @@ import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, ran
 import { isIP } from 'node:net'
 
 /**
- * Just enough X.509 to run a private CA for the egress proxy: an ECDSA P-256
- * root, and short-lived leaf certificates for the hosts the proxy adds keys
- * to. Written against RFC 5280 with node:crypto, so the proxy needs no
- * certificate library.
+ * Just enough X.509 to run a private CA: an ECDSA P-256 root, short-lived
+ * leaf certificates for the hosts the egress proxy adds keys to, and node
+ * certificates for the server's private network (a gateway's or an agent
+ * node's, each naming its role). Written against RFC 5280 with node:crypto,
+ * so nothing needs a certificate library.
  */
 
 function length(size: number): Buffer {
@@ -53,8 +54,11 @@ function time(date: Date): Buffer {
 
 const ECDSA_SHA256 = seq(oid('1.2.840.10045.4.3.2'))
 
-function name(commonName: string): Buffer {
-  return seq(set(seq(oid('2.5.4.3'), utf8(commonName))))
+function name(commonName: string, unit?: string): Buffer {
+  return seq(
+    ...(unit === undefined ? [] : [set(seq(oid('2.5.4.11'), utf8(unit)))]),
+    set(seq(oid('2.5.4.3'), utf8(commonName))),
+  )
 }
 
 function extension(id: string, value: Buffer, critical = false): Buffer {
@@ -78,6 +82,8 @@ function pem(label: string, der: Buffer): string {
 
 interface Issue {
   subject: string
+  /** The subject's organizational unit: a node's role. */
+  unit?: string
   publicKey: KeyObject
   issuer: string
   issuerKey: KeyObject
@@ -93,7 +99,7 @@ function certificate(issue: Issue): string {
     ECDSA_SHA256,
     name(issue.issuer),
     seq(time(issue.notBefore), time(issue.notAfter)),
-    name(issue.subject),
+    name(issue.subject, issue.unit),
     issue.publicKey.export({ type: 'spki', format: 'der' }),
     explicit(3, seq(...issue.extensions)),
   )
@@ -135,10 +141,6 @@ export function issueHostCertificate(root: KeyPairPem, host: string, validDays =
   const rootKey = createPrivateKey(root.keyPem)
   const rootName = commonNameOf(root.certificatePem)
   const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
-  const ip = isIP(host)
-  const altName = ip === 4
-    ? tlv(0x87, Buffer.from(host.split('.').map(Number)))
-    : ip === 6 ? tlv(0x87, ipv6Bytes(host)) : tlv(0x82, Buffer.from(host, 'ascii'))
   const now = Date.now()
   const certificatePem = certificate({
     subject: host,
@@ -151,11 +153,46 @@ export function issueHostCertificate(root: KeyPairPem, host: string, validDays =
       extension('2.5.29.19', seq(), true), // basicConstraints: not a CA
       extension('2.5.29.15', bits(Buffer.from([0x80]), 7), true), // keyUsage: digitalSignature
       extension('2.5.29.37', seq(oid('1.3.6.1.5.5.7.3.1'))), // extKeyUsage: serverAuth
-      extension('2.5.29.17', seq(altName)), // subjectAltName
+      extension('2.5.29.17', seq(altName(host))), // subjectAltName
       extension('2.5.29.35', seq(tlv(0x80, keyId(createPublicKey(rootKey))))), // authorityKeyIdentifier
     ],
   })
   return { certificatePem, keyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString() }
+}
+
+/**
+ * A certificate for one process on the private network, signed by the root:
+ * it serves (an agent node's door) and dials (a gateway forwarding), and its
+ * organizational unit names its role. Peers trust the role, not a host name,
+ * so a node can move to another address without a new certificate.
+ */
+export function issueNodeCertificate(root: KeyPairPem, role: string, nodeName = `tnega ${role}`, validDays = 825): KeyPairPem {
+  const rootKey = createPrivateKey(root.keyPem)
+  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+  const now = Date.now()
+  const certificatePem = certificate({
+    subject: nodeName,
+    unit: role,
+    issuer: commonNameOf(root.certificatePem),
+    publicKey,
+    issuerKey: rootKey,
+    notBefore: new Date(now - HOUR),
+    notAfter: new Date(now + validDays * DAY),
+    extensions: [
+      extension('2.5.29.19', seq(), true), // basicConstraints: not a CA
+      extension('2.5.29.15', bits(Buffer.from([0x80]), 7), true), // keyUsage: digitalSignature
+      extension('2.5.29.37', seq(oid('1.3.6.1.5.5.7.3.1'), oid('1.3.6.1.5.5.7.3.2'))), // extKeyUsage: serverAuth, clientAuth
+      extension('2.5.29.35', seq(tlv(0x80, keyId(createPublicKey(rootKey))))), // authorityKeyIdentifier
+    ],
+  })
+  return { certificatePem, keyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString() }
+}
+
+function altName(host: string): Buffer {
+  const ip = isIP(host)
+  return ip === 4
+    ? tlv(0x87, Buffer.from(host.split('.').map(Number)))
+    : ip === 6 ? tlv(0x87, ipv6Bytes(host)) : tlv(0x82, Buffer.from(host, 'ascii'))
 }
 
 function ipv6Bytes(address: string): Buffer {

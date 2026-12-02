@@ -18,9 +18,12 @@ export function handshakeProblem(req: IncomingMessage): string | undefined {
 }
 
 /** Refuse an upgrade with a plain HTTP answer and close the socket. */
-export function refuseUpgrade(socket: Duplex, status: number, reason: string): void {
+const STATUS_TEXT: Record<number, string> = { 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 421: 'Misdirected Request', 503: 'Service Unavailable' }
+
+export function refuseUpgrade(socket: Duplex, status: number, reason: string, headers: Record<string, string> = {}): void {
   const text = `${reason}\n`
-  socket.end(`HTTP/1.1 ${status} ${status === 401 ? 'Unauthorized' : status === 403 ? 'Forbidden' : status === 404 ? 'Not Found' : 'Bad Request'}\r\ncontent-type: text/plain\r\ncontent-length: ${Buffer.byteLength(text)}\r\nconnection: close\r\n\r\n${text}`)
+  const extra = Object.entries(headers).map(([name, value]) => `${name}: ${value.replace(/[\r\n]/gu, '')}\r\n`).join('')
+  socket.end(`HTTP/1.1 ${status} ${STATUS_TEXT[status] ?? 'Bad Request'}\r\ncontent-type: text/plain\r\ncontent-length: ${Buffer.byteLength(text)}\r\n${extra}connection: close\r\n\r\n${text}`)
 }
 
 /**

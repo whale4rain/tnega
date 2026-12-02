@@ -100,6 +100,8 @@ type Capabilities struct {
 	Platform string   `json:"platform,omitempty"`
 	Sandbox  []string `json:"sandbox,omitempty"`
 	Services []string `json:"services,omitempty"`
+	// Doze: this daemon understands $/doze, so the runtime may freeze it between calls.
+	Doze bool `json:"doze,omitempty"`
 }
 
 // Workspace is one announced workspace.

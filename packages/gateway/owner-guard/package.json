@@ -1,0 +1,19 @@
+{
+  "name": "@tnega/owner-guard",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tnega/core": "workspace:*",
+    "@tnega/gateway-routing": "workspace:*",
+    "@tnega/leases": "workspace:*",
+    "@tnega/web-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.12",
+    "@tnega/leases-pg": "workspace:*"
+  }
+}

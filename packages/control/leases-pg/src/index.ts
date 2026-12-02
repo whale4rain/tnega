@@ -67,6 +67,12 @@ export interface LeasesPgConfig {
   monotonic?: () => number
   /** Subtracted from each granted TTL for the local deadline. Default {@link LEASE_MARGIN_MS}, capped at half the TTL. */
   marginMs?: number
+  /**
+   * Only read who holds what (a gateway, v2 gateway design §2.4): no node
+   * row, no heartbeat, no tables made. `claim`, `renew`, `release` and
+   * `setDraining` throw. The gateway's database login may only read.
+   */
+  readOnly?: boolean
 }
 
 function num(row: unknown, column: string): number {
@@ -114,8 +120,13 @@ export class PgLeaseService extends LeaseService {
     return { key, epoch, deadline: sentAt + ttlMs - margin }
   }
 
+  private writable(action: string): void {
+    if (this.config.readOnly) throw new Error(`a read-only lease view cannot ${action}`)
+  }
+
   /** Add or refresh this node's row. */
   async heartbeat(): Promise<void> {
+    if (this.config.readOnly) return
     // `draining` is written too, so a row swept while this node was cut off comes back as it was.
     await this.sql.query(
       `insert into lease_node (id, internal_url, role, draining) values ($1, $2, $3, $4)
@@ -127,12 +138,15 @@ export class PgLeaseService extends LeaseService {
   }
 
   async claim(key: string, options: ClaimOptions = {}): Promise<ClaimResult> {
-    // A lease can expire between the claim and the look at its owner; try again a few times.
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const result = await this.claimOnce(key, options)
-      if (result) return result
-    }
-    throw new Error(`lease ${key}: its holder kept changing; try again`)
+    this.writable('claim')
+    return this.claimants.serial(key, async () => {
+      // A lease can expire between the claim and the look at its owner; try again a few times.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const result = await this.claimOnce(key, options)
+        if (result) return result
+      }
+      throw new Error(`lease ${key}: its holder kept changing; try again`)
+    })
   }
 
   private async claimOnce(key: string, options: ClaimOptions): Promise<ClaimResult | undefined> {
@@ -150,12 +164,17 @@ export class PgLeaseService extends LeaseService {
        returning epoch`,
       [key, this.nodeId, Math.round(ttlMs)],
     )
-    if (rows[0] !== undefined) return { held: true, grant: this.grant(key, num(rows[0], 'epoch'), sentAt, ttlMs) }
+    if (rows[0] !== undefined) {
+      const grant = this.grant(key, num(rows[0], 'epoch'), sentAt, ttlMs)
+      this.claimants.claimed(grant)
+      return { held: true, grant }
+    }
     const owner = await this.owner(key)
     return owner ? { held: false, owner } : undefined
   }
 
   async renew(grant: LeaseGrant, options: ClaimOptions = {}): Promise<LeaseGrant | undefined> {
+    this.writable('renew')
     const sentAt = this.monotonic()
     const ttlMs = options.ttlMs ?? LEASE_TTL_MS
     const { rows } = await this.sql.query(
@@ -168,11 +187,16 @@ export class PgLeaseService extends LeaseService {
   }
 
   async release(grant: LeaseGrant): Promise<void> {
-    // Expire rather than delete: the next holder's epoch stays higher.
-    await this.sql.query(
-      `update lease set until = '-infinity' where key = $1 and node_id = $2 and epoch = $3`,
-      [grant.key, this.nodeId, grant.epoch],
-    )
+    this.writable('release')
+    await this.claimants.serial(grant.key, async () => {
+      // Someone else on this node still uses the lease.
+      if (!this.claimants.letGo(grant)) return
+      // Expire rather than delete: the next holder's epoch stays higher.
+      await this.sql.query(
+        `update lease set until = '-infinity' where key = $1 and node_id = $2 and epoch = $3`,
+        [grant.key, this.nodeId, grant.epoch],
+      )
+    })
   }
 
   async owner(key: string): Promise<{ nodeId: string; epoch: number; node?: NodeInfo } | undefined> {
@@ -193,12 +217,14 @@ export class PgLeaseService extends LeaseService {
   }
 
   async setDraining(draining: boolean): Promise<void> {
+    this.writable('drain')
     this.draining = draining
     await this.sql.query(`update lease_node set draining = $2 where id = $1`, [this.nodeId, draining])
   }
 
   /** Leave: this node's leases expire and its row goes. Another node may claim them at once. */
   async leave(): Promise<void> {
+    if (this.config.readOnly) return
     await this.sql.query(`update lease set until = '-infinity' where node_id = $1`, [this.nodeId])
     await this.sql.query(`delete from lease_node where id = $1`, [this.nodeId])
   }
@@ -217,7 +243,7 @@ export const leasesPg = {
     if (!sql) throw new TypeError('leases-pg needs a url or a sql client')
     let service: PgLeaseService
     try {
-      if (config.bootstrap !== false) await bootstrapLeaseTables(sql)
+      if (config.bootstrap !== false && !config.readOnly) await bootstrapLeaseTables(sql)
       service = new PgLeaseService(ctx, sql, config)
       await service.heartbeat()
     } catch (error) {
@@ -225,7 +251,7 @@ export const leasesPg = {
       throw error
     }
     const heartbeatMs = config.heartbeatMs ?? LEASE_RENEW_MS
-    const timer = heartbeatMs > 0 ? setInterval(() => { void service.heartbeat().catch(() => undefined) }, heartbeatMs) : undefined
+    const timer = heartbeatMs > 0 && !config.readOnly ? setInterval(() => { void service.heartbeat().catch(() => undefined) }, heartbeatMs) : undefined
     timer?.unref()
     ctx.fiber.effect(() => async () => {
       if (timer) clearInterval(timer)

@@ -103,6 +103,8 @@ export interface DaemonCapabilities {
   sandbox?: string[]
   /** Services reachable through `service/call` and `stream/open` (`terminals`, …). */
   services?: string[]
+  /** Understands `$/doze`: the runtime may freeze this daemon between calls (v2 box scheduling §3.5). */
+  doze?: boolean
 }
 
 export interface DaemonWorkspace {
@@ -276,6 +278,8 @@ export type ResultOf<M extends DaemonMethod> = DaemonMethods[M]['result']
 /** Notifications either side may send. */
 export interface DaemonNotifications {
   '$/heartbeat': Record<string, never>
+  /** The runtime is about to freeze the daemon's box: its silence until the next message is not a lost link. */
+  '$/doze': Record<string, never>
   '$/cancel': { id: number }
   'process/output': OutputNotification
   'process/tail': TailNotification

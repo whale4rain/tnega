@@ -64,6 +64,53 @@ To listen on another address it needs HTTPS in front of it: `--trust-proxy`
 at init when your own reverse proxy terminates TLS, or `TNEGA_ALLOW_HTTP=1`
 if you accept plain HTTP. The environment wins over `server.env`.
 
+## Gateways and agent nodes (preview)
+
+One process does everything by default (`--role all`). To put the keys out
+of reach of the internet, split it in two tiers on one Postgres:
+
+```sh
+tnega server init --gateway          # private CA + certificates in ~/.tnega/server/tls,
+                                     # and a read-only database login for gateways
+tnega server start --role agent --port 8766   # private network only; set TNEGA_INTERNAL_URL
+tnega server start --role gateway             # the public port
+```
+
+- **Agent nodes** run the sessions and hold the model keys, the master key and
+  unsealed secrets. Their door takes only connections with a certificate from
+  the private CA, so nothing on the internet reaches them. Gateways reach a
+  node at its `TNEGA_INTERNAL_URL` (default `https://<host>:<port>`).
+- **Gateways** check each request's token and forward it to the node that
+  owns its workspace (or place it on one). They run no agent and keep no
+  secret: their only key is their certificate, and their database login
+  (`TNEGA_GATEWAY_DATABASE_URL`, made by `init --gateway`) reads who holds
+  which workspace and the token tables, never Sessions or secrets. Copy
+  `tls/ca.pem`, `tls/gateway.pem`, `tls/gateway-key.pem` and that URL to a
+  gateway's machine, and `tls/ca.pem`, `tls/agent*.pem` to an agent node's.
+- **A workspace lives on one node at a time.** A node keeps it while
+  requests on it are open and for five minutes after; when the node stops,
+  the next request moves it to another node, which rebuilds the session from
+  Postgres.
+
+The gateway's login assumes Postgres 15 or later, where nobody may create
+tables in the `public` schema by default; on an older Postgres run
+`revoke create on schema public from public` once. Behind gateways a
+device's "last seen" time on the Devices page is not updated yet.
+
+- **Daemons dial a gateway**, like any client. The gateway checks the daemon
+  token and passes the connection on to the node that owns the daemon's box
+  (or, for your own computer's daemon, the node that took it). When that node
+  stops, the daemon dials again and lands on another one.
+- **Boxes on agent nodes** dial a gateway too, never the node that started
+  them, so a box keeps working when its node goes away. Set
+  `TNEGA_BOX_SERVER_URL` on each agent node to the gateway address boxes
+  reach (`ws://10.0.0.4:8765/daemon` on the private network).
+
+Not yet: a daemon on your own computer serves only the workspaces on the node
+it landed on; repairing a live event stream when its node stops (the client
+reconnects); and rolling deploys. Until then, `tnega server deploy` runs one
+`--role all` process.
+
 ## People
 
 | Role | May |
@@ -141,6 +188,7 @@ TNEGA_BOX_TEMPLATE=tnega-box  # built with deploy/gvisor/build-rootfs.sh
 | `TNEGA_BOX_ADDRESS` | first private IPv4 | where boxes reach this host: the daemon door (`TNEGA_BOX_DAEMON_PORT`, 7779) and the egress proxy (`TNEGA_EGRESS_PORT`, 7778) listen here |
 | `TNEGA_BOX_MEMORY_MB` | ¾ of the host's memory after 1 GiB for the server | gVisor: memory the host's boxes may hold together (each box counts its memory limit, 768 MiB by default). A box waiting for the model still holds its memory. When a new box does not fit, the least recently used idle box is paused; if every box is busy, the run is refused for now |
 | `TNEGA_BOX_SLOTS` | CPU count | boxes running a tool call at once; a box waiting for the model holds no slot, and a call waits for a free slot instead of failing |
+| `TNEGA_BOX_DOZE_MS` | `1000` | gVisor: freeze a box this long after its last command or file call, when nothing runs in the background, and let it run again on the next call (about 10 ms each way; memory and connections stay). `off` turns it off |
 | `TNEGA_BOX_MAX` | none on gVisor, `3` on E2B | an extra cap on boxes running at once, whatever their size |
 | `TNEGA_BOX_IDLE_MINUTES` | `10` | a box with no run pauses after this long (memory and processes kept) |
 | `TNEGA_BOX_RECLAIM_DAYS` | `7` | a box unused this long is stopped and forgotten (a gVisor box's workspace is the person's folder, which stays) |

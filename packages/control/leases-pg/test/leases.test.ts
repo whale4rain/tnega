@@ -93,3 +93,19 @@ it('comes back draining when its node row was swept while it was cut off', async
   await leases.heartbeat()
   expect((await leases.nodes()).find(node => node.id === 'drain-1')?.draining).toBe(true)
 })
+
+it('reads owners and nodes in a read-only view, which never joins as a node or claims', async () => {
+  const agent = new Context()
+  const mountedAgent = await agent.plugin(leasesPg, { sql, nodeId: 'agent-1', role: 'agent', internalUrl: 'https://10.0.0.6:8766', heartbeatMs: 0 })
+  cleanups.push(() => mountedAgent.dispose())
+  await agent.get('leases').claim('k', { ttlMs: 60_000 })
+  const gateway = new Context()
+  const mounted = await gateway.plugin(leasesPg, { sql, nodeId: 'gw-1', role: 'gateway', readOnly: true })
+  const view = gateway.get('leases')
+  expect((await view.owner('k'))?.node?.id).toBe('agent-1')
+  expect((await view.nodes()).map(node => node.id)).toEqual(['agent-1'])
+  await expect(view.claim('other')).rejects.toThrow(/read-only/u)
+  await mounted.dispose()
+  // Leaving wrote nothing: the agent still holds its key.
+  expect((await agent.get('leases').owner('k'))?.nodeId).toBe('agent-1')
+})

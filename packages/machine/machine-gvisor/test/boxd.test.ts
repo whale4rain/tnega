@@ -62,6 +62,9 @@ function fakeMachines() {
     async pause(ref) { calls.push(`pause ${ref}`); if (boxes.has(ref)) boxes.set(ref, 'paused') },
     async stop(ref) { calls.push(`stop ${ref}`); boxes.delete(ref) },
     async status(ref) { return boxes.get(ref) ?? 'missing' },
+    async freeze(ref, fence) { calls.push(`freeze ${ref} ${fence?.epoch ?? '-'}`); if (fence && fence.epoch < 1) throw new MachineError('stale', 'STALE_EPOCH'); boxes.set(ref, 'frozen') },
+    async thaw(ref, fence) { calls.push(`thaw ${ref} ${fence?.epoch ?? '-'}`); boxes.set(ref, 'running') },
+    async stats() { return { memoryBytes: 1024 } },
   }
   return { machines, calls, seen, hooks }
 }
@@ -114,6 +117,19 @@ describe('boxd', () => {
     await client.stop(ref)
     expect(await client.status(ref)).toBe('missing')
     expect(calls).toEqual(['start machine-1', `pause ${ref}`, `stop ${ref}`])
+  })
+
+  it.skipIf(process.platform === 'win32')('freezes and thaws a box with its lease epoch, passes STALE_EPOCH back, and reads its stats', async () => {
+    const { boxd, client, calls } = await serve()
+    const { ref } = await client.start('machine-1', spec())
+    await client.freeze(ref, { epoch: 4 })
+    expect(await client.status(ref)).toBe('frozen')
+    await client.thaw(ref)
+    expect(await client.status(ref)).toBe('running')
+    await expect(client.freeze(ref, { epoch: 0 })).rejects.toMatchObject({ code: 'STALE_EPOCH' })
+    expect(await client.stats(ref)).toEqual({ memoryBytes: 1024 })
+    expect(await raw(boxd.socket, JSON.stringify({ id: 9, method: 'freeze', params: { ref, fence: { epoch: 'x' } } }))).toMatchObject({ id: 9, error: { code: 'MACHINE_INVALID' } })
+    expect(calls).toEqual(['start machine-1', `freeze ${ref} 4`, `thaw ${ref} -`, `freeze ${ref} 0`])
   })
 
   it.skipIf(process.platform === 'win32')('passes the Provider\'s error code and ref back to the server', async () => {

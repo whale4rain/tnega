@@ -31,7 +31,6 @@
     "@tnega/desk-store-pg": "workspace:*",
     "@tnega/desk-threads": "workspace:*",
     "@tnega/effects-pg": "workspace:*",
-    "@tnega/leases-pg": "workspace:*",
     "@tnega/egress-proxy": "workspace:*",
     "@tnega/environment": "workspace:*",
     "@tnega/execution-sandbox": "workspace:*",
@@ -39,13 +38,19 @@
     "@tnega/fs": "workspace:*",
     "@tnega/fs-local": "workspace:*",
     "@tnega/fs-remote": "workspace:*",
+    "@tnega/gateway": "workspace:*",
+    "@tnega/gateway-routing": "workspace:*",
     "@tnega/jobs-local": "workspace:*",
+    "@tnega/leases": "workspace:*",
+    "@tnega/leases-pg": "workspace:*",
     "@tnega/loop-guard": "workspace:*",
     "@tnega/machine": "workspace:*",
     "@tnega/machine-e2b": "workspace:*",
     "@tnega/machine-gvisor": "workspace:*",
     "@tnega/machine-pool": "workspace:*",
     "@tnega/memory-local": "workspace:*",
+    "@tnega/mtls": "workspace:*",
+    "@tnega/owner-guard": "workspace:*",
     "@tnega/persona": "workspace:*",
     "@tnega/process": "workspace:*",
     "@tnega/process-local": "workspace:*",
@@ -81,13 +86,15 @@
     "@tnega/tool-web-fetch": "workspace:*",
     "@tnega/tool-work": "workspace:*",
     "@tnega/tools": "workspace:*",
-    "@tnega/workspace-prompt": "workspace:*"
+    "@tnega/workspace-prompt": "workspace:*",
+    "pg": "8.23.1"
   },
   "devDependencies": {
-    "@tnega/daemon": "workspace:*",
     "@electric-sql/pglite": "0.5.12",
-    "@tnega/web-kit": "workspace:*",
     "@tnega/accounts-pg": "workspace:*",
-    "@tnega/workspace-files": "workspace:*"
+    "@tnega/daemon": "workspace:*",
+    "@tnega/web-kit": "workspace:*",
+    "@tnega/workspace-files": "workspace:*",
+    "@types/pg": "8.23.1"
   }
 }

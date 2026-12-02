@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Context } from '@tnega/core'
-import type { AccountService } from '@tnega/accounts'
+import { encodePrincipal, PRINCIPAL_HEADER, type AccountService } from '@tnega/accounts'
 import { accountsPg } from '@tnega/accounts-pg'
 import { sendJson, webServer } from '@tnega/web-kit'
 import { folderPickerRoutes } from '@tnega/directory-picker'
@@ -26,7 +26,9 @@ beforeAll(async () => {
   ctx = new Context()
   await ctx.plugin(webServer)
   await ctx.plugin(accountsPg, { sql: db })
-  await ctx.plugin(accountsRoutes, { membersRoot: join(root, 'members'), rateLimit: { failures: 3, windowMs: 60_000, lockMs: 60_000 }, trustProxy: true })
+  await ctx.plugin(accountsRoutes, { membersRoot: join(root, 'members'), rateLimit: { failures: 3, windowMs: 60_000, lockMs: 60_000 }, trustProxy: true,
+    // Stands in for a connection with a gateway's certificate.
+    forwarded: (req: IncomingMessage) => req.headers['x-test-gateway'] === '1' })
   accounts = ctx.get('accounts')
   const web = ctx.get('webServer')
   // What `GET /api/info` reports: the real folder dialog feature, and who the host thinks is asking.
@@ -225,5 +227,37 @@ describe('managing people', () => {
     expect((await call('PUT', '/api/auth/password', { cookie, body: { current: PASSWORD, next: 'another long password' } })).status).toBe(200)
     // This browser stays signed in.
     expect((await call('GET', '/api/auth/session', { cookie })).status).toBe(200)
+  })
+})
+
+describe('behind a gateway', () => {
+  async function raw(path: string, headers: Record<string, string>): Promise<{ status: number; body: Record<string, unknown> }> {
+    const response = await fetch(`${base}${path}`, { headers: { 'x-tnega-client': '1', ...headers } })
+    const parsed: unknown = await response.json()
+    return { status: response.status, body: typeof parsed === 'object' && parsed !== null ? Object.fromEntries(Object.entries(parsed)) : {} }
+  }
+
+  it('takes the person the gateway vouches for, without a token', async () => {
+    const owner = await accounts.findAccount('owner')
+    if (!owner) throw new Error('no owner')
+    const principal = encodePrincipal({ account: owner, device: { id: '00000000-0000-0000-0000-000000000001', accountId: owner.id, kind: 'client', name: 'web', revoked: false } })
+    const reply = await raw('/api/anything', { 'x-test-gateway': '1', [PRINCIPAL_HEADER]: principal })
+    expect(reply).toEqual({ status: 200, body: { reached: '/api/anything', sandboxRequired: false, login: 'owner' } })
+  })
+
+  it('treats a gateway request with no principal as signed out, even with a token', async () => {
+    const { token } = await accounts.signIn('owner', PASSWORD, { name: 'test' })
+    expect((await raw('/api/anything', { 'x-test-gateway': '1', authorization: `Bearer ${token}` })).status).toBe(401)
+    expect((await raw('/api/anything', { 'x-test-gateway': '1', [PRINCIPAL_HEADER]: 'not json' })).status).toBe(401)
+  })
+
+  it('refuses the principal header from anyone but a gateway', async () => {
+    const owner = await accounts.findAccount('owner')
+    if (!owner) throw new Error('no owner')
+    const { token } = await accounts.signIn('mia', PASSWORD, { name: 'test' })
+    const forged = encodePrincipal({ account: owner, device: { id: '00000000-0000-0000-0000-000000000002', accountId: owner.id, kind: 'client', name: 'web', revoked: false } })
+    const reply = await raw('/api/anything', { authorization: `Bearer ${token}`, [PRINCIPAL_HEADER]: forged })
+    expect(reply.status).toBe(403)
+    expect(String(reply.body.error)).toContain('only accepted from a gateway')
   })
 })

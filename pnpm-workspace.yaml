@@ -6,6 +6,7 @@ packages:
   - packages/terminal/*
   - packages/machine/*
   - packages/control/*
+  - packages/gateway/*
   - packages/shell/*
   - packages/session-search/*
   - packages/session-store/*

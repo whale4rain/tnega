@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import type { Context } from '@tnega/core'
 import type { AccountService, Principal } from '@tnega/accounts'
-import { acceptDaemon, type PeerOptions } from '@tnega/daemon-protocol'
+import { acceptDaemon, type DaemonLink, type PeerOptions } from '@tnega/daemon-protocol'
 import type { DaemonRegistry } from '@tnega/daemons'
 import { handshakeProblem, refuseUpgrade, ServerWebSocket } from './websocket.js'
 
@@ -29,7 +29,20 @@ export interface DaemonGatewayConfig {
    * on loopback.
    */
   listen?: { host: string; port: number }
+  /**
+   * Asked after the token checks, before the handshake: whether this server
+   * takes the daemon. An agent node behind gateways takes only the daemons
+   * whose key it owns, and answers the rest with a refusal naming the owner
+   * (v2 gateway §2.6). Default: every daemon is taken.
+   */
+  admit?: (principal: Principal, req: IncomingMessage) => Promise<DaemonAdmission>
 }
+
+/** What {@link DaemonGatewayConfig.admit} decides. */
+export type DaemonAdmission =
+  | { refuse: { status: number; reason: string; headers?: Record<string, string> } }
+  /** Taken: `accepted` gets the link once its handshake is done. */
+  | { accepted(link: DaemonLink): void; abandon(): void }
 
 function bearer(req: IncomingMessage): string | undefined {
   const auth = req.headers.authorization
@@ -51,13 +64,22 @@ export const daemonGateway = {
       const principal: Principal | undefined = token ? await accounts.authenticate(token) : undefined
       if (!token || !principal) return refuseUpgrade(socket, 401, 'a daemon needs a valid device token')
       if (principal.device.kind !== 'daemon') return refuseUpgrade(socket, 403, 'this token is not a daemon token')
+      const admission = config.admit ? await config.admit(principal, req) : undefined
+      if (admission && 'refuse' in admission) return refuseUpgrade(socket, admission.refuse.status, admission.refuse.reason, admission.refuse.headers)
       const transport = ServerWebSocket.accept(req, socket, head)
       sockets.add(transport)
       transport.onClose(() => { sockets.delete(transport) })
-      const link = await acceptDaemon(transport, {
-        ...(config.heartbeat !== undefined ? { heartbeat: config.heartbeat } : {}),
-        ...(config.handshakeTimeoutMs !== undefined ? { handshakeTimeoutMs: config.handshakeTimeoutMs } : {}),
-      })
+      let link: DaemonLink
+      try {
+        link = await acceptDaemon(transport, {
+          ...(config.heartbeat !== undefined ? { heartbeat: config.heartbeat } : {}),
+          ...(config.handshakeTimeoutMs !== undefined ? { handshakeTimeoutMs: config.handshakeTimeoutMs } : {}),
+        })
+      } catch (error) {
+        admission?.abandon()
+        throw error
+      }
+      admission?.accepted(link)
       registry.add({ deviceId: principal.device.id, accountId: principal.account.id, link })
       // A revoked device or a disabled account loses its connection, not only its next one.
       const recheck = setInterval(() => {

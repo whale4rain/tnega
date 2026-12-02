@@ -15,9 +15,11 @@ import {
   type BoxResources,
   type BoxSpec,
   type MachineErrorCode,
+  type MachineFence,
   type MachineProvider,
   type MachineRef,
   type MachineState,
+  type MachineStats,
 } from '@tnega/machine'
 
 /**
@@ -44,9 +46,9 @@ import {
  * in after the check is not followed and runsc still sees an ordinary folder.
  */
 
-export type BoxdMethod = 'start' | 'pause' | 'stop' | 'status'
+export type BoxdMethod = 'start' | 'pause' | 'stop' | 'status' | 'freeze' | 'thaw' | 'stats'
 
-export const BOXD_METHODS: readonly BoxdMethod[] = ['start', 'pause', 'stop', 'status']
+export const BOXD_METHODS: readonly BoxdMethod[] = ['start', 'pause', 'stop', 'status', 'freeze', 'thaw', 'stats']
 
 /** The box ids boxd hands out (`boxId`): nothing else is ever passed to runsc. */
 export const BOX_REF = /^tnega-[0-9a-f]{16}$/u
@@ -56,7 +58,16 @@ export const MAX_KEY_LENGTH = 512
 /** A request line longer than this is not a box request; the connection is closed. */
 export const MAX_LINE_BYTES = 256 * 1024
 
-const MACHINE_ERROR_CODES: readonly MachineErrorCode[] = ['SANDBOX_UNAVAILABLE', 'MACHINE_UNAVAILABLE', 'MACHINE_INVALID', 'MACHINE_SPEC_CHANGED', 'MACHINE_FAILED']
+const MACHINE_ERROR_CODES: readonly MachineErrorCode[] = ['SANDBOX_UNAVAILABLE', 'MACHINE_UNAVAILABLE', 'MACHINE_INVALID', 'MACHINE_SPEC_CHANGED', 'STALE_EPOCH', 'MACHINE_FAILED']
+
+/** An optional lease epoch: a whole number, or nothing. */
+function parseFence(value: unknown): MachineFence | undefined {
+  if (value === undefined) return undefined
+  if (!isRecord(value) || typeof value.epoch !== 'number' || !Number.isSafeInteger(value.epoch) || value.epoch < 0) {
+    return invalid('fence must be { epoch: a whole number }')
+  }
+  return { epoch: value.epoch }
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -464,13 +475,26 @@ async function answer(state: BoxdState, method: unknown, params: unknown): Promi
         return { result: { ref: ref.ref } }
       }
       case 'pause':
-        await options.machines.pause(assertBoxRef(fields.ref))
+        await options.machines.pause(assertBoxRef(fields.ref), parseFence(fields.fence))
         return { result: {} }
       case 'stop': {
         const ref = assertBoxRef(fields.ref)
-        await options.machines.stop(ref)
+        await options.machines.stop(ref, parseFence(fields.fence))
         await releasePin(state, ref)
         return { result: {} }
+      }
+      case 'freeze':
+      case 'thaw': {
+        const ref = assertBoxRef(fields.ref)
+        const fence = parseFence(fields.fence)
+        const act = method === 'freeze' ? options.machines.freeze : options.machines.thaw
+        if (!act) return invalid(`this host's boxes cannot ${method}`)
+        await act.call(options.machines, ref, fence)
+        return { result: {} }
+      }
+      case 'stats': {
+        const stats = await options.machines.stats?.(assertBoxRef(fields.ref)) ?? {}
+        return { result: { ...stats } }
       }
       case 'status': {
         const ref = assertBoxRef(fields.ref)
@@ -682,17 +706,33 @@ export class GvisorMachinesClient extends MachineService {
     return { ref }
   }
 
-  async pause(ref: string): Promise<void> {
-    await this.call('pause', { ref })
+  async pause(ref: string, fence?: MachineFence): Promise<void> {
+    await this.call('pause', { ref, ...(fence ? { fence } : {}) })
   }
 
-  async stop(ref: string): Promise<void> {
-    await this.call('stop', { ref })
+  async stop(ref: string, fence?: MachineFence): Promise<void> {
+    await this.call('stop', { ref, ...(fence ? { fence } : {}) })
+  }
+
+  override async freeze(ref: string, fence?: MachineFence): Promise<void> {
+    await this.call('freeze', { ref, ...(fence ? { fence } : {}) })
+  }
+
+  override async thaw(ref: string, fence?: MachineFence): Promise<void> {
+    await this.call('thaw', { ref, ...(fence ? { fence } : {}) })
+  }
+
+  override async stats(ref: string): Promise<MachineStats> {
+    const { memoryBytes, cpuNanos } = await this.call('stats', { ref })
+    return {
+      ...(typeof memoryBytes === 'number' ? { memoryBytes } : {}),
+      ...(typeof cpuNanos === 'number' ? { cpuNanos } : {}),
+    }
   }
 
   async status(ref: string): Promise<MachineState> {
     const { state } = await this.call('status', { ref })
-    if (state === 'running' || state === 'paused' || state === 'exited' || state === 'missing') return state
+    if (state === 'running' || state === 'frozen' || state === 'paused' || state === 'exited' || state === 'missing') return state
     throw new MachineError('boxd answered status without a state', 'MACHINE_FAILED')
   }
 }

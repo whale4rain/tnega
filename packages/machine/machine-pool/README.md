@@ -20,6 +20,7 @@
   - 每台主机的上限在 `box_host` 行的锁下计数并占位（`machine.host`、启动中的 `starting_until`），两个节点不会同时拿到最后一个位置。`host` 默认是主机名。
   - 有 `ctx.leases` 时，只有拥有 box 键（`box:<账号>/<工作区>/<scope>`）的节点能启动、暂停或停止这个 box；别的节点要它时 `acquire` 以 `BOX_ELSEWHERE` 失败（G3 会把请求转给拥有者）。box 暂停或停掉后放开这个键。
   - egress 策略仍在内存里，按 token 哈希从行里恢复；搬到 `box_egress` 与内部接口是 G5 的事。
+- **打盹（S4，§3.5）。** 一个在跑的 box 最后一个 daemon 调用结束 `dozeAfterMs`（默认 1 秒）后，若没有调用在跑、没有后台进程或打开的流（`MeteredLink` 记着这些 hold），就冻结它（Provider 的 `freeze`，gVisor 是 `runsc pause`，约 10 毫秒）；下一个调用先解冻（`thaw`）再发出。冻结前先发 `$/doze`，daemon 不把冻结的时间当成断线；解冻后先发一次心跳。只冻结宣布了 `capabilities.doze` 的 daemon 与有 `freeze` / `thaw` 的 Provider（E2B 没有，不打盹）。冻结与解冻带上 box 键租约的 epoch，Provider 拒绝更旧的 epoch。暂停（checkpoint）前先等打盹结束；服务器重启时冻结着的 box 会被解冻。冻结与解冻的耗时记进计量（`freeze` / `thaw`）。
 - **计量（S1，见 `docs/plans/v2-gateway-and-box-scheduling.md` §3.6）。** `pool.meter`（`BoxMeter`）记下每个 box 处在哪一段：`tool`（租约上有一个 daemon 调用在跑）、`wait`（有租约、没有调用：Agent 在等模型或人）、`idle`（在跑、没有租约）、`paused`、`cold`，以及每次启动、恢复、暂停、停止花了多久（从问 Provider 到 daemon 连上或 box 没了）。租约给出的链接包一层 `MeteredLink` 来数调用；每个底层链接只包一次，所以 `LeasedLink` 按身份比较链接照旧可用。`pool.metrics()` 给出各段累计、各类切换的 p50 / p95 与 duty cycle（`tool` 占运行时间的比例）；每分钟（`metricsFlushMs`）与 dispose 时写入 `box_phase`（每个 box 每分钟一行，保留 30 天）与 `box_transition`（保留 7 天）。计量不改变池子的任何行为。
 - **持久化。** `machine`（账号、工作区、Provider 的句柄、状态、spec 哈希、当前 daemon 设备、egress token 的哈希）与 `machine_session`（哪些 Session 用过这个 box）两张表，和账号在同一个 Postgres。服务器重启后从表里恢复 egress 策略，box 里的 daemon 自己重连。
 

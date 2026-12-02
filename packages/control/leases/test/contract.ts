@@ -56,6 +56,19 @@ export function leaseContract(harness: () => LeaseHarness): void {
     expect(back.epoch).toBeGreaterThan(taken.epoch)
   })
 
+  it('keeps a key two claimants on one node share until both let go', async () => {
+    const h = harness()
+    const [a, b] = await h.nodes(2)
+    if (!a || !b) throw new Error('two nodes')
+    const guard = held(await a.claim('box:shared', { ttlMs: h.ttlMs }))
+    const pool = held(await a.claim('box:shared', { ttlMs: h.ttlMs }))
+    await a.release(guard)
+    expect((await b.claim('box:shared', { ttlMs: h.ttlMs })).held).toBe(false)
+    expect(await a.renew(pool, { ttlMs: h.ttlMs })).toBeDefined()
+    await a.release(pool)
+    expect((await b.claim('box:shared', { ttlMs: h.ttlMs })).held).toBe(true)
+  })
+
   it('fails a renewal after expiry even when nobody took the key', async () => {
     const h = harness()
     const [a] = await h.nodes(1)

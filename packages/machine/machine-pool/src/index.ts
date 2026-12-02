@@ -104,6 +104,14 @@ export interface MachinePoolConfig {
   leaseTtlMs?: number
   /** How often to look for boxes idle past `idlePauseMs`, whichever node let go of them last. Default 30 s. */
   idleSweepMs?: number
+  /**
+   * Freeze a running box this long after its last daemon call ends, when no
+   * call, background process or open stream holds it, and thaw it on the next
+   * call (v2 box scheduling §3.5: a doze, milliseconds each way). Only for a
+   * Provider that can freeze and a daemon that announces `doze`. `false` turns
+   * it off. Default 1 s.
+   */
+  dozeAfterMs?: number | false
   /** How often the box meter writes its numbers. Default one minute. */
   metricsFlushMs?: number
   /** The meter's clock, for tests. Default `Date.now`. */
@@ -184,6 +192,9 @@ const TABLES = [
   // One row per lease, renewed by the node that holds it: a box is busy while it has a live one.
   // The memory limit a box was started with, for the host's memory budget (§3.2).
   `alter table machine add column if not exists memory_mb int not null default 0`,
+  // The device a box being started will dial with, before it is the box's `device_id`:
+  // a gateway finds a box daemon's node by either (v2 gateway §2.6).
+  `alter table machine add column if not exists next_device_id uuid`,
   `create table if not exists machine_lease (
     id uuid primary key, machine_id uuid not null references machine on delete cascade,
     holder text not null, until timestamptz not null
@@ -202,6 +213,36 @@ const TABLES = [
     primary key (machine_id, session_id)
   )`,
 ]
+
+/**
+ * The lease key of the box a daemon device belongs to (v2 gateway §2.6): a
+ * gateway splices a box's daemon to the node that owns this key, and that
+ * node takes the daemon only while it owns it. Undefined for a daemon that is
+ * no box's (a person's laptop), or before the pool's tables exist.
+ */
+export async function boxKeyOfDaemon(sql: SqlQueryable, deviceId: string): Promise<string | undefined> {
+  return (await boxOfDaemon(sql, deviceId))?.key
+}
+
+/** {@link boxKeyOfDaemon}, with the box's workspace. A database error other than a missing table throws. */
+export async function boxOfDaemon(sql: SqlQueryable, deviceId: string): Promise<{ key: string; workspace: string } | undefined> {
+  if (!/^[0-9a-f-]{36}$/iu.test(deviceId)) return undefined
+  let rows: unknown[]
+  try {
+    rows = (await sql.query(
+      `select account_id, workspace, scope from machine where device_id = $1::uuid or next_device_id = $1::uuid limit 1`,
+      [deviceId],
+    )).rows
+  } catch (error) {
+    // No box table (no boxes on this server yet): no daemon is a box's.
+    if (Reflect.get(error instanceof Error ? error : {}, 'code') === '42P01') return undefined
+    throw error
+  }
+  const row = rows[0]
+  if (row === undefined) return undefined
+  const workspace = text(row, 'workspace')
+  return { key: leaseKeys.box(text(row, 'account_id'), workspace, text(row, 'scope')), workspace }
+}
 
 export async function bootstrapMachineTables(sql: SqlClient): Promise<void> {
   await sql.transaction(async tx => {
@@ -271,6 +312,15 @@ export class MachinePool extends Service {
   private readonly locks = new Map<string, Promise<unknown>>()
   /** Egress policies by the SHA-256 of their token. */
   private readonly policies = new Map<string, EgressPolicy>()
+  /** Boxes frozen between calls (a doze), with the link that was told. */
+  private readonly frozen = new Map<string, { ref: string; link: MeteredLink }>()
+  private readonly dozeTimers = new Map<string, NodeJS.Timeout>()
+  /** Freezes and thaws of one box run one after another. */
+  private readonly dozeChains = new Map<string, Promise<unknown>>()
+  /** The metered link a box's daemon is on now. */
+  private readonly current = new Map<string, MeteredLink>()
+  /** Background processes and open streams per box, kept across reconnects of its daemon. */
+  private readonly boxHolds = new Map<string, Set<string>>()
   /** One metered wrapper per daemon link, so a link keeps its identity across leases. */
   private readonly metered = new WeakMap<DaemonLink, MeteredLink>()
   private flushTimer: NodeJS.Timeout | undefined
@@ -320,10 +370,20 @@ export class MachinePool extends Service {
     if (!leases) return true
     const current = this.owned.get(row.id)
     if (current && leases.valid(current)) return true
+    // This claim is over; another one on this node (the owner guard) may still hold the lease.
+    if (current) await leases.release(current).catch(() => undefined)
     const result = await leases.claim(leaseKeys.box(row.accountId, row.workspace, row.scope))
     if (!result.held) return false
     this.owned.set(row.id, result.grant)
     return true
+  }
+
+  /** Whether another node holds the box's lease now: its state is that node's to change. */
+  private async ownedElsewhere(row: Pick<MachineRow, 'accountId' | 'workspace' | 'scope'>): Promise<boolean> {
+    const leases = this.leases
+    if (!leases) return false
+    const owner = await leases.owner(leaseKeys.box(row.accountId, row.workspace, row.scope)).catch(() => undefined)
+    return owner !== undefined && owner.nodeId !== leases.nodeId
   }
 
   /** Let another node own the box (it is paused or gone). */
@@ -345,8 +405,36 @@ export class MachinePool extends Service {
       const renewed = await leases.renew(grant).catch(() => grant)
       // Lost: another node may own the box now. Act on it no more until it is won again.
       if (renewed) this.owned.set(id, renewed)
-      else this.owned.delete(id)
+      else this.lost(id)
     }
+  }
+
+  /**
+   * This node no longer owns the box: no doze, and a link it froze is let go
+   * (closed, so its daemon dials again and lands on the box's owner, who thaws it).
+   */
+  private lost(id: string): void {
+    this.owned.delete(id)
+    this.cancelDoze(id)
+    const entry = this.frozen.get(id)
+    if (entry) {
+      this.unfreeze(id)
+      entry.link.close('this server no longer runs the box')
+    }
+  }
+
+  /** Forget a freeze (the box was paused, stopped or thawed elsewhere) and let its link count silence again. */
+  private unfreeze(id: string): void {
+    const entry = this.frozen.get(id)
+    if (!entry) return
+    this.frozen.delete(id)
+    entry.link.wake()
+  }
+
+  private holdsOf(id: string): Set<string> {
+    let holds = this.boxHolds.get(id)
+    if (!holds) this.boxHolds.set(id, holds = new Set())
+    return holds
   }
 
   /** Start the timers that keep leases alive and pause idle boxes. */
@@ -378,14 +466,148 @@ export class MachinePool extends Service {
     let metered = this.metered.get(link)
     if (!metered) {
       metered = new MeteredLink(link, {
+        beforeCall: () => {
+          this.cancelDoze(id)
+          return this.frozen.has(id) || this.dozeChains.has(id) ? this.serialDoze(id, () => this.thaw(id)) : undefined
+        },
+        onHolds: () => this.dozeLater(id),
         onStart: () => this.meter.callStarted(id),
-        onEnd: () => this.meter.callEnded(id),
+        onEnd: () => {
+          this.meter.callEnded(id)
+          this.dozeLater(id)
+        },
         slots: this.slots,
         onSlotWait: (ms, waited) => this.meter.slotWaited(ms, waited),
-      })
+      }, this.holdsOf(id))
       this.metered.set(link, metered)
+      const made = metered
+      link.onClose(() => {
+        if (this.current.get(id) !== made) return
+        this.current.delete(id)
+        this.frozen.delete(id)
+        this.cancelDoze(id)
+      })
     }
+    this.current.set(id, metered)
     return metered
+  }
+
+  private cancelDoze(id: string): void {
+    const timer = this.dozeTimers.get(id)
+    if (timer) clearTimeout(timer)
+    this.dozeTimers.delete(id)
+  }
+
+  /** Whether the box may doze now: this node owns it, nothing runs in it and nothing holds it. */
+  private canDoze(id: string): MeteredLink | undefined {
+    if (this.disposed || this.config.dozeAfterMs === false || !this.machines.freeze || !this.machines.thaw) return undefined
+    const leases = this.leases
+    const grant = this.owned.get(id)
+    if (leases && (!grant || !leases.valid(grant))) return undefined
+    const link = this.current.get(id)
+    if (!link || link.closed || !link.capabilities.doze || this.frozen.has(id)) return undefined
+    if (link.pendingCount > 0 || this.meter.inflight(id) > 0 || link.holdCount > 0) return undefined
+    return link
+  }
+
+  /** Freeze the box after `dozeAfterMs` unless a call or a hold comes first. */
+  private dozeLater(id: string): void {
+    if (this.disposed) return
+    this.cancelDoze(id)
+    if (!this.canDoze(id)) return
+    const timer = setTimeout(() => {
+      this.dozeTimers.delete(id)
+      void this.serialDoze(id, () => this.freeze(id)).catch(() => undefined)
+    }, typeof this.config.dozeAfterMs === 'number' ? this.config.dozeAfterMs : 1_000)
+    timer.unref()
+    this.dozeTimers.set(id, timer)
+  }
+
+  private serialDoze<T>(id: string, work: () => Promise<T>): Promise<T> {
+    const run = (this.dozeChains.get(id) ?? Promise.resolve()).catch(() => undefined).then(work)
+    this.dozeChains.set(id, run)
+    const clear = (): void => { if (this.dozeChains.get(id) === run) this.dozeChains.delete(id) }
+    run.then(clear, clear)
+    return run
+  }
+
+  /** The epoch to fence a Provider call with: only while this node may still act on the box (its local deadline is ahead). */
+  private fence(id: string): { epoch: number } | undefined {
+    const grant = this.owned.get(id)
+    if (!grant || (this.leases && !this.leases.valid(grant))) return undefined
+    return { epoch: grant.epoch }
+  }
+
+  private static stale(error: unknown): boolean {
+    return error instanceof MachineError && error.code === 'STALE_EPOCH'
+  }
+
+  private async freeze(id: string): Promise<void> {
+    const link = this.canDoze(id)
+    if (!link || !this.machines.freeze) return
+    const row = await this.row(id)
+    if (row?.state !== 'running' || !row.ref) return
+    // A call may have begun while the row was read, or the box changed hands.
+    if (!this.canDoze(id) || this.dozeTimers.has(id)) return
+    const fence = this.fence(id)
+    if (this.leases && !fence) return
+    // Tell the daemon first, so its own timer does not count the frozen time.
+    link.doze()
+    const began = performance.now()
+    try {
+      await this.machines.freeze(row.ref, fence)
+    } catch (error) {
+      link.wake()
+      // Another node acted on the box with a higher epoch: it is that node's now, and so is its daemon.
+      if (MachinePool.stale(error)) {
+        this.lost(id)
+        link.close('this server no longer runs the box')
+      }
+      return
+    }
+    this.frozen.set(id, { ref: row.ref, link })
+    this.meter.transition(id, 'freeze', performance.now() - began)
+  }
+
+  private async thaw(id: string): Promise<void> {
+    const entry = this.frozen.get(id)
+    if (!entry || !this.machines.thaw) return
+    let fence = this.fence(id)
+    // Past this node's local deadline: claim the box again before touching it (the store may still say it is ours).
+    if (this.leases && !fence) {
+      const row = await this.row(id)
+      if (row && await this.own(row).catch(() => false)) fence = this.fence(id)
+    }
+    // Not this node's box any more: its owner thaws it; this link is let go.
+    if (this.leases && !fence) {
+      this.lost(id)
+      return
+    }
+    const began = performance.now()
+    try {
+      await this.machines.thaw(entry.ref, fence)
+    } catch (error) {
+      if (MachinePool.stale(error)) this.lost(id)
+      throw error
+    }
+    this.frozen.delete(id)
+    entry.link.wake()
+    this.meter.transition(id, 'thaw', performance.now() - began)
+  }
+
+  /** The lease key of the box this daemon device belongs to ({@link boxKeyOfDaemon}). */
+  keyOfDaemon(deviceId: string): Promise<string | undefined> {
+    return boxKeyOfDaemon(this.sql, deviceId)
+  }
+
+  /** The box this daemon device belongs to: its key and workspace ({@link boxOfDaemon}). */
+  boxOfDaemon(deviceId: string): Promise<{ key: string; workspace: string } | undefined> {
+    return boxOfDaemon(this.sql, deviceId)
+  }
+
+  /** Whether the box is frozen between calls right now. */
+  dozing(id: string): boolean {
+    return this.frozen.has(id)
   }
 
   private get network(): 'egress' | 'none' | 'open' {
@@ -502,11 +724,26 @@ export class MachinePool extends Service {
   async restore(): Promise<void> {
     // Rows from before boxes named their host ran here: one host per database then.
     await this.sql.query(`update machine set host = $1 where host = '' and provider = $2`, [this.host, this.machines.kind])
-    const { rows } = await this.sql.query(`select ${COLUMNS} from machine where state <> 'cold'`)
+    const { rows } = await this.sql.query(`select ${COLUMNS}, host as box_host from machine where state <> 'cold'`)
     for (const raw of rows) {
       const row = rowFrom(raw)
       if (row.egressHash) this.policies.set(row.egressHash, await this.policyFor(row))
-      if (row.state === 'running' && row.ref && await this.machines.status(row.ref) !== 'running') {
+      // A box that mounts its host's folder runs on that host: this host's Provider cannot see another's.
+      const boxHost = optionalText(raw, 'box_host')
+      const here = !this.mountsHostWorkspace || !boxHost || boxHost === this.host
+      const status = row.state === 'running' && row.ref && here ? await this.machines.status(row.ref) : undefined
+      // A box frozen when its server stopped runs again: nobody knows when its next call comes.
+      // Only its owner thaws it (with the fence); another node's box is that node's to thaw.
+      if (status === 'frozen' && row.ref && await this.own(row).catch(() => false)) {
+        try {
+          await this.machines.thaw?.(row.ref, this.fence(row.id))
+          this.unfreeze(row.id)
+        } catch (error) {
+          console.warn(`[tnega] could not thaw box ${row.id.slice(0, 8)} after a restart:`, error)
+        }
+      }
+      // Gone (exited or missing) is cold; a frozen box is alive, and so is any box another node owns.
+      if (status !== undefined && status !== 'running' && status !== 'frozen' && !await this.ownedElsewhere(row)) {
         await this.setState(row.id, 'cold')
         continue
       }
@@ -771,6 +1008,8 @@ export class MachinePool extends Service {
     const minted = await this.accounts.createDevice(row.accountId, { kind: 'daemon', name: `box ${id.slice(0, 8)}` }, row.accountId)
     const egressToken = randomBytes(32).toString('base64url')
     const egressHash = sha256(egressToken)
+    // Before the box runs: a gateway routes its daemon by this device as soon as it dials.
+    await this.sql.query(`update machine set next_device_id = $2::uuid where id = $1::uuid`, [id, minted.principal.device.id])
     if (this.network === 'egress') this.policies.set(egressHash, await this.policyFor(row))
     const network = this.boxNetwork(egressToken)
     const specHash = this.specHash(row.workspace)
@@ -793,6 +1032,7 @@ export class MachinePool extends Service {
     }
     const forget = async (): Promise<void> => {
       await this.accounts.revokeDevice(row.accountId, minted.principal.device.id).catch(() => false)
+      await this.sql.query(`update machine set next_device_id = null where id = $1::uuid`, [id]).catch(() => undefined)
       this.policies.delete(egressHash)
     }
     // From asking the Provider to the daemon being connected: what a person waits for.
@@ -827,6 +1067,8 @@ export class MachinePool extends Service {
     }
     const resumed = connected.deviceId !== minted.principal.device.id
     this.meter.transition(id, resumed ? 'resume' : 'start', performance.now() - began)
+    // A new box runs none of the old one's processes.
+    if (!resumed) this.boxHolds.delete(id)
     if (resumed) {
       await forget()
       // The resumed box keeps its egress token: read its keys again, so a secret saved while it was paused counts.
@@ -839,6 +1081,7 @@ export class MachinePool extends Service {
       if (row.egressHash) this.policies.delete(row.egressHash)
       await this.sql.query(`update machine set device_id = $2::uuid, egress_hash = $3 where id = $1::uuid`, [id, connected.deviceId, this.network === 'egress' ? egressHash : null])
     }
+    await this.sql.query(`update machine set next_device_id = null where id = $1::uuid`, [id])
     return { deviceId: connected.deviceId, link: connected.link }
   }
 
@@ -980,9 +1223,16 @@ export class MachinePool extends Service {
         return found
       })
       if (!ref) return false
+      // A doze in progress settles first; the Provider lets a frozen box run before its checkpoint.
+      this.cancelDoze(id)
+      await this.dozeChains.get(id)?.catch(() => undefined)
+      this.unfreeze(id)
       try {
         const began = performance.now()
-        await this.machines.pause(ref)
+        await this.machines.pause(ref, this.fence(id)).catch((error: unknown) => {
+          if (MachinePool.stale(error)) this.lost(id)
+          throw error
+        })
         this.meter.transition(id, 'pause', performance.now() - began)
         await this.sql.query(`update machine set state = 'paused' where id = $1::uuid`, [id])
         this.meter.state(id, 'paused')
@@ -1022,7 +1272,7 @@ export class MachinePool extends Service {
       }
       if (row.ref) {
         const began = performance.now()
-        await this.machines.stop(row.ref)
+        await this.machines.stop(row.ref, this.fence(id))
         this.meter.transition(id, 'stop', performance.now() - began)
       }
       if (row.deviceId) {
@@ -1033,6 +1283,10 @@ export class MachinePool extends Service {
       const hash = rows[0] === undefined ? undefined : optionalText(rows[0], 'egress_hash')
       if (hash) this.policies.delete(hash)
       this.held.delete(id)
+      this.unfreeze(id)
+      this.cancelDoze(id)
+      // Its processes and streams went with it.
+      this.boxHolds.delete(id)
       await this.disown(id)
       this.meter.forget(id)
     })
@@ -1055,7 +1309,8 @@ export class MachinePool extends Service {
   /** Timers, and a last write of the meter; boxes keep running so their daemons reconnect to the next server. */
   dispose(): Promise<void> {
     if (this.disposed) return this.disposed
-    for (const timer of this.idleTimers.values()) clearTimeout(timer)
+    for (const timer of [...this.idleTimers.values(), ...this.dozeTimers.values()]) clearTimeout(timer)
+    this.dozeTimers.clear()
     this.idleTimers.clear()
     for (const timer of [this.flushTimer, this.renewTimer, this.idleSweep]) if (timer) clearInterval(timer)
     this.flushTimer = undefined

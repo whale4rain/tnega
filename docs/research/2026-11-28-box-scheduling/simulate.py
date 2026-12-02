@@ -15,11 +15,12 @@ whole run (today's `boxRuns` lease):
 - added latency: resume time the agent waits for because it was not hidden;
 - sleeps per run.
 
-Usage: python3 -I simulate.py path/to/runs.json [--mem-gib 1]
+Usage: python3 -I simulate.py path/to/runs.json [--mem-gib 1] [--profile bench.json]
 
-The cost profiles are assumptions to replace with measured numbers (see the
-design doc, section "Measure first"). E2B's pause and resume figures are from
-its docs; the gVisor ones are estimates until `pnpm try:boxes bench` exists.
+The built-in cost profiles are assumptions. `--profile` adds two measured
+ones from `pnpm try:boxes bench` on a gVisor host: its freeze / thaw times,
+and its checkpoint / restore times fitted as a line over box memory.
+E2B's pause and resume figures are from its docs.
 """
 
 import json
@@ -31,6 +32,32 @@ PROFILES = {
     'gvisor checkpoint (estimate)': (1.0, 0.3, 0.5, True),
     'e2b pause (docs)': (4.0, 0.0, 1.0, True),
 }
+
+
+def fit(points):
+    """Least-squares line (slope, intercept) through (x, y) points; one point gives a flat line."""
+    if len(points) == 1:
+        return 0.0, points[0][1]
+    n = len(points)
+    mx = sum(x for x, _ in points) / n
+    my = sum(y for _, y in points) / n
+    var = sum((x - mx) ** 2 for x, _ in points)
+    slope = sum((x - mx) * (y - my) for x, y in points) / var if var else 0.0
+    return slope, my - slope * mx
+
+
+def measured_profiles(bench, mem_gib):
+    """Profiles from a `pnpm try:boxes bench` JSON, at the box size simulated."""
+    sizes = bench['sizes']
+    freeze = sum(row['freezeMs']['p50'] for row in sizes) / len(sizes) / 1000
+    thaw = sum(row['thawMs']['p50'] for row in sizes) / len(sizes) / 1000
+    per_gib, fixed = fit([(row['mib'] / 1024, row['checkpointMs']['p50'] / 1000) for row in sizes])
+    restore_slope, restore_fixed = fit([(row['mib'] / 1024, row['restoreMs']['p50'] / 1000) for row in sizes])
+    restore = max(0.0, restore_fixed + restore_slope * mem_gib)
+    return {
+        'freeze (measured)': (0.0, freeze, thaw, False),
+        'checkpoint (measured)': (max(0.0, per_gib), max(0.0, fixed), restore, True),
+    }
 
 
 def timelines(runs):
@@ -111,6 +138,14 @@ def main(argv):
             print('--mem-gib needs a value, for example --mem-gib 1')
             return 2
         mem = float(argv[at])
+    profiles = dict(PROFILES)
+    if '--profile' in argv:
+        at = argv.index('--profile') + 1
+        if at >= len(argv):
+            print('--profile needs the JSON `pnpm try:boxes bench` wrote')
+            return 2
+        with open(argv[at]) as file:
+            profiles.update(measured_profiles(json.load(file), mem))
     with open(argv[1]) as file:
         runs = json.load(file)
     n = sum(1 for _ in timelines(runs))
@@ -118,7 +153,7 @@ def main(argv):
     print(f'{n} runs, box memory {mem} GiB')
     print(f'hold whole run (today): {base_res / 3600:.1f} GiB-h resident, {base_slot / 3600:.1f} slot-h')
     print(f"{'profile':31} {'policy':14} {'thr s':>5} {'memory':>7} {'slots':>6} {'+wait/run':>10} {'sleeps/run':>11}")
-    for name, profile in PROFILES.items():
+    for name, profile in profiles.items():
         for policy in ('sleep', 'sleep+prewake', 'oracle'):
             for threshold in ((0,) if policy == 'oracle' else (0, 2, 5, 10)):
                 res, slot, added, sleeps = simulate(runs, mem, profile, policy, threshold)

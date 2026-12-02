@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { Service, type Context } from '@tnega/core'
 
 declare module '@tnega/core' {
@@ -75,7 +76,64 @@ export interface HoldOptions extends ClaimOptions {
   renewMs?: number
 }
 
+/**
+ * How many claimants on this node share each held lease. A claim that wins
+ * a new epoch starts the count at one; a claim of a lease this node already
+ * holds adds one; a release takes one off and lets the lease go only at
+ * zero. A claimant that lost its lease and claims again starts a new epoch,
+ * so a count left behind by a loss never keeps a lease: at worst a release
+ * is skipped and the lease expires after its TTL.
+ */
+export class LocalClaims {
+  private readonly counts = new Map<string, { epoch: number; count: number }>()
+
+  /** Note a won claim. */
+  claimed(grant: LeaseGrant): void {
+    const current = this.counts.get(grant.key)
+    if (current && current.epoch === grant.epoch) current.count++
+    else this.counts.set(grant.key, { epoch: grant.epoch, count: 1 })
+  }
+
+  /** Note a release; true when it was the last claimant's, so the lease goes. */
+  letGo(grant: LeaseGrant): boolean {
+    const current = this.counts.get(grant.key)
+    if (!current || current.epoch !== grant.epoch) return true
+    current.count--
+    if (current.count > 0) return false
+    this.counts.delete(grant.key)
+    return true
+  }
+
+  private readonly chains = new Map<string, Promise<unknown>>()
+
+  /**
+   * Run claims and releases of one key one at a time: a release that counted
+   * the last claimant must reach the store before a new claim of the key, or
+   * it would expire the lease that claim just kept.
+   */
+  serial<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const run = (this.chains.get(key) ?? Promise.resolve()).catch(() => undefined).then(work)
+    this.chains.set(key, run)
+    const clear = (): void => { if (this.chains.get(key) === run) this.chains.delete(key) }
+    run.then(clear, clear)
+    return run
+  }
+
+  /** Forget every count (the node left the store). */
+  clear(): void {
+    this.counts.clear()
+  }
+}
+
 export abstract class LeaseService extends Service {
+  /**
+   * Claims of one key from several places on this node (a box's key is
+   * claimed by the owner guard for its requests and by the box pool for the
+   * box): the store holds one lease, so a Provider counts the claims of each
+   * epoch and releases only for the last one ({@link LocalClaims}).
+   */
+  protected readonly claimants = new LocalClaims()
+
   constructor(ctx: Context, readonly nodeId: string) {
     super(ctx, 'leases')
   }
@@ -200,8 +258,15 @@ export abstract class LeaseService extends Service {
 }
 
 /** Lease keys, so every caller spells them the same way. */
+/** A folder path as hosts compare them: resolved, and case-folded on Windows. */
+export function canonicalPath(path: string): string {
+  const resolved = resolve(path)
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+}
+
 export const leaseKeys = {
-  box: (accountId: string, workspace: string, scope = ''): string => `box:${accountId}/${workspace}/${scope}`,
+  /** The workspace as the host keeps it (resolved; case-folded on Windows), so `/srv/mia` and `/srv/mia/` are one key. */
+  box: (accountId: string, workspace: string, scope = ''): string => `box:${accountId}/${canonicalPath(workspace)}/${scope}`,
   device: (deviceId: string): string => `device:${deviceId}`,
   project: (projectId: string): string => `project:${projectId}`,
   session: (sessionId: string): string => `session:${sessionId}`,

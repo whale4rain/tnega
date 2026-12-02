@@ -59,6 +59,7 @@ export function defaultServerDir(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 type SettingKey = 'DATABASE_URL' | 'TNEGA_MASTER_KEY' | 'TNEGA_SERVER_HOST' | 'TNEGA_SERVER_PORT' | 'TNEGA_MEMBERS_ROOT' | 'TNEGA_PUBLIC_URL' | 'TNEGA_TRUST_PROXY' | 'TNEGA_ALLOW_HTTP' | 'TNEGA_DESK'
+  | 'TNEGA_SERVER_ROLE' | 'TNEGA_INTERNAL_URL' | 'TNEGA_GATEWAY_DATABASE_URL'
 
 async function readServerEnv(dir: string): Promise<Record<string, string>> {
   try {
@@ -103,12 +104,57 @@ export async function loadServerSettings(dir: string, env: NodeJS.ProcessEnv = p
   }
 }
 
+export type ServerRole = 'gateway' | 'agent' | 'all'
+
+/** The role `start` runs as: `--role`, else `TNEGA_SERVER_ROLE`, else `all` (one process, as before). */
+async function serverRole(dir: string, flag: string | undefined, env: NodeJS.ProcessEnv): Promise<ServerRole> {
+  const value = flag ?? (env.TNEGA_SERVER_ROLE?.trim() || (await readServerEnv(dir)).TNEGA_SERVER_ROLE?.trim() || 'all')
+  if (value !== 'gateway' && value !== 'agent' && value !== 'all') throw new CliError('--role must be gateway, agent or all')
+  return value
+}
+
+/** The private network's certificates: `<dir>/tls`, made by `tnega server init --gateway`. */
+export function tlsDir(dir: string): string {
+  return join(dir, 'tls')
+}
+
+export interface GatewaySettings {
+  dir: string
+  /** The gateway's own, read-only database login. */
+  databaseUrl: string
+  host: string
+  port: number
+  trustProxy: boolean
+  allowHttp: boolean
+}
+
+/**
+ * A gateway's settings: no master key and no read-write database login (it
+ * holds no secret, v2 gateway design §2.1), only `TNEGA_GATEWAY_DATABASE_URL`.
+ */
+export async function loadGatewaySettings(dir: string, env: NodeJS.ProcessEnv = process.env): Promise<GatewaySettings> {
+  const file = await readServerEnv(dir)
+  const value = (key: SettingKey): string | undefined => env[key]?.trim() || file[key]?.trim() || undefined
+  const databaseUrl = value('TNEGA_GATEWAY_DATABASE_URL')
+  if (!databaseUrl) throw new CliError('no TNEGA_GATEWAY_DATABASE_URL: run tnega server init --gateway on the server first')
+  const port = Number(value('TNEGA_SERVER_PORT') ?? DEFAULT_SERVER_PORT)
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new CliError('TNEGA_SERVER_PORT must be a port number')
+  return {
+    dir,
+    databaseUrl,
+    host: value('TNEGA_SERVER_HOST') ?? '127.0.0.1',
+    port,
+    trustProxy: truthy(value('TNEGA_TRUST_PROXY')),
+    allowHttp: truthy(value('TNEGA_ALLOW_HTTP')),
+  }
+}
+
 /**
  * A server reached from other machines must sit behind TLS. Listening on a
  * public address is refused unless a TLS proxy is in front (`TNEGA_TRUST_PROXY`)
  * or plain HTTP was asked for by name.
  */
-export function assertSafeListen(settings: ServerSettings): void {
+export function assertSafeListen(settings: Pick<ServerSettings, 'host' | 'trustProxy' | 'allowHttp'>): void {
   const loopback = settings.host === 'localhost' || isLoopbackAddress(settings.host)
   if (loopback || settings.trustProxy || settings.allowHttp) return
   throw new CliError(`refusing to serve plain HTTP on ${settings.host}: put it behind HTTPS (tnega server deploy --domain), set TNEGA_TRUST_PROXY=1 behind your own TLS proxy, or TNEGA_ALLOW_HTTP=1 to accept the risk`)
@@ -190,10 +236,32 @@ async function findOrFail(accounts: AccountService, login: string | undefined): 
   return account
 }
 
+/**
+ * `tnega server init --gateway`: what a gateway tier needs (v2 gateway design
+ * §2.1): the private network's CA and certificates in `<dir>/tls`, and the
+ * gateway's read-only database login, saved as `TNEGA_GATEWAY_DATABASE_URL`.
+ * Run again to refresh the login's grants; certificates already there stay.
+ */
+async function initGateway(dir: string, settings: ServerSettings, io: ServerIo, env: NodeJS.ProcessEnv): Promise<void> {
+  const [{ ensureNodeTls }, { provisionGatewayRole }] = await Promise.all([import('@tnega/mtls'), import('@tnega/runtime')])
+  const { created } = await ensureNodeTls(tlsDir(dir))
+  io.out(created.length ? `Private network certificates in ${tlsDir(dir)}: ${created.join(', ')}\n` : `Private network certificates kept in ${tlsDir(dir)}\n`)
+  const file = await readServerEnv(dir)
+  const existing = env.TNEGA_GATEWAY_DATABASE_URL?.trim() || file.TNEGA_GATEWAY_DATABASE_URL?.trim()
+  const keepPassword = existing ? decodeURIComponent(new URL(existing).password) : undefined
+  const provisioned = await provisionGatewayRole({ url: settings.databaseUrl, ...(keepPassword ? { password: keepPassword } : {}) }).catch((error: unknown) => {
+    throw new CliError(`could not make the gateway's read-only database login (the server's own login needs CREATEROLE): ${error instanceof Error ? error.message : String(error)}`)
+  })
+  if (!existing && provisioned.url) {
+    await writeOwnerOnly(join(dir, 'server.env'), formatEnvFile({ ...file, TNEGA_GATEWAY_DATABASE_URL: provisioned.url }, 'tnega server settings (tnega server init). Keep this file private:\nTNEGA_MASTER_KEY seals every saved secret; losing it loses them.'))
+  }
+  io.out(`Gateway database login ${provisioned.role} reads routing and token tables only. Start the tiers with:\n  tnega server start --role agent   (private network; set TNEGA_INTERNAL_URL)\n  tnega server start --role gateway (public; copy tls/ca.pem, tls/gateway*.pem and TNEGA_GATEWAY_DATABASE_URL to its machine)\n`)
+}
+
 /** `tnega server init`: settings file, tables, and a way in for the first owner. */
 async function init(args: readonly string[], io: ServerIo, env: NodeJS.ProcessEnv): Promise<number> {
   const parsed = parse(args, new Set(['--dir', '--database-url', '--host', '--port', '--public-url', '--owner', '--name']))
-  only(parsed, ['--dir', '--database-url', '--host', '--port', '--public-url', '--owner', '--name', '--password-stdin', '--trust-proxy'], 'init')
+  only(parsed, ['--dir', '--database-url', '--host', '--port', '--public-url', '--owner', '--name', '--password-stdin', '--trust-proxy', '--gateway'], 'init')
   const dir = resolve(text(parsed, '--dir') ?? defaultServerDir(env))
   await mkdir(dir, { recursive: true, mode: 0o700 })
   const file = await readServerEnv(dir)
@@ -213,6 +281,7 @@ async function init(args: readonly string[], io: ServerIo, env: NodeJS.ProcessEn
     io.out(`Settings: ${join(dir, 'server.env')}\n`)
   }
   const settings = await loadServerSettings(dir, env)
+  if (parsed.flags.has('--gateway')) await initGateway(dir, settings, io, env)
   return withAccounts(settings, async accounts => {
     const people = await accounts.listAccounts()
     const owner = text(parsed, '--owner')
@@ -234,32 +303,12 @@ async function init(args: readonly string[], io: ServerIo, env: NodeJS.ProcessEn
 
 /** `tnega server start`: the host in server mode, until interrupted. */
 async function start(args: readonly string[], io: ServerIo, env: NodeJS.ProcessEnv): Promise<number> {
-  const parsed = parse(args, new Set(['--dir', '--host', '--port']))
-  only(parsed, ['--dir', '--host', '--port'], 'start')
+  const parsed = parse(args, new Set(['--dir', '--host', '--port', '--role']))
+  only(parsed, ['--dir', '--host', '--port', '--role'], 'start')
   const dir = resolve(text(parsed, '--dir') ?? defaultServerDir(env))
-  const loaded = await loadServerSettings(dir, env)
+  const role = await serverRole(dir, text(parsed, '--role'), env)
   const port = text(parsed, '--port')
-  const settings: ServerSettings = { ...loaded, host: text(parsed, '--host') ?? loaded.host, port: port ? Number(port) : loaded.port }
-  assertSafeListen(settings)
-  const [{ machinesSpecFromEnv, parseMasterKey }, { startWebServer }] = await Promise.all([import('@tnega/runtime'), import('@tnega/host')])
-  const masterKey = parseMasterKey(settings.masterKey)
-  const machines = await machinesSpecFromEnv(settings.boxes, { dir, databaseUrl: settings.databaseUrl, publicUrl: settings.publicUrl })
-  // Agents' commands inherit this process's environment: the keys to the
-  // database, to every secret and to the box provider are not theirs.
-  for (const key of ['DATABASE_URL', 'TNEGA_MASTER_KEY', 'E2B_API_KEY']) delete env[key]
-  await mkdir(settings.membersRoot, { recursive: true })
-  const server = await startWebServer({
-    host: settings.host,
-    port: settings.port,
-    state: { sessions: { kind: 'postgres', url: settings.databaseUrl }, masterKey, membersRoot: settings.membersRoot },
-    accounts: { url: settings.databaseUrl, membersRoot: settings.membersRoot, trustProxy: settings.trustProxy },
-    ...(machines ? { machines } : {}),
-    desk: settings.desk,
-    version: tnegaVersion(),
-  })
-  io.out(`tnega server listening on ${server.url}; open ${settings.publicUrl}\n`)
-  if (settings.desk) io.out('The Desk is on: GitHub webhooks reach /hooks/<id>\n')
-  if (machines) io.out(`Sessions run in ${machines.provider.kind} boxes (template ${machines.pool.template}); boxes dial ${machines.pool.serverUrl}\n`)
+  const running = role === 'gateway' ? await startGateway(dir, parsed, port, io, env) : await startNode(dir, role, parsed, port, io, env)
   await new Promise<void>(done => {
     const stop = (): void => {
       process.off('SIGINT', stop)
@@ -270,8 +319,72 @@ async function start(args: readonly string[], io: ServerIo, env: NodeJS.ProcessE
     process.once('SIGTERM', stop)
   })
   io.err('tnega server: stopping\n')
-  await server.close()
+  await running.close()
   return 0
+}
+
+/** `--role gateway`: the public edge, with the read-only database login and the gateway's certificate. */
+async function startGateway(dir: string, parsed: Parsed, port: string | undefined, io: ServerIo, env: NodeJS.ProcessEnv): Promise<{ close(): Promise<void> }> {
+  const loaded = await loadGatewaySettings(dir, env)
+  const settings = { ...loaded, host: text(parsed, '--host') ?? loaded.host, port: port ? Number(port) : loaded.port }
+  assertSafeListen(settings)
+  const [{ readNodeTls }, { startGatewayServer }] = await Promise.all([import('@tnega/mtls'), import('@tnega/host')])
+  const tls = await readNodeTls(tlsDir(dir), 'gateway').catch((error: unknown) => {
+    throw new CliError(error instanceof Error ? error.message : String(error))
+  })
+  const server = await startGatewayServer({ host: settings.host, port: settings.port, url: settings.databaseUrl, tls, trustProxy: settings.trustProxy })
+  io.out(`tnega gateway listening on ${server.url}; it forwards to the agent nodes on the same database\n`)
+  return server
+}
+
+/** A box spec with no box-facing door on this host: its boxes dial a gateway. */
+function withoutDoor<T extends { gatewayListen?: unknown }>(spec: T): T {
+  const rest = { ...spec }
+  delete rest.gatewayListen
+  return rest
+}
+
+/** `--role all` (one process, as before) or `--role agent` (behind gateways, on the private network only). */
+async function startNode(dir: string, role: 'agent' | 'all', parsed: Parsed, port: string | undefined, io: ServerIo, env: NodeJS.ProcessEnv): Promise<{ close(): Promise<void> }> {
+  const loaded = await loadServerSettings(dir, env)
+  const settings: ServerSettings = { ...loaded, host: text(parsed, '--host') ?? loaded.host, port: port ? Number(port) : loaded.port }
+  // An agent node's door takes only certificates from the private CA, never plain HTTP.
+  if (role === 'all') assertSafeListen(settings)
+  const [{ machinesSpecFromEnv, parseMasterKey }, { startWebServer }, { readNodeTls }] = await Promise.all([import('@tnega/runtime'), import('@tnega/host'), import('@tnega/mtls')])
+  const masterKey = parseMasterKey(settings.masterKey)
+  const spec = await machinesSpecFromEnv(settings.boxes, { dir, databaseUrl: settings.databaseUrl, publicUrl: settings.publicUrl })
+  // Behind gateways a box's daemon dials a gateway, which splices it to whichever node owns the box now:
+  // never this node's own door, which would strand the box if this node stops.
+  if (spec?.gatewayListen && role === 'agent' && !settings.boxes.TNEGA_BOX_SERVER_URL?.trim()) {
+    throw new CliError('boxes on an agent node dial a gateway: set TNEGA_BOX_SERVER_URL to the gateway address boxes reach (ws://10.0.0.4:8765/daemon)')
+  }
+  const machines = spec && role === 'agent' ? withoutDoor(spec) : spec
+  const agentNode = role === 'agent'
+    ? {
+      tls: await readNodeTls(tlsDir(dir), 'agent').catch((error: unknown) => { throw new CliError(error instanceof Error ? error.message : String(error)) }),
+      internalUrl: (env.TNEGA_INTERNAL_URL?.trim() || (await readServerEnv(dir)).TNEGA_INTERNAL_URL?.trim()) ?? `https://${settings.host}:${settings.port}`,
+    }
+    : undefined
+  // Agents' commands inherit this process's environment: the keys to the
+  // database, to every secret and to the box provider are not theirs.
+  for (const key of ['DATABASE_URL', 'TNEGA_MASTER_KEY', 'E2B_API_KEY']) delete env[key]
+  await mkdir(settings.membersRoot, { recursive: true })
+  const server = await startWebServer({
+    host: settings.host,
+    port: settings.port,
+    state: { sessions: { kind: 'postgres', url: settings.databaseUrl }, masterKey, membersRoot: settings.membersRoot },
+    // Behind gateways the person reached a gateway; its X-Forwarded-* say how.
+    accounts: { url: settings.databaseUrl, membersRoot: settings.membersRoot, trustProxy: settings.trustProxy },
+    ...(machines ? { machines } : {}),
+    ...(agentNode ? { agentNode } : {}),
+    desk: settings.desk,
+    version: tnegaVersion(),
+  })
+  if (agentNode) io.out(`tnega agent node listening on ${server.url} (private network, gateways only); gateways reach it at ${agentNode.internalUrl}\n`)
+  else io.out(`tnega server listening on ${server.url}; open ${settings.publicUrl}\n`)
+  if (settings.desk) io.out('The Desk is on: GitHub webhooks reach /hooks/<id>\n')
+  if (machines) io.out(`Sessions run in ${machines.provider.kind} boxes (template ${machines.pool.template}); boxes dial ${machines.pool.serverUrl}\n`)
+  return server
 }
 
 async function user(args: readonly string[], io: ServerIo, env: NodeJS.ProcessEnv): Promise<number> {
@@ -444,8 +557,8 @@ async function deploy(args: readonly string[], io: ServerIo, env: NodeJS.Process
 
 const USAGE = `tnega server <command>
 
-  init      write settings, create tables, print the first owner's invite
-  start     run the server (sign-in required)
+  init      write settings, create tables, print the first owner's invite (--gateway: certificates and the gateway's login)
+  start     run the server (sign-in required); --role gateway|agent|all (default all)
   deploy    write and start a Docker Compose setup (Postgres, server, HTTPS)
   user      list | add <login> | set <login> | passwd <login> | devices <login> | revoke <login> <id>
   invite    print an invite link for a new person (--role member|admin|owner)

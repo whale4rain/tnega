@@ -493,6 +493,9 @@ importers:
       '@tnega/machine-gvisor':
         specifier: workspace:*
         version: link:../machine/machine-gvisor
+      '@tnega/mtls':
+        specifier: workspace:*
+        version: link:../gateway/mtls
       '@tnega/plugin-host':
         specifier: workspace:*
         version: link:../plugin-host
@@ -1262,6 +1265,73 @@ importers:
         specifier: workspace:*
         version: link:../search-ripgrep
 
+  packages/gateway/gateway:
+    dependencies:
+      '@tnega/accounts':
+        specifier: workspace:*
+        version: link:../../accounts/accounts
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/gateway-routing':
+        specifier: workspace:*
+        version: link:../routing
+      '@tnega/leases':
+        specifier: workspace:*
+        version: link:../../control/leases
+      '@tnega/mtls':
+        specifier: workspace:*
+        version: link:../mtls
+      '@tnega/web-kit':
+        specifier: workspace:*
+        version: link:../../web-kit
+    devDependencies:
+      '@electric-sql/pglite':
+        specifier: 0.5.12
+        version: 0.5.12
+      '@tnega/accounts-pg':
+        specifier: workspace:*
+        version: link:../../accounts/accounts-pg
+      '@tnega/accounts-routes':
+        specifier: workspace:*
+        version: link:../../accounts/accounts-routes
+      '@tnega/leases-pg':
+        specifier: workspace:*
+        version: link:../../control/leases-pg
+      '@tnega/owner-guard':
+        specifier: workspace:*
+        version: link:../owner-guard
+
+  packages/gateway/mtls: {}
+
+  packages/gateway/owner-guard:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/gateway-routing':
+        specifier: workspace:*
+        version: link:../routing
+      '@tnega/leases':
+        specifier: workspace:*
+        version: link:../../control/leases
+      '@tnega/web-kit':
+        specifier: workspace:*
+        version: link:../../web-kit
+    devDependencies:
+      '@electric-sql/pglite':
+        specifier: 0.5.12
+        version: 0.5.12
+      '@tnega/leases-pg':
+        specifier: workspace:*
+        version: link:../../control/leases-pg
+
+  packages/gateway/routing:
+    dependencies:
+      '@tnega/leases':
+        specifier: workspace:*
+        version: link:../../control/leases
+
   packages/goal:
     dependencies:
       '@tnega/core':
@@ -1542,6 +1612,9 @@ importers:
 
   packages/machine/egress-proxy:
     dependencies:
+      '@tnega/mtls':
+        specifier: workspace:*
+        version: link:../../gateway/mtls
       '@tnega/sandbox-network-proxy':
         specifier: workspace:*
         version: link:../../sandbox/sandbox-network-proxy
@@ -2364,9 +2437,18 @@ importers:
       '@tnega/fs-remote':
         specifier: workspace:*
         version: link:../daemon/fs-remote
+      '@tnega/gateway':
+        specifier: workspace:*
+        version: link:../gateway/gateway
+      '@tnega/gateway-routing':
+        specifier: workspace:*
+        version: link:../gateway/routing
       '@tnega/jobs-local':
         specifier: workspace:*
         version: link:../jobs/jobs-local
+      '@tnega/leases':
+        specifier: workspace:*
+        version: link:../control/leases
       '@tnega/leases-pg':
         specifier: workspace:*
         version: link:../control/leases-pg
@@ -2388,6 +2470,12 @@ importers:
       '@tnega/memory-local':
         specifier: workspace:*
         version: link:../memory/memory-local
+      '@tnega/mtls':
+        specifier: workspace:*
+        version: link:../gateway/mtls
+      '@tnega/owner-guard':
+        specifier: workspace:*
+        version: link:../gateway/owner-guard
       '@tnega/persona':
         specifier: workspace:*
         version: link:../persona
@@ -2496,6 +2584,9 @@ importers:
       '@tnega/workspace-prompt':
         specifier: workspace:*
         version: link:../workspace-prompt
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
     devDependencies:
       '@electric-sql/pglite':
         specifier: 0.5.12
@@ -2509,6 +2600,9 @@ importers:
       '@tnega/workspace-files':
         specifier: workspace:*
         version: link:../workspace-files
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
 
   packages/sandbox/execution-sandbox:
     dependencies:

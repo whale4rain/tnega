@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CliError } from '../src/commands.js'
-import { assertSafeListen, loadServerSettings, runServerCommand, type ServerIo } from '../src/server-command.js'
+import { assertSafeListen, loadGatewaySettings, loadServerSettings, runServerCommand, type ServerIo } from '../src/server-command.js'
 import { assertDomain, caddyfile, composeFile, formatEnvFile, parseEnvFile, SERVER_DOCKERFILE } from '../src/server-deploy.js'
 
 const dirs: string[] = []
@@ -51,6 +51,23 @@ describe('server settings', () => {
     expect(() => assertSafeListen({ ...base, host: '0.0.0.0' })).toThrow(/refusing to serve plain HTTP/)
     expect(() => assertSafeListen({ ...base, host: '0.0.0.0', trustProxy: true })).not.toThrow()
     expect(() => assertSafeListen({ ...base, host: '0.0.0.0', allowHttp: true })).not.toThrow()
+  })
+
+  it('starts a gateway with its read-only login only, never the master key or the server\'s login', async () => {
+    const dir = await tempDir()
+    await writeFile(join(dir, 'server.env'), formatEnvFile({ DATABASE_URL: 'postgresql://owner@db/tnega', TNEGA_MASTER_KEY: 'k', TNEGA_GATEWAY_DATABASE_URL: 'postgresql://tnega_gateway@db/tnega', TNEGA_SERVER_PORT: '9000' }, 'test'))
+    const settings = await loadGatewaySettings(dir, {})
+    expect(settings).toEqual({ dir, databaseUrl: 'postgresql://tnega_gateway@db/tnega', host: '127.0.0.1', port: 9000, trustProxy: false, allowHttp: false })
+    expect(JSON.stringify(settings)).not.toContain('owner@')
+    await expect(loadGatewaySettings(await tempDir(), { DATABASE_URL: 'postgresql://owner@db/tnega' })).rejects.toThrow(/tnega server init --gateway/)
+  })
+
+  it('refuses an unknown role, and a role without the private network\'s certificates', async () => {
+    const dir = await tempDir()
+    await writeFile(join(dir, 'server.env'), formatEnvFile({ DATABASE_URL: 'postgresql://x/y', TNEGA_MASTER_KEY: 'k', TNEGA_GATEWAY_DATABASE_URL: 'postgresql://g/y' }, 'test'))
+    await expect(runServerCommand(['start', '--dir', dir, '--role', 'edge'], io(), {})).rejects.toThrow(/gateway, agent or all/)
+    await expect(runServerCommand(['start', '--dir', dir, '--role', 'gateway'], io(), {})).rejects.toThrow(/tnega server init/)
+    await expect(runServerCommand(['start', '--dir', dir], io(), { TNEGA_SERVER_ROLE: 'agent', TNEGA_MASTER_KEY: Buffer.alloc(32).toString('base64') })).rejects.toThrow(/tnega server init/)
   })
 
   it('round-trips the env file and refuses a value with a line break', () => {

@@ -148,6 +148,39 @@ host's `/home` is not in the box" and "a direct connection fails":
 TNEGA_GVISOR_TEMPLATE=tnega-box npx vitest run --config vitest.host.config.ts packages/machine/machine-gvisor
 ```
 
+## 5b. What box scheduling costs on this host (S2)
+
+On the same gVisor host, as root:
+
+```bash
+pnpm try:boxes bench --sizes 256,1024,2048 --rounds 5
+```
+
+For each size, the bench starts a box and fills that many MiB of its `/tmp`
+(a tmpfs in the sandbox's own memory) with random bytes. It then times:
+
+- freeze and thaw (`runsc pause` / `resume`: a doze between tool calls);
+- checkpoint and restore (a sleep);
+- the checkpoint image's size;
+- the box's resident memory.
+
+It prints one line per size and writes `.tnega-try/bench.json`.
+
+What to look for:
+
+- Freeze and thaw stay around 10 ms whatever the size. Memory stays put.
+- Checkpoint time and image size grow with the memory.
+- Restore takes seconds rather than milliseconds.
+
+Replay the Terminal-Bench runs against the measured costs:
+
+```bash
+python3 -I docs/research/2026-11-28-box-scheduling/simulate.py runs.json --profile .tnega-try/bench.json
+```
+
+The rows `freeze (measured)` and `checkpoint (measured)` show the share of
+memory and run slots each policy keeps, and the wait it adds per run.
+
 ## 6. Boxes behind the server (milestone 3)
 
 The pool, the daemon door and a real gVisor box together, as root, with the
