@@ -37,6 +37,15 @@ it('shows this computer as connected and switches the app to a saved server when
   expect(view.getByRole('radio', { name: 'Connect to This computer' }).getAttribute('aria-checked')).toBe('false')
 })
 
+it('keeps this computer active and reports the error when a saved server is unreachable', async () => {
+  const connections = bridge({ active: 'local', servers: [TEAM] })
+  connections.use.mockResolvedValueOnce({ error: 'Could not reach https://tnega.example.com: timed out' })
+  const view = render(createElement(ConnectionSettings, { connections }))
+  fireEvent.click(await view.findByRole('radio', { name: 'Connect to Team' }))
+  expect((await view.findByRole('alert')).textContent).toContain('timed out')
+  expect(view.getByRole('radio', { name: 'This computer, connected' }).getAttribute('aria-checked')).toBe('true')
+})
+
 it('adds a server and connects to it, and says why when the address is refused', async () => {
   const connections = bridge({ active: 'local', servers: [] })
   connections.add.mockResolvedValueOnce({ error: 'http://tnega.example.com: use https://' })

@@ -66,4 +66,27 @@ describe('desktop tray', () => {
     expect(quit).toHaveBeenCalledOnce()
     tray.dispose()
   })
+
+  it('offers Back to this computer while a remote server is active and hides it on local', () => {
+    const window = new Window()
+    const quit = vi.fn()
+    const onSwitchLocal = vi.fn()
+    const tray = installTray(window, 'icon.png', quit, { onSwitchLocal })
+
+    const initial = vi.mocked(Menu.buildFromTemplate).mock.calls.at(-1)?.[0]
+    expect(initial?.find(item => item.label === 'Back to this computer')).toBeUndefined()
+
+    tray.setRemote('Team')
+    const remote = vi.mocked(Menu.buildFromTemplate).mock.calls.at(-1)?.[0]
+    const back = remote?.find(item => item.label === 'Back to this computer')
+    if (!back?.click) throw new Error('missing back to this computer action')
+    Reflect.apply(back.click, undefined, [])
+    expect(window.show).toHaveBeenCalledOnce()
+    expect(onSwitchLocal).toHaveBeenCalledOnce()
+
+    tray.setRemote(undefined)
+    const local = vi.mocked(Menu.buildFromTemplate).mock.calls.at(-1)?.[0]
+    expect(local?.find(item => item.label === 'Back to this computer')).toBeUndefined()
+    tray.dispose()
+  })
 })

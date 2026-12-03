@@ -119,17 +119,33 @@ export function activeServer(connections: Connections): ServerConnection | undef
   return connections.servers.find(server => server.id === connections.active)
 }
 
+/** How long adding a new server waits for `/api/info` before giving up. */
+export const CHECK_TIMEOUT_MS = 10_000
+/** How long startup or switching to a saved server waits before falling back. */
+export const CONNECT_TIMEOUT_MS = 4_000
+/** How long the window waits for a checked remote server's page to finish loading. */
+export const LOAD_TIMEOUT_MS = 10_000
+
+export interface CheckServerOptions {
+  timeoutMs?: number
+  signal?: AbortSignal
+}
+
 /**
  * Whether an origin answers as a tnega host: `GET /api/info` names it, and its
  * protocol is one this app's pages can talk to. The page itself comes from the
  * server, so only a server too old to have `/api/info` is refused.
  */
-export async function checkServer(origin: string, fetcher: typeof fetch): Promise<{ version?: string }> {
+export async function checkServer(origin: string, fetcher: typeof fetch, options: CheckServerOptions = {}): Promise<{ version?: string }> {
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? CHECK_TIMEOUT_MS)
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout
   let response: Response
   try {
     // No redirects: the address checked must be the one saved and trusted, not wherever it points.
-    response = await fetcher(`${origin}/api/info`, { headers: { 'x-tnega-client': '1' }, redirect: 'error', signal: AbortSignal.timeout(10_000) })
+    response = await fetcher(`${origin}/api/info`, { headers: { 'x-tnega-client': '1' }, redirect: 'error', signal })
   } catch (error) {
+    if (options.signal?.aborted) throw error
+    if (timeout.aborted) throw new ConnectionError(`Could not reach ${origin}: timed out`)
     throw new ConnectionError(`Could not reach ${origin}: ${error instanceof Error ? error.message : String(error)}`)
   }
   if (response.url && new URL(response.url).origin !== origin) throw new ConnectionError(`${origin} sent the app to another address; add that address instead`)

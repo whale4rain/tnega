@@ -14,6 +14,7 @@ export function ConnectionSettings({ connections }: { connections: ConnectionsBr
   const [state, setState] = useState<ConnectionState>()
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
+  const [connectingId, setConnectingId] = useState<string>()
   const [label, setLabel] = useState('')
   const [url, setUrl] = useState('')
 
@@ -26,6 +27,7 @@ export function ConnectionSettings({ connections }: { connections: ConnectionsBr
   const use = async (id: string) => {
     if (busy || state?.active === id) return
     setBusy(true)
+    setConnectingId(id)
     setError(undefined)
     try {
       const answer = await connections.use(id)
@@ -36,6 +38,7 @@ export function ConnectionSettings({ connections }: { connections: ConnectionsBr
       setError(errorText(reason))
     } finally {
       setBusy(false)
+      setConnectingId(undefined)
     }
   }
 
@@ -97,6 +100,7 @@ export function ConnectionSettings({ connections }: { connections: ConnectionsBr
             detail="Folders, terminal and browser on this computer"
             local
             active={(state?.active ?? 'local') === 'local'}
+            connecting={connectingId === 'local'}
             disabled={busy}
             onUse={() => void use('local')}
           />
@@ -107,6 +111,7 @@ export function ConnectionSettings({ connections }: { connections: ConnectionsBr
               label={server.label}
               detail={server.url}
               active={state.active === server.id}
+              connecting={connectingId === server.id}
               disabled={busy}
               onUse={() => void use(server.id)}
               onRemove={() => void remove(server)}
@@ -135,12 +140,13 @@ export function ConnectionSettings({ connections }: { connections: ConnectionsBr
   )
 }
 
-function ConnectionRow({ id, label, detail, local, active, disabled, onUse, onRemove }: {
+function ConnectionRow({ id, label, detail, local, active, connecting, disabled, onUse, onRemove }: {
   id: string
   label: string
   detail: string
   local?: boolean
   active: boolean
+  connecting: boolean
   disabled: boolean
   onUse: () => void
   onRemove?: () => void
@@ -163,6 +169,7 @@ function ConnectionRow({ id, label, detail, local, active, disabled, onUse, onRe
           <span className="connection-detail">{detail}</span>
         </span>
         {active && <span className="connection-state">Connected</span>}
+        {!active && connecting && <span className="connection-state">Connecting…</span>}
       </button>
       {onRemove && <button type="button" className="button ghost small" aria-label={`Forget ${label}`} onClick={onRemove}>Forget</button>}
     </div>

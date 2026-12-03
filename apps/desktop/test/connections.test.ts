@@ -81,6 +81,18 @@ describe('checking a server', () => {
     await expect(checkServer('https://x.example.com', answer(404, {}))).rejects.toThrow(/too old/)
     await expect(checkServer('https://x.example.com', vi.fn<typeof fetch>(async () => { throw new Error('ENOTFOUND') }))).rejects.toThrow(/Could not reach/)
   })
+
+  test('times out promptly with a clear message and respects external cancellation', async () => {
+    const stalled = vi.fn<typeof fetch>((_input, init) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason ?? new Error('aborted')), { once: true })
+    }))
+    await expect(checkServer('https://slow.example.com', stalled, { timeoutMs: 25 })).rejects.toThrow(/timed out/i)
+
+    const controller = new AbortController()
+    const pending = checkServer('https://slow.example.com', stalled, { timeoutMs: 10_000, signal: controller.signal })
+    controller.abort(new Error('cancelled by user'))
+    await expect(pending).rejects.toThrow(/cancelled by user/)
+  })
 })
 
 describe('page trust', () => {

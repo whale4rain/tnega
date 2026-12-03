@@ -14,7 +14,7 @@ import { readUpdateChannel, saveUpdateChannel } from './update-preferences.js'
 import { desktopPtcAssets } from './ptc-assets.js'
 import { desktopProcessLauncher } from './process-launcher.js'
 import { openWorkspaceFile, revealWorkspaceFile } from './open-file.js'
-import { activeServer, addServer, checkServer, ConnectionError, readConnections, removeServer, saveConnections, serverOrigin, useConnection, type Connections } from './connections.js'
+import { ConnectionController } from './connection-controller.js'
 import { pageTrust, type PageTrust } from './page-trust.js'
 import electronUpdater from 'electron-updater'
 
@@ -27,9 +27,7 @@ let updates: UpdateController | undefined
 let completion: ReturnType<typeof installCompletionNotice> | undefined
 let mainWindow: BrowserWindow | undefined
 /** Saved servers and which one the window shows; this computer's host runs either way. */
-let connections: Connections = { active: 'local', servers: [] }
-/** Why the last server could not be shown, for the Connection setting. */
-let connectionError: string | undefined
+let connectionController: ConnectionController | undefined
 
 const isMac = process.platform === 'darwin'
 
@@ -81,7 +79,7 @@ function connectionsFile(): string {
 
 /** Which page sent a message: this computer's own (`local`), the server the window shows (`server`), or neither. */
 function senderTrust(senderUrl: string): PageTrust {
-  return pageTrust(senderUrl, allowedOrigin, activeServer(connections)?.url)
+  return pageTrust(senderUrl, allowedOrigin, connectionController?.activeServer()?.url)
 }
 
 /** Only this computer's own page reaches its files, folder dialog and browser view. */
@@ -94,35 +92,19 @@ function isAppPage(senderUrl: string): boolean {
   return senderTrust(senderUrl) !== 'none'
 }
 
-function connectionState(): unknown {
-  return {
-    active: connections.active,
-    servers: connections.servers,
-    ...(connectionError ? { error: connectionError } : {}),
-  }
+function syncRemoteMenus(remoteLabel: string | undefined): void {
+  tray?.setRemote?.(remoteLabel)
+  if (isMac) Menu.setApplicationMenu(applicationMenu(remoteLabel))
 }
 
-/** Point the window at this computer's host or the chosen server; this computer's host keeps running. */
-async function showConnection(window: BrowserWindow): Promise<void> {
-  const server = activeServer(connections)
-  if (!server) {
-    if (allowedOrigin) await window.loadURL(allowedOrigin)
-    return
-  }
-  // The native browser view belongs to this computer's page; a server streams its own browser.
-  browser?.hide()
-  try {
-    await window.loadURL(server.url)
-    connectionError = undefined
-  } catch (error) {
-    // Unreachable: go back to this computer, and say why in the Connection setting. The choice goes
-    // back too, so Connection shows what the window shows, the server can be picked again to retry,
-    // and the next launch does not start on a server that may stay down.
-    connectionError = `Could not open ${server.label}: ${error instanceof Error ? error.message : String(error)}`
-    connections = useConnection(connections, 'local')
-    saveConnections(connectionsFile(), connections)
-    if (allowedOrigin && !window.isDestroyed()) await window.loadURL(allowedOrigin)
-  }
+function ensureConnectionController(): ConnectionController {
+  connectionController ??= new ConnectionController({
+    file: connectionsFile(),
+    fetcher: systemProxyFetch,
+    onHideBrowser: () => browser?.hide(),
+    onRemoteChanged: syncRemoteMenus,
+  })
+  return connectionController
 }
 
 function installDesktopHandlers(): void {
@@ -172,45 +154,21 @@ function installDesktopHandlers(): void {
   ipcMain.on('tnega:page-trust', event => {
     event.returnValue = senderTrust(event.senderFrame?.url ?? '')
   })
-  ipcMain.handle('tnega:connections', event => isAppPage(event.senderFrame?.url ?? '') ? connectionState() : undefined)
+  ipcMain.handle('tnega:connections', event => isAppPage(event.senderFrame?.url ?? '') ? ensureConnectionController().state() : undefined)
   ipcMain.handle('tnega:connection-add', async (event, label: unknown, url: unknown) => {
     if (!isAppPage(event.senderFrame?.url ?? '')) return undefined
     if (typeof label !== 'string' || typeof url !== 'string') return { error: 'Enter a name and an address' }
-    try {
-      await checkServer(serverOrigin(url), systemProxyFetch)
-      // Added to the list as it is now: a remove or switch made during the check is kept.
-      const added = addServer(connections, label, url)
-      connections = added.connections
-      saveConnections(connectionsFile(), connections)
-      return { state: connectionState(), id: added.server.id }
-    } catch (error) {
-      if (error instanceof ConnectionError) return { error: error.message }
-      throw error
-    }
+    return ensureConnectionController().add(label, url)
   })
-  ipcMain.handle('tnega:connection-remove', async (event, id: unknown) => {
+  ipcMain.handle('tnega:connection-remove', (event, id: unknown) => {
     if (!isAppPage(event.senderFrame?.url ?? '') || typeof id !== 'string') return undefined
-    const wasActive = connections.active === id
-    connections = removeServer(connections, id)
-    saveConnections(connectionsFile(), connections)
-    const parent = BrowserWindow.fromWebContents(event.sender)
-    if (wasActive && parent) void showConnection(parent)
-    return connectionState()
+    const parent = BrowserWindow.fromWebContents(event.sender) ?? undefined
+    return ensureConnectionController().remove(id, parent)
   })
   ipcMain.handle('tnega:connection-use', async (event, id: unknown) => {
     if (!isAppPage(event.senderFrame?.url ?? '') || typeof id !== 'string') return undefined
-    try {
-      connections = useConnection(connections, id)
-    } catch (error) {
-      if (error instanceof ConnectionError) return { error: error.message }
-      throw error
-    }
-    saveConnections(connectionsFile(), connections)
-    connectionError = undefined
-    const parent = BrowserWindow.fromWebContents(event.sender)
-    // Answer first: the page that asked is about to be replaced.
-    if (parent) setTimeout(() => { void showConnection(parent) }, 0)
-    return { state: connectionState() }
+    const parent = BrowserWindow.fromWebContents(event.sender) ?? undefined
+    return ensureConnectionController().use(id, parent)
   })
   ipcMain.handle('tnega:update-state', event => {
     if (!isAppPage(event.senderFrame?.url ?? '')) return undefined
@@ -237,6 +195,9 @@ function installDesktopHandlers(): void {
 }
 
 async function createWindow(): Promise<void> {
+  const controller = ensureConnectionController()
+  // Probe any saved remote server in parallel with starting this computer's local host.
+  controller.beginStartupProbe()
   // The renderer recolours the overlay once its theme is known; start from the OS theme.
   const initial = DEFAULT_TITLE_BAR_COLORS[nativeTheme.shouldUseDarkColors ? 'dark' : 'light']
   const window = new BrowserWindow({
@@ -276,6 +237,12 @@ async function createWindow(): Promise<void> {
   window.webContents.on('will-navigate', keepOnAppPages)
   // A server answering with a redirect elsewhere does not get that page into the window either.
   window.webContents.on('will-redirect', keepOnAppPages)
+  window.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    controller.handleDidFailLoad(errorCode, errorDescription, validatedURL, isMainFrame)
+  })
+  window.webContents.on('did-navigate', (_event, url, httpResponseCode, httpStatusText) => {
+    controller.handleDidNavigate(url, httpResponseCode, httpStatusText)
+  })
   const iconDirectory = join(dirname(fileURLToPath(import.meta.url)), '../build')
   completion = installCompletionNotice(window, {
     completed: nativeImage.createFromPath(join(iconDirectory, 'completion-rain.png')),
@@ -285,10 +252,13 @@ async function createWindow(): Promise<void> {
   browser = new DesktopBrowser(window, event => isTrustedSender(event.senderFrame?.url ?? ''))
   server = await startWebServer({ host: '127.0.0.1', port: 0, webRoot: webRoot(), browser: browser.host, profile: defaultHotProfile(), ptcRuntime: desktopPtcAssets(appRoot()), fetch: systemProxyFetch, version: app.getVersion() })
   allowedOrigin = new URL(server.url).origin
-  tray = installTray(window, trayIcon(join(iconDirectory, 'icon.png')), () => { void closeAndExit() })
+  tray = installTray(window, trayIcon(join(iconDirectory, 'icon.png')), () => { void closeAndExit() }, {
+    onSwitchLocal: () => { void controller.switchToLocal() },
+  })
   mainWindow = window
   window.on('closed', () => {
     mainWindow = undefined
+    controller.dispose()
     completion?.dispose()
     completion = undefined
     tray?.dispose()
@@ -297,9 +267,9 @@ async function createWindow(): Promise<void> {
     void closeAndExit()
   })
   window.maximize()
-  connections = readConnections(connectionsFile())
-  if (activeServer(connections)) await showConnection(window)
-  else await window.loadURL(server.url)
+  syncRemoteMenus(controller.activeServer()?.label)
+  if (controller.activeServer()) void controller.openInitial(window, allowedOrigin)
+  else await controller.openInitial(window, allowedOrigin)
 }
 
 /**
@@ -312,9 +282,21 @@ function trayIcon(path: string): string | NativeImage {
 }
 
 /** macOS keeps its standard app, Edit and Window menus: without them Cmd+C, Cmd+V and Cmd+Q do nothing. */
-function applicationMenu(): Menu | null {
+function applicationMenu(remoteLabel?: string): Menu | null {
   if (!isMac) return null
-  return Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }])
+  return Menu.buildFromTemplate([
+    { role: 'appMenu' },
+    { role: 'editMenu' },
+    ...(remoteLabel ? [{
+      label: 'Connection',
+      submenu: [
+        { label: `Connected to ${remoteLabel}`, enabled: false },
+        { type: 'separator' as const },
+        { label: 'Back to this computer', click: () => { void connectionController?.switchToLocal() } },
+      ],
+    }] : []),
+    { role: 'windowMenu' },
+  ])
 }
 
 async function closeAndExit(options: { restartIntoUpdate?: boolean } = {}): Promise<void> {

@@ -19,6 +19,7 @@ import { useHost } from './lib/host'
 import { errorText, folderName, useStoredState, useTheme } from './lib/hooks'
 import { useDisplay } from './lib/display'
 import { isDesktopChrome, useDesktopChrome, windowControlsSide } from './lib/desktop-chrome'
+import { desktopConnections } from './lib/desktop-connections'
 import { useHeldWhileClosing, useMediaQuery, usePanelMotion, WORKBENCH_OVERLAY_QUERY } from './lib/panels'
 import { useDesktopUpdates } from './lib/desktop-updates'
 import { UpdatingOverlay } from './components/UpdateButton'
@@ -147,6 +148,8 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [setWorkbench, terminalOffered])
   const [fatal, setFatal] = useState<string | undefined>()
+  const [connections] = useState(desktopConnections)
+  const [leavingServer, setLeavingServer] = useState(false)
   const [mode, setMode] = useStoredState<Mode>('tnega.mode', projectFromHash() ? 'projects' : 'sessions', ['sessions', 'projects'])
   useDesktopChrome(`${mode}:${workbench.open ? workbench.active : 'none'}:${theme}`)
   const [changeCount, setChangeCount] = useChangeCount(workspace)
@@ -183,6 +186,21 @@ export function App() {
     }, reason => setFatal(errorText(reason)))
     // `workspace` is only consulted once, to validate the stored choice.
   }, [])
+
+  // When the desktop app fell back to this computer because the saved remote server could not be reached, say why once.
+  useEffect(() => {
+    if (connections?.page !== 'local') return
+    let live = true
+    void connections.state().then(state => {
+      if (!live || !state?.error) return
+      try {
+        if (sessionStorage.getItem('tnega.connectionNotice') === state.error) return
+        sessionStorage.setItem('tnega.connectionNotice', state.error)
+      } catch { /* storage is optional */ }
+      void noticeDialog('Switched back to this computer', `${state.error}\n\nYou can reconnect in Settings → Connection.`)
+    }, () => {})
+    return () => { live = false }
+  }, [connections])
 
   const refreshSessions = useCallback(() => {
     if (!workspace) return
@@ -455,20 +473,54 @@ export function App() {
 
   // --- render -----------------------------------------------------------------
 
+  const backToComputer = async () => {
+    if (!connections || leavingServer) return
+    setLeavingServer(true)
+    try {
+      const answer = await connections.use('local')
+      if ('error' in answer) {
+        setFatal(answer.error)
+        setLeavingServer(false)
+      }
+    } catch (reason) {
+      setFatal(errorText(reason))
+      setLeavingServer(false)
+    }
+  }
+
   if (fatal && !workspaces) {
+    const onRemote = connections?.page === 'server'
     return (
       <div className="splash">
         <span className="brand-mark large" aria-hidden />
         <h1>Can't reach the tnega server</h1>
         <p className="muted">{fatal}</p>
-        <p className="muted small">Start it with <code>pnpm tnega web</code>, then reload this page.</p>
-        <button type="button" className="button primary" onClick={() => location.reload()}>Reload</button>
+        {onRemote
+          ? <p className="muted small">The remote server is not answering right now. Try reloading, or switch back to this computer.</p>
+          : <p className="muted small">Start it with <code>pnpm tnega web</code>, then reload this page.</p>}
+        <div className="splash-actions">
+          <button type="button" className="button primary" onClick={() => location.reload()}>Reload</button>
+          {onRemote && (
+            <button type="button" className="button secondary" disabled={leavingServer} onClick={() => void backToComputer()}>
+              {leavingServer ? 'Switching…' : 'Back to this computer'}
+            </button>
+          )}
+        </div>
       </div>
     )
   }
 
   if (!workspaces) {
-    return <div className="splash"><span className="brand-mark large pulse" aria-hidden /></div>
+    return (
+      <div className="splash">
+        <span className="brand-mark large pulse" aria-hidden />
+        {connections?.page === 'server' && (
+          <button type="button" className="button ghost" disabled={leavingServer} onClick={() => void backToComputer()}>
+            {leavingServer ? 'Switching…' : 'Back to this computer'}
+          </button>
+        )}
+      </div>
+    )
   }
 
   return (
