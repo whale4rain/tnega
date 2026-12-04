@@ -13,6 +13,7 @@ import { desktopBrowser } from './lib/desktop-browser'
 import { browserAvailable, navigateBrowser } from './lib/browser-live'
 import { fileOpenKind, fileUrl } from './lib/file-open'
 import { FileActionsContext, type FileActions } from './components/FileMenu'
+import { SHEET_QUERY } from './components/Menu'
 import { WorkspaceDialog } from './components/WorkspaceDialog'
 import { api } from './lib/api'
 import { useHost } from './lib/host'
@@ -48,6 +49,11 @@ function projectFromHash(): ProjectRoute | undefined {
   return { id: match[1]!, ...(match[2] ? { threadId: match[2] } : {}) }
 }
 
+/** A phone-width window, where the Workbench is a sheet over everything (SHEET_QUERY). */
+function startsFolded(): boolean {
+  return typeof matchMedia === 'function' && matchMedia(SHEET_QUERY).matches
+}
+
 function setHash(hash: string): void {
   if (location.hash !== hash && !(hash === '' && location.hash === '')) {
     history.replaceState(null, '', `${location.pathname}${location.search}${hash}`)
@@ -77,7 +83,9 @@ export function App() {
   // The Workbench: files, changes, terminal and browser, plus documents opened from the conversation.
   const [workbench, setWorkbenchState] = useState<WorkbenchState>(() => {
     try {
-      return restore(JSON.parse(localStorage.getItem('tnega.workbench') ?? 'null'))
+      const saved = restore(JSON.parse(localStorage.getItem('tnega.workbench') ?? 'null'))
+      // On a phone the Workbench covers the screen: a reload opens on the conversation.
+      return startsFolded() ? { ...saved, open: false } : saved
     } catch {
       return restore(null)
     }
@@ -297,7 +305,7 @@ export function App() {
   const [enteredProject, setEnteredProject] = useState<string | undefined>(undefined)
   if (enteredProject !== activeProject) {
     setEnteredProject(activeProject)
-    setWorkbench(current => enterProject(current, activeProject, enteredProject))
+    setWorkbench(current => enterProject(current, activeProject, enteredProject, startsFolded()))
   }
 
   // --- selection mirrors the URL hash so sessions and projects are linkable --

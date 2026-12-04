@@ -44,7 +44,8 @@ import { PromptBox } from '../Composer'
 import { ApprovalCard } from '../Conversation'
 import { BackgroundJobs } from '../BackgroundJobs'
 import { Markdown } from '../Markdown'
-import { Menu } from '../Menu'
+import { Menu, SHEET_QUERY } from '../Menu'
+import { useMediaQuery } from '../../lib/panels'
 import { ArtifactCards, ArtifactContext, ArtifactDialog } from './Artifacts'
 import { BoardPanel } from './Board'
 import { LibraryPanel, SettingsPanel } from './ProjectPanels'
@@ -269,6 +270,7 @@ export function ProjectView({
     if (loadedRef.current) onChanged()
     loadedRef.current = true
   }, [needs, live, onChanged])
+  const narrow = useMediaQuery(SHEET_QUERY)
   const routineCount = state?.routines.filter(routine => routine.data.enabled).length ?? 0
   useEffect(() => {
     onPanelTabs([
@@ -454,15 +456,27 @@ export function ProjectView({
                 { key: 'pause', label: state.project.paused ? 'Resume project' : 'Pause all work', icon: <Pause size={14} />, onSelect: () => void pause() },
               ]}
             />
-            <button
-              type="button"
-              className="icon-button"
-              onClick={() => onWorkbench(toggle)}
-              aria-label={workbench.open ? 'Hide panel' : 'Show panel'}
-              title={workbench.open ? 'Hide panel (Ctrl+J)' : 'Show panel (Ctrl+J)'}
-            >
-              {workbench.open ? <PanelRightClose size={14} /> : <PanelRight size={14} />}
-            </button>
+            {narrow ? (
+              // A phone opens on the room; the Board is one word away, with what needs you.
+              <button
+                type="button"
+                className="work-pill board-pill"
+                onClick={() => onWorkbench(current => select(current, BOARD_KEY))}
+                aria-label={needs ? `Open the Board, ${needs} need${needs === 1 ? 's' : ''} you` : live ? `Open the Board, ${live} working` : 'Open the Board'}
+              >
+                <span>Board{needs || live ? <span className="work-pill-count"> · {needs || live}</span> : null}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => onWorkbench(toggle)}
+                aria-label={workbench.open ? 'Hide panel' : 'Show panel'}
+                title={workbench.open ? 'Hide panel (Ctrl+J)' : 'Show panel (Ctrl+J)'}
+              >
+                {workbench.open ? <PanelRightClose size={14} /> : <PanelRight size={14} />}
+              </button>
+            )}
           </div>)}
         </header>
 
@@ -626,7 +640,7 @@ function Room({
             day,
             <Run key={entry.id} side="user" at={entry.at}>
               {entry.items.map(item => (
-                <div key={item.id} className="room-bubble reactable">
+                <div key={item.id} className="room-bubble reactable" tabIndex={-1}>
                   <div id={`msg-${item.id}`} className="room-message">
                     {item.replyTo.map(ref => <ReplyChip key={ref.id} reply={ref} onJump={handlers.onJump} />)}
                     <Markdown text={item.text} breaks />
@@ -644,7 +658,7 @@ function Room({
               switch (item.kind) {
                 case 'coordinator':
                   return (
-                    <div key={item.id} id={`msg-${item.id}`} className="room-message main-message reactable">
+                    <div key={item.id} id={`msg-${item.id}`} className="room-message main-message reactable" tabIndex={-1}>
                       {item.replyTo.map(ref => <ReplyChip key={ref.id} reply={ref} onJump={handlers.onJump} />)}
                       {item.text.trim() && <Markdown text={item.text} />}
                       <ArtifactCards workspace={workspace} projectId={state.project.id} artifacts={artifactsFor(state, item.refs)} />

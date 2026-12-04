@@ -7,7 +7,52 @@
    menus become sheets and the header folds its run settings into one button.
    ========================================================================== */
 
+/* Touch, at any width: no grey flash on tap (every control has its own :active), no double-tap zoom
+   delay on controls, no text inflation when a phone turns sideways, and the page itself never
+   bounces or pulls to refresh; only the panels inside it scroll. */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  overscroll-behavior: none;
+}
+
+button,
+a,
+summary,
+label,
+[role="button"],
+[role="tab"],
+[role="option"],
+[role="menuitem"],
+[role="radio"] {
+  touch-action: manipulation;
+}
+
 @media (max-width: 860px) {
+  /* The page is the part of the screen you can see (lib/viewport.ts): the body takes the visible
+     height, so the composer sits right above the keyboard, and moves down by however far the
+     browser panned to show a field, so the header stays on screen. The body is the containing
+     block of every fixed layer (sheets, dialogs, the Workbench), so they fit the same part. */
+  html,
+  body {
+    overflow: hidden;
+  }
+
+  body {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: var(--app-height, 100dvh);
+    padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+    transform: translateY(var(--vv-top, 0px));
+  }
+
   /* Targets: at least 44 for a thumb. Pen marks, radii and tone tiers do not change. */
   :root,
   [data-density="comfortable"] {
@@ -89,8 +134,14 @@
     position: relative;
   }
 
-  .work-pill > span {
+  .work-pill:not(.board-pill) > span {
     display: none;
+  }
+
+  /* A project's header names its Board in a word, with what needs you. */
+  .work-pill.board-pill {
+    width: auto;
+    padding: 0 14px;
   }
 
   /* The busiest mark rides on the icon's corner instead of beside a word. */
@@ -117,6 +168,20 @@
 
   .conv-dock {
     padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+
+  /* With the keyboard up, the home indicator is under it: the composer sits right on the keys. */
+  [data-keyboard="open"] .conv-dock,
+  [data-keyboard="open"] .workbench {
+    padding-bottom: 8px;
+  }
+
+  [data-keyboard="open"] .menu-popover.is-sheet {
+    bottom: 8px;
+  }
+
+  .menu-popover.is-sheet {
+    max-height: min(calc(var(--app-height, 100dvh) * 0.72), 560px);
   }
 
   .conv-dock > .conv-column {
@@ -199,7 +264,7 @@
 
   .dialog {
     max-width: none !important;
-    max-height: calc(100dvh - 24px - env(safe-area-inset-top));
+    max-height: calc(var(--app-height, 100dvh) - 24px - env(safe-area-inset-top));
     border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
     padding-bottom: env(safe-area-inset-bottom);
     animation: sheet-up var(--duration-med) var(--ease-out);
@@ -227,7 +292,7 @@
   }
 
   .settings-layout {
-    height: calc(100dvh - 60px);
+    height: calc(var(--app-height, 100dvh) - 60px - env(safe-area-inset-top));
   }
 
   /* The Workbench is a sheet from the bottom: radius 28 on top, a grab handle, the same tabs. */
@@ -238,7 +303,7 @@
     right: 0;
     bottom: 0;
     width: 100%;
-    height: calc(100dvh - 48px - env(safe-area-inset-top));
+    height: calc(var(--app-height, 100dvh) - 48px - env(safe-area-inset-top));
     padding-top: 14px;
     padding-bottom: env(safe-area-inset-bottom);
     border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
@@ -312,5 +377,100 @@
   /* The title is a button (rename): tall enough to tap, still one line. */
   .conv-header .conv-title {
     min-height: var(--control-lg);
+  }
+}
+
+/* ==========================================================================
+   Touch screens have no hover. Every control that waits for a pointer to come
+   near shows here instead, or once its row is tapped (a tap focuses it).
+   ========================================================================== */
+@media (hover: none) {
+  /* The row menus in the sidebar: rename, delete, move. Without them a phone could not manage
+     a session or a folder at all. */
+  .session-more,
+  .workspace-actions,
+  .work-row-actions,
+  .memory-actions {
+    opacity: 1;
+  }
+
+  /* They sit where the time is; the time gives way, as it does under a pointer. */
+  .session-item:has(.session-more) .session-waited,
+  .work-row.has-actions .work-row-time {
+    visibility: hidden;
+  }
+
+  /* The close of every Workbench tab, not only the active one. */
+  .wb-tab-close,
+  .wb-subtab-close {
+    opacity: 1;
+  }
+
+  /* A picked image's remove button. */
+  .composer-thumb-remove {
+    opacity: 1;
+  }
+
+  /* A message shows its reaction button once tapped (messages take focus on tap); an open one stays. */
+  .reactable:focus-within > .reaction-picker {
+    opacity: 1;
+  }
+
+  /* The same for a project reply's Reply button: tap the message, then reply. A Reply under every
+     message would be a column of arrows. */
+  .main-message .turn-actions {
+    display: none;
+  }
+
+  .main-message:focus-within .turn-actions {
+    display: flex;
+  }
+}
+
+/* A message that took focus from a tap draws no ring; the keyboard still gets one. */
+.reactable:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* ==========================================================================
+   Phones: what a thumb meets in a conversation, a project and the sidebar
+   ========================================================================== */
+@media (max-width: 860px) {
+  :root,
+  [data-density="comfortable"] {
+    --nav-pill-h: 40px;
+  }
+
+  /* Copy, edit, retry under a turn: 40 instead of 32. */
+  .turn-action {
+    width: 40px;
+    height: 40px;
+  }
+
+  /* A project reply's own Reply button floats beside the message on a desk; on a phone that is
+     off the screen's edge, so it sits under the message instead. */
+  .main-message .turn-actions {
+    position: static;
+    margin: -4px 0 0 -8px;
+    transform: none;
+  }
+
+  .main-message .turn-actions .icon-button.tiny {
+    width: 40px;
+    height: 40px;
+  }
+
+  /* The close on a Workbench tab: 32 to hit, still a small cross. */
+  .wb-tab-close,
+  .wb-subtab-close {
+    width: 32px;
+    height: 32px;
+    margin-right: -6px;
+  }
+
+  /* Folded notes in a thread open with a tap anywhere on their line. */
+  .thread-brief-head,
+  .relay-note-head {
+    min-height: 40px;
   }
 }
