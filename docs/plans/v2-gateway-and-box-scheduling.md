@@ -352,6 +352,18 @@ streams and terminals are not repaired yet.
   local monotonic deadline (§2.3), which falls at least the margin before
   Postgres lets another node claim them.
 
+**As built (G6).** `SIGTERM` on an agent node calls `ownedKeys.drain()`:
+the node row is marked draining, keys it does not hold are refused (`421`),
+and a held key goes as soon as its workspace has no run, no working Project
+and no open request (daemon links do not count; their daemons redial). Idle
+Projects are unmounted even while watched. At `TNEGA_DRAIN_SECONDS` the
+process exits without closing the runs still going, so their turns read as
+interrupted and resume on the next owner, as after a crash; closing them
+would record a cancel instead. `tnega server deploy` still writes a single
+`--role all` Compose service; rolling restarts are the operator's loop over
+nodes. G5 (boxd network door, `box_host` capacity, egress policy over the
+internal API) is not built yet.
+
 ### 2.9 Security
 
 - Agent nodes have no public address. Their port listens only on the

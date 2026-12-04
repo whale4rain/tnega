@@ -2,7 +2,7 @@ import { accountsCapability, agentNodeCapability, ownedDaemonAdmit, agentNodeTls
 import { githubApiForge, githubApiLookup, hasProjectState, prepareThreadClone, threadCloneDir, threadCloneOwner, knownProjectWorkspaces, projectRoutineWakes } from '@tnega/project-host'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createServer as createTlsServer } from 'node:https'
-import { leaveWorkspace, workspaceBusy } from './ownership.js'
+import { drainNode, leaveWorkspace, workspaceBusy } from './ownership.js'
 import { RunFeeds } from './run-feed.js'
 import type { Duplex } from 'node:stream'
 import { isAbsolute, join, relative, resolve } from 'node:path'
@@ -255,6 +255,12 @@ export interface WebServer {
   url: string
   port: number
   close: () => Promise<void>
+  /**
+   * An agent node only: stop taking work and wait for what runs here, up to
+   * `deadlineMs` (default 10 minutes), before `close` (a deploy). Answers
+   * whether everything finished in time.
+   */
+  drain?: (options?: { deadlineMs?: number }) => Promise<boolean>
 }
 
 export async function startWebServer(
@@ -505,6 +511,7 @@ export async function startWebServer(
   return {
     url: `${agentNode ? 'https' : 'http'}://${host}:${actualPort}`,
     port: actualPort,
+    ...(owned ? { drain: (drainOptions?: { deadlineMs?: number }) => drainNode(context, owned, drainOptions) } : {}),
     close: async () => {
       await new Promise<void>((resolveClose, rejectClose) => {
         server.close(error => error ? rejectClose(error) : resolveClose())

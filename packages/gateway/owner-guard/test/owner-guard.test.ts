@@ -210,3 +210,37 @@ it('keeps the workspace a request names when it shares a claim a daemon started'
   expect(daemon.held && request.held && daemon.entry === request.entry).toBe(true)
   expect(request.held ? request.entry.workspace : undefined).toBe('/w')
 })
+
+it('drains: lets quiet keys go at once, keeps a busy one until its work ends, and takes nothing new', async () => {
+  const a = await node('a')
+  const keys = a.ctx.get('ownedKeys')
+  let busy = true
+  keys.keepWhile((_key, workspace) => busy && workspace === '/busy')
+  expect((await ask(a, 'acc', '/quiet')).status).toBe(200)
+  expect((await ask(a, 'acc', '/busy')).status).toBe(200)
+  // A daemon's link on a third key does not hold the drain up: its daemon dials again elsewhere.
+  let lost = 0
+  const held = await keys.hold('device:laptop', () => { lost++ })
+  expect(held.held).toBe(true)
+  const gone: GoneKey[] = []
+  keys.onGone(event => { gone.push(event) })
+
+  await keys.drain()
+  expect(keys.keys()).toEqual([ownerKey(new URL('http://x/api/s?workspace=%2Fbusy'), 'acc')])
+  expect(lost).toBe(1)
+  expect(gone.map(event => event.reason)).toEqual(['released', 'released'])
+  const [row] = (await db.query<{ draining: boolean }>(`select draining from lease_node where id = 'a'`)).rows
+  expect(row?.draining).toBe(true)
+  // Still serves the busy workspace; anything else goes elsewhere.
+  expect((await ask(a, 'acc', '/busy')).status).toBe(200)
+  expect((await ask(a, 'acc', '/quiet')).status).toBe(MISDIRECTED)
+  expect((await ask(a, 'acc', '/new')).status).toBe(MISDIRECTED)
+  expect(keys.drained).toBe(false)
+
+  busy = false
+  // The workspace's work ended: the next request on it lets it go instead of serving.
+  expect((await ask(a, 'acc', '/busy')).status).toBe(MISDIRECTED)
+  await keys.tick()
+  expect(keys.drained).toBe(true)
+  expect((await db.query(`select key from lease where node_id = 'a' and until > now()`)).rows).toEqual([])
+})

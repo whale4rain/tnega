@@ -308,8 +308,39 @@ async function start(args: readonly string[], io: ServerIo, env: NodeJS.ProcessE
   const dir = resolve(text(parsed, '--dir') ?? defaultServerDir(env))
   const role = await serverRole(dir, text(parsed, '--role'), env)
   const port = text(parsed, '--port')
-  const running = role === 'gateway' ? await startGateway(dir, parsed, port, io, env) : await startNode(dir, role, parsed, port, io, env)
-  await new Promise<void>(done => {
+  const running: Running = role === 'gateway'
+    ? await startGateway(dir, parsed, port, io, env)
+    : await startNode(dir, role, parsed, port, io, env)
+  const seconds = running.drain ? await drainSeconds(dir, env) : 0
+  await stopSignal()
+  if (running.drain) {
+    // An agent node finishes its runs first (a deploy), while the other nodes take new work.
+    io.err(`tnega server: draining for up to ${seconds} s; new work goes to the other nodes (interrupt again to stop now)\n`)
+    const draining = running.drain({ deadlineMs: seconds * 1000 }).catch((error: unknown) => {
+      io.err(`tnega server: could not drain (${error instanceof Error ? error.message : String(error)}); stopping\n`)
+      return true
+    })
+    const drained = await Promise.race([draining, stopSignal().then(() => false)])
+    if (!drained) {
+      io.err('tnega server: runs are still going; stopping without closing them, so the node that takes each workspace next picks its turn up\n')
+      // Closing would cancel those turns; leaving them open is what lets them resume elsewhere (as after a crash).
+      process.exit(0)
+    }
+  }
+  io.err('tnega server: stopping\n')
+  await running.close()
+  return 0
+}
+
+/** A started server: an agent node can also drain before it closes. */
+interface Running {
+  close(): Promise<void>
+  drain?: (options?: { deadlineMs?: number }) => Promise<boolean>
+}
+
+/** The next SIGINT or SIGTERM. */
+function stopSignal(): Promise<void> {
+  return new Promise<void>(done => {
     const stop = (): void => {
       process.off('SIGINT', stop)
       process.off('SIGTERM', stop)
@@ -318,9 +349,14 @@ async function start(args: readonly string[], io: ServerIo, env: NodeJS.ProcessE
     process.once('SIGINT', stop)
     process.once('SIGTERM', stop)
   })
-  io.err('tnega server: stopping\n')
-  await running.close()
-  return 0
+}
+
+/** How long an agent node waits for its runs when asked to stop: `TNEGA_DRAIN_SECONDS`, default 600. */
+async function drainSeconds(dir: string, env: NodeJS.ProcessEnv): Promise<number> {
+  const raw = env.TNEGA_DRAIN_SECONDS?.trim() || (await readServerEnv(dir)).TNEGA_DRAIN_SECONDS?.trim()
+  const seconds = raw ? Number(raw) : 600
+  if (!Number.isFinite(seconds) || seconds < 0) throw new CliError('TNEGA_DRAIN_SECONDS must be a number of seconds')
+  return seconds
 }
 
 /** `--role gateway`: the public edge, with the read-only database login and the gateway's certificate. */
@@ -345,7 +381,7 @@ function withoutDoor<T extends { gatewayListen?: unknown }>(spec: T): T {
 }
 
 /** `--role all` (one process, as before) or `--role agent` (behind gateways, on the private network only). */
-async function startNode(dir: string, role: 'agent' | 'all', parsed: Parsed, port: string | undefined, io: ServerIo, env: NodeJS.ProcessEnv): Promise<{ close(): Promise<void> }> {
+async function startNode(dir: string, role: 'agent' | 'all', parsed: Parsed, port: string | undefined, io: ServerIo, env: NodeJS.ProcessEnv): Promise<Running> {
   const loaded = await loadServerSettings(dir, env)
   const settings: ServerSettings = { ...loaded, host: text(parsed, '--host') ?? loaded.host, port: port ? Number(port) : loaded.port }
   // An agent node's door takes only certificates from the private CA, never plain HTTP.
