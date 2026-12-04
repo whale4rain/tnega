@@ -83,6 +83,7 @@ export function SettingsDialog({
   onOpenSession,
   initialSection,
   onServersChanged,
+  serverName,
 }: {
   config: ConfigSnapshot | undefined
   /** The open workspace, for the Context insights section. */
@@ -102,6 +103,8 @@ export function SettingsDialog({
   initialSection?: SectionId
   /** A server was linked, signed in or out, or removed in Settings → Servers. */
   onServersChanged?: () => void
+  /** The open workspace is on this linked server: host settings here are this computer's, not its. */
+  serverName?: string
 }) {
   const stored = config?.config
   const session = useAccount()
@@ -251,6 +254,9 @@ export function SettingsDialog({
       className="settings-panel"
       hidden={section !== id}
     >
+      {serverName && HOST_SECTIONS.has(id) && (
+        <div className="notice" role="note">These are this computer's settings. Sessions on {serverName} use {serverName}'s own.</div>
+      )}
       {children}
     </section>
   )

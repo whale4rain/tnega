@@ -552,7 +552,7 @@ export function Sidebar({
             <span className="server-note-name">{source.server.label}</span>
             <span className="server-note-state">{stateText(source.state)}</span>
             {source.state === 'signed-out' && onOpenServers && (
-              <button type="button" className="button ghost small" onClick={onOpenServers}>Sign in</button>
+              <button type="button" className="button ghost small" aria-label={`Sign in to ${source.server.label}`} onClick={onOpenServers}>Sign in</button>
             )}
           </div>
         ))}
@@ -802,7 +802,11 @@ function WorkspaceGroup({
             <div className="session-skeleton"><i /><i /></div>
           )}
           {!lists.loading && !query && lists.sessions.length === 0 && (
-            <p className="sidebar-empty">No sessions yet.</p>
+            <p className="sidebar-empty">
+              {server?.state === 'away' ? `Can't reach ${server.server.label} right now.`
+                : server?.state === 'signed-out' ? `Sign in to ${server.server.label} in Settings → Servers to see these sessions.`
+                : 'No sessions yet.'}
+            </p>
           )}
           {sessions.slice(0, limit).map(session => {
             const picked = selecting && isPicked(session.id)

@@ -66,6 +66,7 @@ export function App() {
   const localWorkspaces = savedWorkspaces && (defaultWorkspace && !savedWorkspaces.includes(defaultWorkspace) ? [...savedWorkspaces, defaultWorkspace] : savedWorkspaces)
   // Linked servers' workspaces list after this computer's, so their sessions sit in the same list.
   const [sources, setSources] = useState<ServerSource[]>([])
+  const [sourcesLoaded, setSourcesLoaded] = useState(false)
   const workspaces = useMemo(() => localWorkspaces && [...localWorkspaces, ...sources.flatMap(source => source.workspaces.filter(path => !localWorkspaces.includes(path)))], [localWorkspaces, sources])
   const [workspace, setWorkspace] = useStoredState<string>('tnega.workspace', '')
   const [sessions, setSessions] = useState<SessionSummary[]>([])
@@ -195,7 +196,10 @@ export function App() {
   }, [])
 
   const reloadSources = useCallback(() => {
-    void loadSources().then(setSources)
+    void loadSources().then(next => {
+      setSources(next)
+      setSourcesLoaded(true)
+    })
   }, [])
   useEffect(reloadSources, [reloadSources])
 
@@ -212,20 +216,22 @@ export function App() {
     loadServerHost(sourceId).then(next => { if (live) setRemote(current => ({ ...current, id: sourceId, host: next })) }, () => {})
     return () => { live = false }
   }, [sourceId, sourceReady])
-  // A server's workspace that is gone from its list (the server dropped it) gives way to this computer's default.
+  // A server's workspace whose server was removed, or that dropped it from its list, gives way to this computer's default.
   useEffect(() => {
-    if (!isRemoteWorkspace(workspace) || !source || source.state !== 'ready' || source.workspaces.includes(workspace)) return
-    setWorkspace(defaultWorkspace ?? localWorkspaces?.[0] ?? '')
-  }, [workspace, source, defaultWorkspace, localWorkspaces, setWorkspace])
+    if (!isRemoteWorkspace(workspace) || !sourcesLoaded || !localWorkspaces) return
+    if (source && (source.state !== 'ready' || source.workspaces.includes(workspace))) return
+    setWorkspace(defaultWorkspace ?? localWorkspaces[0] ?? '')
+  }, [workspace, source, sourcesLoaded, defaultWorkspace, localWorkspaces, setWorkspace])
+  const onServer = isRemoteWorkspace(workspace)
   const remoteHere = sourceId !== undefined && remote?.id === sourceId ? remote : undefined
-  const viewConfig = sourceId ? remoteHere?.config : config
+  // Never this computer's settings or features for a server's workspace, even before its server answers.
+  const viewConfig = onServer ? remoteHere?.config : config
   const setViewConfig = useCallback((next: ConfigSnapshot) => {
     if (sourceId) setRemote(current => current?.id === sourceId ? { ...current, config: next } : current)
-    else setConfig(next)
-  }, [sourceId])
+    else if (!isRemoteWorkspace(workspace)) setConfig(next)
+  }, [sourceId, workspace])
   const pageHost = useHost()
-  // A server's workspace offers only what reaches this computer; until its server answers, nothing machine-bound.
-  const viewHost: Host = sourceId ? remoteHere?.host ?? { server: true, features: { folderPicker: false, folderList: false, terminal: false, browser: false, signIn: true } } : pageHost
+  const viewHost: Host = onServer ? remoteHere?.host ?? { server: true, features: { folderPicker: false, folderList: false, terminal: false, browser: false, signIn: true } } : pageHost
 
   // When the desktop app fell back to this computer because the saved remote server could not be reached, say why once.
   useEffect(() => {
@@ -723,7 +729,7 @@ export function App() {
       )}
       </HostContext.Provider>
       <UpdatingOverlay updates={updates} />
-      {dialog === 'settings' &&<SettingsDialog config={config} workspace={workspace} sessionId={mode === 'sessions' ? selectedId : undefined} updates={updates} theme={theme} onThemeChange={setTheme} display={display} onDisplayChange={setDisplay} onClose={() => { setDialog(undefined); setSettingsSection(undefined) }} onSaved={setConfig} initialSection={settingsSection} onServersChanged={reloadSources} onOpenSession={session => {
+      {dialog === 'settings' &&<SettingsDialog config={config} workspace={workspace} sessionId={mode === 'sessions' ? selectedId : undefined} updates={updates} theme={theme} onThemeChange={setTheme} display={display} onDisplayChange={setDisplay} onClose={() => { setDialog(undefined); setSettingsSection(undefined) }} onSaved={setConfig} initialSection={settingsSection} onServersChanged={reloadSources} {...(source && onServer ? { serverName: source.server.label } : {})} onOpenSession={session => {
         setDialog(undefined)
         if (session.kind === 'thread' && session.projectId) openProject(session.projectId, session.threadId)
         else select(session.id)

@@ -95,6 +95,26 @@ function parseLink(value: unknown): ServerLink | undefined {
   }
 }
 
+function errorCode(error: unknown): unknown {
+  return error && typeof error === 'object' ? Reflect.get(error, 'code') : undefined
+}
+
+/**
+ * Windows briefly refuses a file another handle has open (a read overlapping
+ * a rename): try again a few times before giving up.
+ */
+function retrying<T>(work: () => T): T {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return work()
+    } catch (error) {
+      const code = errorCode(error)
+      if (attempt >= 5 || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES')) throw error
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 * (attempt + 1))
+    }
+  }
+}
+
 /**
  * The linked servers, in a file only this user can read (it holds their
  * tokens). Reads go to the file each time, so a second window or a CLI that
@@ -104,13 +124,22 @@ export class ServerLinkStore {
   constructor(readonly file: string) {}
 
   list(): ServerLink[] {
+    let text: string
     try {
-      const value: unknown = JSON.parse(readFileSync(this.file, 'utf8'))
-      const listed: unknown = value && typeof value === 'object' ? Reflect.get(value, 'servers') : undefined
-      return Array.isArray(listed) ? listed.map(parseLink).filter(link => link !== undefined) : []
+      text = retrying(() => readFileSync(this.file, 'utf8'))
+    } catch (error) {
+      // No file yet is no servers; any other failure must not be saved over as an empty list.
+      if (errorCode(error) === 'ENOENT') return []
+      throw error
+    }
+    let value: unknown
+    try {
+      value = JSON.parse(text)
     } catch {
       return []
     }
+    const listed: unknown = value && typeof value === 'object' ? Reflect.get(value, 'servers') : undefined
+    return Array.isArray(listed) ? listed.map(parseLink).filter(link => link !== undefined) : []
   }
 
   get(id: string): ServerLink | undefined {
@@ -127,7 +156,7 @@ export class ServerLinkStore {
     } catch {
       // Windows has no POSIX modes; the file is in the user's own profile.
     }
-    renameSync(temporary, this.file)
+    retrying(() => renameSync(temporary, this.file))
   }
 
   /** Link a server, or rename the one already linked at that origin. */

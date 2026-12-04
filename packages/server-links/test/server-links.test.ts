@@ -31,6 +31,7 @@ let remote: Listening
 let local: Listening
 let seen: Array<{ path: string; authorization?: string; cookie?: string; body?: string }>
 let revoked: boolean
+let closed: string[]
 
 /** A tnega server that wants a sign-in. */
 function fakeServer(req: IncomingMessage, res: ServerResponse): void {
@@ -57,6 +58,13 @@ function fakeServer(req: IncomingMessage, res: ServerResponse): void {
       setTimeout(() => { res.write('data: {"type":"two"}\n\n'); res.end() }, 20)
       return
     }
+    if (url.pathname === '/api/sessions/slow/runs') {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write('data: {"type":"one"}\n\n')
+      const later = setTimeout(() => { res.write('data: {"type":"late"}\n\n'); res.end() }, 2_600)
+      res.once('close', () => { clearTimeout(later); closed.push(url.pathname) })
+      return
+    }
     if (url.pathname === '/api/elsewhere') {
       res.writeHead(302, { location: 'https://evil.example/' })
       res.end()
@@ -70,6 +78,7 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'tnega-links-'))
   seen = []
   revoked = false
+  closed = []
   remote = await listen(fakeServer)
   root = new Context()
   await root.plugin(webServer)
@@ -195,4 +204,24 @@ it('takes https anywhere and http only on private networks', () => {
   expect(serverOrigin('tnega.example.com/path')).toBe('https://tnega.example.com')
   expect(serverOrigin('http://192.168.1.5:3080')).toBe('http://192.168.1.5:3080')
   expect(() => serverOrigin('http://tnega.example.com')).toThrow('https')
+})
+
+it('keeps a quiet stream open past the wait for an answer, and stops the server when the page leaves', async () => {
+  const id = await linkAndSignIn()
+  // connectTimeoutMs is 2 s here; the second event comes after 2.6 s.
+  const quiet = await call(`/api/remote/${id}/api/sessions/slow/runs?workspace=%2Fhome%2Fada`, { method: 'POST', body: '{}' })
+  expect(await quiet.text()).toBe('data: {"type":"one"}\n\ndata: {"type":"late"}\n\n')
+
+  const controller = new AbortController()
+  const left = await call(`/api/remote/${id}/api/sessions/slow/runs?workspace=%2Fhome%2Fada`, { method: 'POST', body: '{}', signal: controller.signal })
+  const reader = left.body!.getReader()
+  await reader.read()
+  controller.abort()
+  await expect.poll(() => closed.length, { timeout: 2_000 }).toBeGreaterThan(1)
+}, 10_000)
+
+it('never forwards the server\'s sign-in routes, and passes its security headers on', async () => {
+  const id = await linkAndSignIn()
+  expect(await call(`/api/remote/${id}/api/auth/codes`, { method: 'POST', body: '{}' }).then(response => response.status)).toBe(404)
+  expect(seen.some(entry => entry.path.startsWith('POST /api/auth/codes'))).toBe(false)
 })

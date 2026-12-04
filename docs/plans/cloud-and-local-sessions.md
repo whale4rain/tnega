@@ -33,7 +33,7 @@ tnega server (sign-in guard, Postgres, boxes)
 ```
 
 1. **Linked servers live in this computer's host** (`packages/server-links`,
-   mounted only when the host has no sign-in). The links and their client
+   mounted by `serverLinksCapability` only when the host has no sign-in). The links and their client
    device tokens are in `<tnega home>/servers.json`, mode 0600. Signing in
    calls the server's `POST /api/auth/session` with `token: true` and a device
    name (`tnega on <hostname>`), so the server lists this computer under
@@ -47,13 +47,15 @@ tnega server (sign-in guard, Postgres, boxes)
 3. **States.** The forwarder answers `401` + `x-tnega-remote: signed-out`
    before sign-in or when the server refuses the token (which it then
    forgets), and `502` + `x-tnega-remote: unreachable` when the server does
-   not answer within 15 s, redirects, or drops. It remembers the last
+   not answer within 15 s (reaching it, then its first answer once the request
+   is sent; uploads and quiet streams are not timed), redirects, or drops. It remembers the last
    `/api/workspaces` answer per server, which is what keeps offline groups.
 4. **Safety.** Only loopback requests reach `/api/servers` and `/api/remote/`
    (they act as the person on every linked server). Only `/api/` paths are
    forwarded, never pages (which would run on this host's origin) and never
-   `/api/auth/session` (a page must not sign this computer out or read a
-   token). `https://` is required except on private networks, as in the
+   `/api/auth/*` (the token must not mint other tokens or pairing codes, or
+   be signed out by a page). A 401 forgets the token only if it is still
+   the one that request used. `https://` is required except on private networks, as in the
    desktop Connection setting.
 
 ## Why this shape

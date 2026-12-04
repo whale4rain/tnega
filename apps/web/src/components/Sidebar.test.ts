@@ -402,6 +402,18 @@ it('lists a linked server\'s workspaces with the server\'s name and says when it
   expect(props.onSelectSession).toHaveBeenCalledWith(remote, 'r1')
   // A server with nothing to list says why and offers the sign-in.
   expect(view.getByText('Office')).toBeTruthy()
-  fireEvent.click(view.getByRole('button', { name: 'Sign in' }))
+  fireEvent.click(view.getByRole('button', { name: 'Sign in to Office' }))
   expect(onOpenServers).toHaveBeenCalled()
+})
+
+it('says a server is away instead of showing its group as empty', async () => {
+  const remote = '@s1:/home/ada'
+  vi.spyOn(api, 'sessions').mockRejectedValue(new Error('unreachable'))
+  vi.spyOn(projectApi, 'list').mockResolvedValue({ projects: [] })
+  const { view } = renderSidebar({
+    workspaces: ['/a', remote],
+    projects: [],
+    sources: [{ server: { id: 's1', label: 'Lab', url: 'https://lab.example', signIn: true, signedIn: true }, state: 'away', workspaces: [remote] }],
+  })
+  expect(await view.findByText("Can't reach Lab right now.")).toBeTruthy()
 })

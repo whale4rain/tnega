@@ -1,7 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { Readable } from 'node:stream'
+import { request as httpRequest } from 'node:http'
+import { request as httpsRequest } from 'node:https'
 import type { Context } from '@tnega/core'
 import { resolveTnegaHome } from '@tnega/home'
 import { errorMessage, isLoopbackAddress, readJsonBody, sendError, sendJson, type HttpMethod } from '@tnega/web-kit'
@@ -27,8 +28,9 @@ const DEFAULT_CONNECT_TIMEOUT_MS = 15_000
 /** Headers a forwarded request keeps; cookies and the host's own never cross. */
 const FORWARDED_REQUEST_HEADERS = ['accept', 'content-type', 'x-tnega-client', 'x-tnega-protocol', 'last-event-id']
 /** Headers a forwarded answer keeps; a server's cookie must not land on this host's origin. */
-const FORWARDED_RESPONSE_HEADERS = ['content-type', 'cache-control', 'content-disposition', 'last-modified', 'etag', 'retry-after']
+const FORWARDED_RESPONSE_HEADERS = ['content-type', 'content-length', 'cache-control', 'content-disposition', 'content-security-policy', 'x-content-type-options', 'last-modified', 'etag', 'retry-after']
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const
+
 
 /** A link with its token (and, signing out, who signed in) dropped. */
 function withoutToken(link: ServerLink, forgetLogin: boolean): ServerLink {
@@ -194,27 +196,62 @@ export const serverLinks = {
       sendError(res, status, message)
     }
 
-    async function forward(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+    /** Forget the token a refused request used; a newer one (signed in meanwhile) stays. */
+    const forgetToken = (id: string, token: string): void => {
+      store.update(id, current => current.token === token ? withoutToken(current, false) : current)
+    }
+
+    /** Remember the person's workspaces there, so its groups stay in the list while it is away. */
+    const rememberWorkspaces = (id: string, text: string): void => {
+      try {
+        const value: unknown = JSON.parse(text)
+        const listed: unknown = value && typeof value === 'object' ? Reflect.get(value, 'workspaces') : undefined
+        const fallback: unknown = value && typeof value === 'object' ? Reflect.get(value, 'defaultWorkspace') : undefined
+        if (!Array.isArray(listed)) return
+        const workspaces = listed.filter((item): item is string => typeof item === 'string')
+        store.update(id, current => ({ ...current, workspaces, ...(typeof fallback === 'string' && fallback ? { defaultWorkspace: fallback } : {}) }))
+      } catch {
+        // Not JSON: nothing to remember.
+      }
+    }
+
+    /**
+     * Pipe one request to the server and its answer back. Node's own client,
+     * not fetch: a run's stream may stay quiet for minutes (fetch would cut it
+     * after five), and `pipe` holds the server back while the page is slow.
+     * The wait that counts as "away" covers reaching the server and, once the
+     * request is fully sent, its first answer; not the upload itself.
+     */
+    function forward(req: IncomingMessage, res: ServerResponse, url: URL): void {
       if (!isLoopbackAddress(req.socket.remoteAddress)) {
         sendError(res, 403, 'linked servers are only reachable from this computer')
         return
       }
       const rest = url.pathname.slice(REMOTE_PREFIX.length)
       const slash = rest.indexOf('/')
-      const id = slash > 0 ? rest.slice(0, slash) : ''
+      const id = slash > 0 ? decodeURIComponent(rest.slice(0, slash)) : ''
       const path = slash > 0 ? rest.slice(slash) : ''
-      const link = id ? store.get(id) : undefined
+      let link: ServerLink | undefined
+      try {
+        link = id ? store.get(id) : undefined
+      } catch (error) {
+        sendError(res, 500, `Could not read the linked servers: ${errorMessage(error)}`)
+        return
+      }
       if (!link) {
         sendError(res, 404, 'No such server')
         return
       }
-      // Only the server's API: never its pages, which would run on this host's origin.
-      if (!path.startsWith('/api/') || path.startsWith('/api/auth/session') || path.includes('/../')) {
+      // Only the server's API: never its pages, which would run on this host's origin, and never
+      // its sign-in routes, where this computer's token could mint others or be signed out.
+      if (!path.startsWith('/api/') || path.startsWith('/api/auth/') || path.split('/').includes('..')) {
         sendError(res, 404, 'not found')
         return
       }
-      if (link.signIn && !link.token) {
-        refuse(res, 401, 'signed-out', `Sign in to ${link.label}`)
+      const label = link.label
+      const token = link.token
+      if (link.signIn && !token) {
+        refuse(res, 401, 'signed-out', `Sign in to ${label}`)
         return
       }
       const headers: Record<string, string> = {}
@@ -222,86 +259,81 @@ export const serverLinks = {
         const value = req.headers[name]
         if (typeof value === 'string') headers[name] = value
       }
-      if (link.token) headers.authorization = `Bearer ${link.token}`
+      const length = req.headers['content-length']
+      if (typeof length === 'string') headers['content-length'] = length
+      if (token) headers.authorization = `Bearer ${token}`
+      const target = new URL(`${link.url}${path}${url.search}`)
       const method = (req.method ?? 'GET').toUpperCase()
-      const hasBody = method !== 'GET' && method !== 'HEAD'
-      const controller = new AbortController()
-      const waiting = setTimeout(() => controller.abort(new Error('timed out')), connectTimeoutMs)
+      const send = target.protocol === 'https:' ? httpsRequest : httpRequest
+      const upstream = send(target, { method, headers })
+      let answered = false
+      let waiting: NodeJS.Timeout | undefined
+      const wait = (): void => {
+        clearTimeout(waiting)
+        waiting = setTimeout(() => upstream.destroy(new Error('timed out')), connectTimeoutMs)
+      }
+      // Reaching the server counts; then the upload runs untimed; then its first answer counts again.
+      wait()
+      upstream.once('socket', socket => {
+        const connected = (): void => clearTimeout(waiting)
+        if (socket.connecting) socket.once('connect', connected)
+        else connected()
+      })
+      upstream.once('finish', () => { if (!answered) wait() })
+      upstream.on('error', error => {
+        clearTimeout(waiting)
+        if (answered || res.headersSent) {
+          res.destroy()
+          return
+        }
+        if (!res.destroyed) refuse(res, 502, 'unreachable', `Can't reach ${label}: ${errorMessage(error)}`)
+      })
       // The page went away (a stream closed, a request cancelled): stop asking the server.
       res.once('close', () => {
-        if (!res.writableFinished) controller.abort()
-      })
-      let response: Response
-      try {
-        response = await doFetch(`${link.url}${path}${url.search}`, {
-          method,
-          headers,
-          ...(hasBody ? { body: Readable.toWeb(req), duplex: 'half' } : {}),
-          redirect: 'manual',
-          signal: controller.signal,
-        })
-      } catch (error) {
         clearTimeout(waiting)
-        if (res.destroyed) return
-        refuse(res, 502, 'unreachable', `Can't reach ${link.label}: ${errorMessage(controller.signal.reason ?? error)}`)
-        return
-      }
-      clearTimeout(waiting)
-      if (response.status >= 300 && response.status < 400) {
-        refuse(res, 502, 'unreachable', `${link.label} sent the request elsewhere; link that address instead`)
-        return
-      }
-      if (response.status === 401 && link.signIn) {
-        // The server no longer takes this token (revoked, expired): forget it so the list asks again.
-        store.update(link.id, current => withoutToken(current, false))
-        await response.body?.cancel().catch(() => undefined)
-        refuse(res, 401, 'signed-out', `Sign in to ${link.label} again`)
-        return
-      }
-      if (method === 'GET' && path === '/api/workspaces' && response.ok) {
-        // Remember the person's workspaces there, so its groups stay in the list while it is away.
-        const text = await response.text()
-        try {
-          const value: unknown = JSON.parse(text)
-          const listed: unknown = value && typeof value === 'object' ? Reflect.get(value, 'workspaces') : undefined
-          const fallback: unknown = value && typeof value === 'object' ? Reflect.get(value, 'defaultWorkspace') : undefined
-          if (Array.isArray(listed)) {
-            const workspaces = listed.filter((item): item is string => typeof item === 'string')
-            store.update(link.id, current => ({ ...current, workspaces, ...(typeof fallback === 'string' && fallback ? { defaultWorkspace: fallback } : {}) }))
-          }
-        } catch {
-          // Not JSON: pass it on as it came.
+        if (!res.writableFinished) upstream.destroy()
+      })
+      upstream.on('response', response => {
+        answered = true
+        clearTimeout(waiting)
+        const status = response.statusCode ?? 502
+        if (status >= 300 && status < 400) {
+          response.resume()
+          refuse(res, 502, 'unreachable', `${label} sent the request elsewhere; link that address instead`)
+          return
         }
-        res.writeHead(response.status, { 'content-type': response.headers.get('content-type') ?? 'application/json' })
-        res.end(text)
-        return
-      }
-      const out: Record<string, string> = {}
-      for (const name of FORWARDED_RESPONSE_HEADERS) {
-        const value = response.headers.get(name)
-        if (value !== null) out[name] = value
-      }
-      res.writeHead(response.status, out)
-      if (!response.body) {
-        res.end()
-        return
-      }
-      // Streams (a run's events) flush each piece as it arrives.
-      res.flushHeaders()
-      const reader = response.body.getReader()
-      try {
-        for (;;) {
-          const { done, value } = await reader.read()
-          if (done) break
-          if (!res.write(value)) await new Promise<void>(resolveDrain => res.once('drain', () => resolveDrain()))
-          if (res.destroyed) break
+        if (status === 401 && token) {
+          // The server no longer takes this token (revoked, expired): forget it so the list asks again.
+          response.resume()
+          forgetToken(id, token)
+          refuse(res, 401, 'signed-out', `Sign in to ${label} again`)
+          return
         }
-      } catch {
-        // The server or the page went away mid-stream; end what was sent.
-      } finally {
-        reader.releaseLock()
-        if (!res.destroyed) res.end()
-      }
+        const out: Record<string, string> = {}
+        for (const name of FORWARDED_RESPONSE_HEADERS) {
+          const value = response.headers[name]
+          if (typeof value === 'string') out[name] = value
+        }
+        if (method === 'GET' && path === '/api/workspaces' && status === 200) {
+          const chunks: Buffer[] = []
+          response.on('data', (chunk: Buffer) => chunks.push(chunk))
+          response.on('end', () => {
+            const text = Buffer.concat(chunks).toString('utf8')
+            rememberWorkspaces(id, text)
+            res.writeHead(status, out)
+            res.end(text)
+          })
+          response.on('error', () => res.destroy())
+          return
+        }
+        res.writeHead(status, out)
+        // Streams (a run's events) flush each piece as it arrives.
+        res.flushHeaders()
+        response.pipe(res)
+        response.on('error', () => res.destroy())
+      })
+      if (method === 'GET' || method === 'HEAD') upstream.end()
+      else req.pipe(upstream)
     }
   },
 }

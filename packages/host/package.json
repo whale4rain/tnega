@@ -54,7 +54,6 @@
     "@tnega/user-questions": "workspace:*",
     "@tnega/web-kit": "workspace:*",
     "@tnega/workspace-files": "workspace:*",
-    "@tnega/server-links": "workspace:*",
     "@tnega/workspace-prompt": "workspace:*"
   },
   "devDependencies": {

@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useLayoutEffect, useRef, useSta
 import { createPortal } from 'react-dom'
 import { desktopFiles, fileManagerName } from '../lib/desktop-files'
 import { absolutePath, fileOpenKind } from '../lib/file-open'
+import { isRemoteWorkspace } from '@tnega/client/remote'
 import { useDismiss } from '../lib/hooks'
 import type { MenuItem } from './Menu'
 
@@ -43,7 +44,8 @@ export function fileMenuItems(path: string, actions: FileActions, copy: (text: s
   if (edit && (kind === 'markdown' || (kind === 'page' && actions.browser === true))) {
     items.push({ key: 'edit', label: 'Edit in Files', icon: <FileCode size={14} />, onSelect: () => edit(path) })
   }
-  if (desktop && workspace) {
+  // A linked server's files are on the server, not here: no default app or file manager.
+  if (desktop && workspace && !isRemoteWorkspace(workspace)) {
     if (items.length) items.push('separator')
     items.push(
       { key: 'external', label: 'Open with default app', icon: <ExternalLink size={14} />, onSelect: () => void desktop.open(workspace, path) },
