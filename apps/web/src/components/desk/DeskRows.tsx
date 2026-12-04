@@ -34,7 +34,7 @@ export function DeskWorkRow({ view, data }: { view: DeskWorkView; data: DeskData
       <span className={`desk-light ${light}`} role="img" aria-label={stageLabel(view)} />
       <div className="desk-row-body">
         <a className="desk-row-title" href={deskHash({ page: 'work', workId: view.work.id })}>{view.work.title}</a>
-        <div className="desk-row-line">{rowLine(view)}</div>
+        <div className="desk-row-line clamp" title={rowLine(view)}>{rowLine(view)}</div>
         {pulls.map(pull => (
           <div key={pull.id} className="desk-git">
             <GitPullRequest size={16} aria-hidden />
