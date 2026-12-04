@@ -391,6 +391,8 @@ export const deskStorePg = {
   name: 'desk-store-pg',
   async apply(ctx: Context, config: DeskStorePgConfig): Promise<void> {
     const pool = config.sql ? undefined : new pg.Pool({ connectionString: config.url, max: 4 })
+    // An idle connection that Postgres closes must not crash the server; the pool reconnects on the next query.
+    pool?.on('error', error => console.warn(`[desk-store-pg] lost an idle Postgres connection: ${error.message}`))
     const sql = config.sql ?? (pool ? poolClient(pool) : undefined)
     if (!sql) throw new TypeError('desk-store-pg needs a url or a sql client')
     try {
