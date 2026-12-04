@@ -157,3 +157,28 @@ describe('accounts on Postgres', () => {
     expect((await accounts.listAccounts()).every(entry => entry.login)).toBe(true)
   })
 })
+
+describe('failed sign-ins (§4.6)', () => {
+  it('locks an address out after its failures, counted across every server process on the database', async () => {
+    const limit = { failures: 3, windowMs: 60_000, lockMs: 60_000 }
+    const other = new Context()
+    await other.plugin(accountsPg, { sql: db })
+    const second = other.get('accounts')
+    await accounts.recordFailure('198.51.100.7', limit)
+    await second.recordFailure('198.51.100.7', limit)
+    expect(await accounts.failureWait('198.51.100.7')).toBe(0)
+    await accounts.recordFailure('198.51.100.7', limit)
+    // Locked on both processes, and only that address.
+    expect(await second.failureWait('198.51.100.7')).toBeGreaterThan(55_000)
+    expect(await second.failureWait('198.51.100.8')).toBe(0)
+    // A success forgets failures, but never lifts a lockout early.
+    await accounts.clearFailures('198.51.100.7')
+    expect(await accounts.failureWait('198.51.100.7')).toBeGreaterThan(55_000)
+    await second.recordFailure('198.51.100.9', limit)
+    await second.clearFailures('198.51.100.9')
+    await second.recordFailure('198.51.100.9', limit)
+    await second.recordFailure('198.51.100.9', limit)
+    expect(await second.failureWait('198.51.100.9')).toBe(0)
+    await other.fiber.dispose()
+  })
+})

@@ -161,7 +161,8 @@ a shell or page on the server would not be where the agent works.
   header, which a page on another site cannot send: without it the answer is
   `403` before the token is looked at; with it and no token, `401`.
 - Five failed sign-ins or code exchanges a minute from one address lock it out
-  for five minutes.
+  for five minutes. The count is kept in Postgres, so it holds across every
+  agent node behind your gateways.
 - Members reach only the workspace routes, and only with a folder inside their
   own; a link that leads out of it is refused. They cannot turn the sandbox
   off: in their folder `bypass` acts as `workspace-write`, and a command the

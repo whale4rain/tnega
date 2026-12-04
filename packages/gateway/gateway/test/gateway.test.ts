@@ -308,3 +308,20 @@ it('keeps the person behind a trusted proxy as the address nodes rate-limit, not
   // Someone else behind the same proxy is not locked out.
   expect((await attempt('203.0.113.2')).status).toBe(401)
 })
+
+it('locks out a client after its failures whichever agent node each attempt reaches', async () => {
+  await agentNode('a')
+  await agentNode('b')
+  const base = await startGateway(0, { trustProxy: true })
+  const statuses: number[] = []
+  for (let tries = 0; tries < 6; tries++) {
+    const response = await fetch(`${base}/api/auth/session`, {
+      method: 'POST',
+      headers: { 'x-tnega-client': '1', 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.50' },
+      body: JSON.stringify({ login: 'owner', password: 'wrong password' }),
+    })
+    statuses.push(response.status)
+  }
+  // Five failures, shared by both nodes through the database, then the lockout.
+  expect(statuses).toEqual([401, 401, 401, 401, 401, 429])
+})
