@@ -21,7 +21,7 @@ import { errorText, folderName, useStoredState, useTheme } from './lib/hooks'
 import { useDisplay } from './lib/display'
 import { isDesktopChrome, useDesktopChrome, windowControlsSide } from './lib/desktop-chrome'
 import { desktopConnections } from './lib/desktop-connections'
-import { useBackLayer } from './lib/back-layers'
+import { noteAppUrl, useBackLayer } from './lib/back-layers'
 import { useHeldWhileClosing, useMediaQuery, usePanelMotion, WORKBENCH_OVERLAY_QUERY } from './lib/panels'
 import { useDesktopUpdates } from './lib/desktop-updates'
 import { UpdatingOverlay } from './components/UpdateButton'
@@ -59,6 +59,7 @@ function setHash(hash: string): void {
   if (location.hash !== hash && !(hash === '' && location.hash === '')) {
     // Keep the entry's state: an open sheet's Back guard (lib/back-layers.ts) lives there.
     history.replaceState(history.state, '', `${location.pathname}${location.search}${hash}`)
+    noteAppUrl(location.href)
   }
 }
 
@@ -232,7 +233,8 @@ export function App() {
         const linked = sessionFromHash()
         if (linked && !result.sessions.some(s => s.id === linked)) {
           setSelectedId(undefined)
-          history.replaceState(null, '', `${location.pathname}${location.search}`)
+          history.replaceState(history.state, '', `${location.pathname}${location.search}`)
+          noteAppUrl(location.href)
           void noticeDialog(
             'Session not in this folder',
             `${folderName(workspace)} has no session ${linked}. It may belong to another workspace: switch to that folder in the sidebar to open it.`,

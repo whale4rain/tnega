@@ -90,3 +90,15 @@ export function trackViewport(
     delete root.dataset.keyboard
   }
 }
+
+/**
+ * Where `position: fixed` measures from. On a phone the body carries a transform (phone.css), so it
+ * is the containing block of every fixed layer and may sit `--vv-top` below the window's top while
+ * the keyboard is up. A popup placed at a control's `getBoundingClientRect()` subtracts this.
+ */
+export function fixedOrigin(): { x: number; y: number } {
+  if (typeof document === 'undefined' || !document.body) return { x: 0, y: 0 }
+  if (getComputedStyle(document.body).transform === 'none') return { x: 0, y: 0 }
+  const box = document.body.getBoundingClientRect()
+  return { x: box.left, y: box.top }
+}

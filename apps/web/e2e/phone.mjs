@@ -229,6 +229,17 @@ try {
       await page.goBack()
       await waitFor(async () => (await page.getByRole('dialog').count()) === 0, 'Back closes the dialog')
       assert.equal(page.url(), before)
+      // A menu item that opens a dialog: the menu's step comes off once, the dialog's goes on.
+      await page.locator('.header-more').tap()
+      await page.getByRole('menuitem', { name: 'Delete session' }).tap()
+      const confirm = page.getByRole('dialog')
+      await confirm.waitFor()
+      await delay(150)
+      assert.equal(page.url(), before)
+      await page.goBack()
+      await waitFor(async () => (await page.getByRole('dialog').count()) === 0, 'Back closes the confirm')
+      assert.equal(page.url(), before)
+      await page.getByText('Done. See', { exact: false }).first().waitFor()
       // A sheet closed by its own button leaves no extra step behind.
       await page.getByRole('button', { name: /^Session settings:/ }).tap()
       const dialog = page.getByRole('dialog', { name: 'Session settings' })

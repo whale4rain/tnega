@@ -24,6 +24,10 @@ let nextId = 1
 let listening = false
 /** Set while we step back ourselves, so our own popstate closes nothing. */
 let stepping: { url: string } | undefined
+/** The URL the app last set (it moves with `replaceState`, onto the guard entry while one is on top). */
+let appUrl: string | undefined
+/** history.length when the guard went on: a popstate that changed it was a link, not Back. */
+let guardLength = 0
 
 function hasGuard(): boolean {
   const state: unknown = history.state
@@ -34,32 +38,55 @@ function pushGuard() {
   // While our own step back is under way the guard still looks present; the step re-adds it.
   if (stepping) return
   if (!hasGuard()) history.pushState({ [GUARD]: true }, '', location.href)
+  guardLength = history.length
+  appUrl = location.href
+}
+
+/** The app moved to `url` in place (App's setHash). Back keeps it instead of the older entry's. */
+export function noteAppUrl(url: string) {
+  appUrl = url
+}
+
+/** Back over the guard lands on the entry below it, which may hold an older hash: put the app's back. */
+function restoreAppUrl(url: string | undefined) {
+  if (url && location.href !== url) history.replaceState(history.state, '', url)
 }
 
 function onPopState() {
   if (stepping) {
-    // Our own step back: the entry under the guard may hold an older hash. Put back the one the
-    // app had moved to, before its hashchange listener reads it.
+    // Our own step back. Do it before the app's hashchange listener reads the hash.
     const { url } = stepping
     stepping = undefined
-    if (location.href !== url) history.replaceState(history.state, '', url)
+    restoreAppUrl(url)
     // A layer opened while we stepped (React mounts effects twice in development) needs its guard.
     if (layers.length > 0) pushGuard()
     return
   }
-  const top = layers.pop()
-  if (!top) return
-  if (layers.length > 0) pushGuard()
+  // A fragment link adds an entry; that is navigation inside the page, not Back.
+  if (layers.length === 0 || history.length !== guardLength) return
+  const url = appUrl ?? location.href
+  restoreAppUrl(url)
+  const top = layers[layers.length - 1]!
+  // The layer stays until it really closes: a dialog may refuse (unsaved changes) and ask first.
+  // Its guard goes back on now, and its own cleanup steps off it when it unmounts.
+  pushGuard()
   top.close()
+}
+
+/** A link that moved the hash: that is where the app is now, and where Back's count starts. */
+function onHashChange() {
+  appUrl = location.href
+  if (layers.length > 0) guardLength = history.length
 }
 
 function listen() {
   if (listening) return
   listening = true
   window.addEventListener('popstate', onPopState)
+  window.addEventListener('hashchange', onHashChange)
 }
 
-/** Open a layer; returns how to remove it when it closed some other way. */
+/** Open a layer; returns how to remove it when it closed (by Back or any other way). */
 export function openLayer(close: () => void): () => void {
   listen()
   const layer: Layer = { id: nextId++, close }
@@ -67,21 +94,36 @@ export function openLayer(close: () => void): () => void {
   pushGuard()
   return () => {
     const index = layers.findIndex(entry => entry.id === layer.id)
-    // Already taken off by a Back: nothing to undo.
     if (index < 0) return
     layers.splice(index, 1)
-    if (layers.length === 0 && hasGuard()) {
-      stepping = { url: location.href }
+    if (layers.length === 0 && hasGuard() && !stepping) {
+      stepping = { url: appUrl ?? location.href }
       history.back()
     }
   }
+}
+
+/**
+ * A reload with a sheet open leaves its guard entry as the current one; nothing is open now, so
+ * step off it, keeping the URL, and the first Back leaves as it should.
+ */
+export function dropStaleGuard() {
+  if (layers.length > 0 || !hasGuard() || stepping) return
+  listen()
+  stepping = { url: location.href }
+  history.back()
 }
 
 /** For tests: forget every layer and the listener. */
 export function resetLayers() {
   layers.length = 0
   stepping = undefined
-  if (listening) window.removeEventListener('popstate', onPopState)
+  appUrl = undefined
+  guardLength = 0
+  if (listening) {
+    window.removeEventListener('popstate', onPopState)
+    window.removeEventListener('hashchange', onHashChange)
+  }
   listening = false
 }
 
