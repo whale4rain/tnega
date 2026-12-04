@@ -210,7 +210,12 @@ export const accountsRoutes = {
         await accounts.clearFailures(from)
         return result
       } catch (error) {
-        if (error instanceof AccountError && (error.code === 'BAD_CREDENTIALS' || error.code === 'CODE_INVALID')) await accounts.recordFailure(from, rateLimit)
+        if (error instanceof AccountError && (error.code === 'BAD_CREDENTIALS' || error.code === 'CODE_INVALID')) {
+          // A count that could not be kept must not turn the person's 401 into a 500.
+          await accounts.recordFailure(from, rateLimit).catch((failure: unknown) => {
+            console.warn('[tnega] could not count a failed sign-in:', failure)
+          })
+        }
         throw error
       }
     }

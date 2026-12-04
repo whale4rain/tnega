@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,7 +12,7 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close()
 })
 
-async function setup(options: { hold?: Promise<void> } = {}) {
+async function setup(options: { hold?: Promise<void>; reply?: (call: number) => string } = {}) {
   const workspace = await mkdtemp(join(tmpdir(), 'tnega-recovery-web-'))
   cleanup.push(() => rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
   const requests: Array<{ messages: Array<{ role: string; content?: string }> }> = []
@@ -25,6 +25,7 @@ async function setup(options: { hold?: Promise<void> } = {}) {
         await options.hold
       }
       res.writeHead(200, { 'content-type': 'text/event-stream' })
+      if (options.reply && !body.includes('Name this Session')) return res.end(options.reply(requests.length))
       res.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: 'picked up' }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`)
     })
   })
@@ -36,9 +37,10 @@ async function setup(options: { hold?: Promise<void> } = {}) {
   await writeFile(configFile, JSON.stringify({ apiKey: 'test', model: 'mock-model', protocol: 'openai', baseUrl: `http://127.0.0.1:${address.port}/v1` }))
   const server = await startWebServer({ port: 0, configFile })
   cleanup.push(server.close)
-  const call = (path: string, body?: unknown) => fetch(`${server.url}${path}?workspace=${encodeURIComponent(workspace)}`, {
+  const call = (path: string, body?: unknown, signal?: AbortSignal) => fetch(`${server.url}${path}?workspace=${encodeURIComponent(workspace)}`, {
     ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
     headers: { 'x-tnega-client': '1', 'content-type': 'application/json' },
+    ...(signal ? { signal } : {}),
   })
   const { session } = await (await call('/api/sessions', {})).json() as { session: { id: string } }
   return { workspace, requests, call, session }
@@ -133,4 +135,43 @@ it('streams the rest of a run in flight to a client that attaches', async () => 
   expect(rest).toContain('picked up')
   expect(frameTypes(rest).at(-1)).toBe('done')
   expect(requests).toHaveLength(1)
+})
+
+it('shows an attaching client the approval its run still waits for, and takes the answer there', async () => {
+  const toolCall = `data: ${JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'write_file', arguments: JSON.stringify({ path: 'note.txt', content: 'hello' }) } }] }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] })}\n\ndata: [DONE]\n\n`
+  const text = `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: 'written' }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`
+  const { workspace, call, session } = await setup({ reply: count => count === 1 ? toolCall : text })
+  const firstClient = new AbortController()
+  const response = await call(`/api/sessions/${session.id}/runs`, { prompt: 'write a note' }, firstClient.signal)
+  const reader = response.body?.getReader()
+  let seen = ''
+  while (reader && !seen.includes('approval/request')) {
+    const { done, value } = await reader.read()
+    if (done) break
+    seen += new TextDecoder().decode(value)
+  }
+  const approvalId = /"id":"([^"]+)"/.exec(seen.slice(seen.indexOf('event: approval/request')))?.[1]
+  expect(approvalId).toBeDefined()
+  // The client that started the run goes away; another attaches.
+  firstClient.abort()
+  await new Promise(resolve => setTimeout(resolve, 100))
+  const attached = await call(`/api/sessions/${session.id}/attach`, {})
+  const rest = attached.body?.getReader()
+  let later = ''
+  while (rest && !later.includes('approval/request')) {
+    const { done, value } = await rest.read()
+    if (done) break
+    later += new TextDecoder().decode(value)
+  }
+  expect(later).toContain(approvalId)
+  const decided = await call(`/api/sessions/${session.id}/approvals/${approvalId}`, { allow: true })
+  expect(decided.status).toBe(200)
+  while (rest) {
+    const { done, value } = await rest.read()
+    if (done) break
+    later += new TextDecoder().decode(value)
+  }
+  expect(frameTypes(later).at(-1)).toBe('done')
+  expect(later).toContain('written')
+  expect(await readFile(join(workspace, 'note.txt'), 'utf8')).toBe('hello')
 })

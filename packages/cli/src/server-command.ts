@@ -308,10 +308,11 @@ async function start(args: readonly string[], io: ServerIo, env: NodeJS.ProcessE
   const dir = resolve(text(parsed, '--dir') ?? defaultServerDir(env))
   const role = await serverRole(dir, text(parsed, '--role'), env)
   const port = text(parsed, '--port')
+  // Read before the server starts: a bad value must not leave it running with no way to stop.
+  const seconds = role === 'gateway' ? 0 : await drainSeconds(dir, env)
   const running: Running = role === 'gateway'
     ? await startGateway(dir, parsed, port, io, env)
     : await startNode(dir, role, parsed, port, io, env)
-  const seconds = running.drain ? await drainSeconds(dir, env) : 0
   await stopSignal()
   if (running.drain) {
     // An agent node finishes its runs first (a deploy), while the other nodes take new work.

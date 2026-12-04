@@ -563,7 +563,8 @@ export function Conversation({
           if (reason instanceof ApiError && reason.status !== 409 && reason.status < 500) break
         }
       }
-      natural = !failed && stopRequested.current !== id
+      // A stream whose end never arrived did not finish on its own, as far as this view knows.
+      natural = !failed && stopRequested.current !== id && (ended || !received)
     } catch (reason) {
       if (!controller.signal.aborted) setError(errorText(reason))
     } finally {

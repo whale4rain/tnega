@@ -36,6 +36,10 @@ async function node(id: string, config: OwnerGuardConfig = {}): Promise<Node> {
     return false
   })
   await ctx.plugin(ownerGuard, { renewMs: 60_000, ...config })
+  web.register({ kind: 'exact', method: 'GET', path: '/api/watch', handler: (_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.write(': open\n\n')
+  } })
   web.register({ kind: 'prefix', method: '*', path: '/api/', handler: (_req, res) => sendJson(res, 200, { node: id }) })
   const server: Server = createServer((req, res) => {
     void (async () => {
@@ -243,4 +247,16 @@ it('drains: lets quiet keys go at once, keeps a busy one until its work ends, an
   await keys.tick()
   expect(keys.drained).toBe(true)
   expect((await db.query(`select key from lease where node_id = 'a' and until > now()`)).rows).toEqual([])
+})
+
+it('drains past a window watching a workspace, and ends its stream so it reconnects elsewhere', async () => {
+  const a = await node('a')
+  const keys = a.ctx.get('ownedKeys')
+  const watch = await fetch(`${a.base}/api/watch?workspace=%2Fwatched`, { headers: { 'x-account': 'acc', accept: 'text/event-stream' } })
+  expect(watch.status).toBe(200)
+  const reading = watch.text().then(() => 'ended', () => 'cut')
+  expect(keys.keys()).toHaveLength(1)
+  await keys.drain()
+  expect(keys.drained).toBe(true)
+  expect(await reading).toMatch(/ended|cut/)
 })

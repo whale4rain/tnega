@@ -1,3 +1,4 @@
+import type { IncomingMessage } from 'node:http'
 import { Service, type Context } from '@tnega/core'
 import { MISDIRECTED, OWNER_HEADER, ownerKey } from '@tnega/gateway-routing'
 import { LEASE_RENEW_MS, type LeaseGrant, type LeaseService } from '@tnega/leases'
@@ -160,14 +161,12 @@ export class OwnedKeys extends Service {
   }
 
   /**
-   * Hold `key` for a connection that lasts (a daemon's link, v2 gateway
-   * §2.6): claimed, kept while it is open, and `lost` runs if this node stops
-   * owning the key first, so the connection can end and redial its new owner.
+   * Mark a connection that lasts on a held key (a watching stream, a
+   * daemon's link) open until the returned function runs. A draining node
+   * does not wait for it, and `lost` runs if this node stops owning the key
+   * first, so the connection can end and reconnect to the new owner.
    */
-  async hold(key: string, lost: () => void, workspace?: string): Promise<{ held: true; release(): void } | { held: false; owner?: string }> {
-    const claimed = await this.claim(key, workspace)
-    if (!claimed.held) return claimed
-    const entry = claimed.entry
+  lasting(key: string, entry: Held, lost: () => void): () => void {
     const done = this.open(entry)
     entry.holds++
     let released = false
@@ -176,16 +175,24 @@ export class OwnedKeys extends Service {
       off()
       lost()
     })
-    return {
-      held: true,
-      release: () => {
-        if (released) return
-        released = true
-        entry.holds--
-        off()
-        done()
-      },
+    return () => {
+      if (released) return
+      released = true
+      entry.holds--
+      off()
+      done()
     }
+  }
+
+  /**
+   * Hold `key` for a connection that lasts (a daemon's link, v2 gateway
+   * §2.6): claimed, kept while it is open, and `lost` runs if this node stops
+   * owning the key first, so the connection can end and redial its new owner.
+   */
+  async hold(key: string, lost: () => void, workspace?: string): Promise<{ held: true; release(): void } | { held: false; owner?: string }> {
+    const claimed = await this.claim(key, workspace)
+    if (!claimed.held) return claimed
+    return { held: true, release: this.lasting(key, claimed.entry, lost) }
   }
 
   private drop(key: string, reason: GoneKey['reason']): void {
@@ -274,6 +281,12 @@ export class OwnedKeys extends Service {
   }
 }
 
+/** A GET that streams events (a Project window, a terminal): it lasts as long as someone watches. */
+function watchStream(req: IncomingMessage): boolean {
+  const accept = req.headers.accept
+  return req.method === 'GET' && typeof accept === 'string' && accept.includes('text/event-stream')
+}
+
 /** Mount on an agent node, after sign-in: `await ctx.plugin(ownerGuard, {})`. */
 export const ownerGuard = {
   name: 'owner-guard',
@@ -290,7 +303,13 @@ export const ownerGuard = {
         res.end(JSON.stringify({ error: 'another node serves this workspace', ...(claimed.owner ? { owner: claimed.owner } : {}) }))
         return true
       }
-      res.once('close', keys.open(claimed.entry))
+      if (watchStream(req)) {
+        // A window watching the workspace (a Project's events, a terminal) reconnects anywhere:
+        // it never keeps a draining node, and it ends when this node lets the key go.
+        res.once('close', keys.lasting(key, claimed.entry, () => res.destroy()))
+      } else {
+        res.once('close', keys.open(claimed.entry))
+      }
       return false
     }), 'owner-guard/guard')
     const renewMs = config.renewMs ?? LEASE_RENEW_MS

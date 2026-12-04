@@ -247,13 +247,12 @@ export const gateway = {
       let wait = 250
       let named: string | undefined
       while (!res.destroyed && performance.now() < deadline) {
-        if (!named) {
-          // Nothing but a comment: it keeps the caller's connection (and any proxy before it) open.
-          res.write(': reconnecting\n\n')
-          await new Promise(resolve => setTimeout(resolve, wait))
-          wait = Math.min(wait * 2, 2_000)
-          if (res.destroyed) return
-        }
+        // Nothing but a comment: it keeps the caller's connection (and any proxy before it) open.
+        res.write(': reconnecting\n\n')
+        // The owner a node named is asked at once; anyone else after a growing pause.
+        await new Promise(resolve => setTimeout(resolve, named ? 50 : wait))
+        if (!named) wait = Math.min(wait * 2, 2_000)
+        if (res.destroyed) return
         cachedNodes = undefined
         const node = named ? servingNodes(await nodes()).find(entry => entry.id === named) ?? await target(key) : await target(key)
         named = undefined

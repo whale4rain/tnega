@@ -13,6 +13,27 @@ interface Feed {
 
 export class RunFeeds {
   private readonly feeds = new Map<string, Feed>()
+  private readonly turns = new Map<string, Promise<unknown>>()
+
+  /** Run `work` for `key` after any earlier work for it: two attaches never pick one turn up twice. */
+  async serial<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const before = this.turns.get(key)
+    const mine = (async () => {
+      await before?.catch(() => undefined)
+      return await work()
+    })()
+    this.turns.set(key, mine)
+    try {
+      return await mine
+    } finally {
+      if (this.turns.get(key) === mine) this.turns.delete(key)
+    }
+  }
+
+  /** Whether anyone follows the run under `key` now. */
+  watching(key: string): boolean {
+    return (this.feeds.get(key)?.listeners.size ?? 0) > 0
+  }
 
   /** A run started under `key`: publish its frames with the returned function. */
   open(key: string): { publish(frame: RunFrame): void; close(): void } {
@@ -39,7 +60,7 @@ export class RunFeeds {
 
   /**
    * Follow the run under `key` from now on. Undefined when no run is in
-   * flight here. `ended` runs once, when the run closes.
+   * flight here. `ended` runs once, when the run sends its last frame or closes.
    */
   watch(key: string, listener: (frame: RunFrame) => void, ended: () => void): (() => void) | undefined {
     const feed = this.feeds.get(key)
