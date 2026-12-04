@@ -38,6 +38,7 @@ import {
   type TopicState,
   type TopicRef,
   type Work,
+  type WebhookAnswer,
   type WorkView,
 } from '@tnega/desk'
 import { DEFAULT_POLICY, acceptsInferred, gate, mandateHolds, normalizePolicy, policyEffects, policyHash } from '@tnega/desk-policy'
@@ -179,13 +180,17 @@ class DeskEngine extends DeskService {
       throw new DeskError(error instanceof Error ? error.message : String(error), 'DESK_INVALID', { cause: error })
     }
     const name = kind.name(config)
+    const given = kind.webhooks && kind.hookSecret === 'given'
+    const secret = input.secret?.trim()
+    if (given && !secret) throw new DeskError(`a ${kind.title} Source needs the platform's signing secret`, 'DESK_INVALID')
+    if (!given && secret) throw new DeskError(`a ${kind.title} Source makes its own secret`, 'DESK_INVALID')
     return await this.store.atomic(deskId, async tx => {
       await this.requireDesk(tx)
       if (await tx.sourceByName(kind.kind, name)) throw new DeskError(`this Desk already has a ${kind.title} Source for ${name}`, 'DESK_CONFLICT')
       const record: SourceRecord = {
         id: randomUUID(), deskId, kind: kind.kind, name, config, enabled: true, state: {}, createdAt: this.now(),
         // Each Source has its own hook URL and secret: two Desks watching one repository never share one.
-        ...(kind.webhooks ? { hookId: randomBytes(16).toString('hex'), hookSecret: randomBytes(32).toString('hex') } : {}),
+        ...(kind.webhooks ? { hookId: randomBytes(16).toString('hex'), hookSecret: given && secret ? secret : randomBytes(32).toString('hex') } : {}),
       }
       await tx.putSource(record)
       return record
@@ -427,13 +432,15 @@ class DeskEngine extends DeskService {
     return mandateHolds(work.mandate, policy, granted?.body)
   }
 
-  async receiveWebhook(hookId: string, request: { headers: Readonly<Record<string, string | undefined>>; body: Uint8Array }): Promise<{ status: number; text: string }> {
+  async receiveWebhook(hookId: string, request: { headers: Readonly<Record<string, string | undefined>>; body: Uint8Array }): Promise<WebhookAnswer> {
     const source = await this.store.sourceByHook(hookId)
     if (!source) return { status: 404, text: 'no such hook' }
     const kind = this.sourceKinds.kind(source.kind)
     if (!kind?.webhook) return { status: 404, text: 'this Source takes no webhooks' }
     const result = await kind.webhook(source, request)
     if (result.kind === 'reject') return { status: result.status, text: result.reason }
+    // The platform's check of the URL is answered even while the Source is paused.
+    if (result.kind === 'answer') return { status: result.status, text: result.body, contentType: result.contentType }
     if (!source.enabled) return { status: 202, text: 'source is off' }
     let stored = 0
     for (const signal of result.signals) {

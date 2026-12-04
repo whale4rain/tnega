@@ -1,8 +1,10 @@
+import { createHmac } from 'node:crypto'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { Context } from '@tnega/core'
 import { DESK_EFFECTS, type DeskService, type SourceRecord } from '@tnega/desk'
 import { sourceGithub } from '@tnega/desk-source-github'
+import { sourceSlack } from '@tnega/desk-source-slack'
 import { sources } from '@tnega/desk-sources'
 import { deskStorePg } from '@tnega/desk-store-pg'
 import type { Effect } from '@tnega/effects'
@@ -38,6 +40,12 @@ afterEach(async () => {
  */
 async function desk() {
   const github = await mockGithub()
+  // Slack's Web API, answered in place: what was posted, and with which token.
+  const slack: Array<{ url: string; auth: string | null; body: unknown }> = []
+  const slackFetch: typeof fetch = async (url, init) => {
+    slack.push({ url: String(url), auth: new Headers(init?.headers).get('authorization'), body: JSON.parse(String(init?.body)) })
+    return new Response(JSON.stringify({ ok: true, ts: `1764842${slack.length}00.000100` }), { headers: { 'content-type': 'application/json' } })
+  }
   cleanups.push(() => github.close())
   const ctx = new Context()
   const fibers = [
@@ -45,6 +53,7 @@ async function desk() {
     await ctx.plugin(deskStorePg, { sql: db }),
     await ctx.plugin(sources),
     await ctx.plugin(sourceGithub, { token: async () => 'test-token', apiBase: github.apiBase }),
+    await ctx.plugin(sourceSlack, { token: async () => 'xoxb-test', fetch: slackFetch, now: () => clock }),
     await ctx.plugin(deskEngine, { passMs: 0, now: () => clock }),
   ]
   cleanups.push(async () => { for (const fiber of fibers.reverse()) await fiber.dispose() })
@@ -93,7 +102,7 @@ async function desk() {
     if (!routed?.ok || !routed.workId) throw new Error('not accepted')
     return routed.workId
   }
-  return { engine, effects, github, source, hook, event, accepted, asked, settle }
+  return { engine, effects, github, slack, source, hook, event, accepted, asked, settle }
 }
 
 const ofKind = (asked: Effect[], kind: string) => asked.filter(effect => effect.kind === kind)
@@ -771,4 +780,47 @@ it('records that the person granted a request they had reassessed', async () => 
   const [routed] = await engine.route('desk-1', [{ signalId, outcome: 'accept', title: 'Cert', scope: 'Renew it.' }])
   const view = await engine.work('desk-1', routed?.ok ? routed.workId ?? '' : '')
   expect(view?.work.mandate).toMatchObject({ askedBy: { actor: { id: 'dana' } }, strength: 'explicit', grantedBy: 'acct-alice' })
+})
+
+/** A Slack Events API request, signed with the app's signing secret at the test clock. */
+function slackRequest(secret: string, payload: unknown): { headers: Record<string, string>; body: Uint8Array } {
+  const body = JSON.stringify(payload)
+  const stamp = String(Math.floor(clock / 1000))
+  const signature = `v0=${createHmac('sha256', secret).update(`v0:${stamp}:${body}`).digest('hex')}`
+  return { headers: { 'x-slack-request-timestamp': stamp, 'x-slack-signature': signature }, body: Buffer.from(body) }
+}
+
+it('hears a request in a Slack channel and answers in its thread', async () => {
+  const { engine, slack, settle } = await desk()
+  // Slack's signing secret is the platform's: the person gives it, and the Desk makes none.
+  await expect(engine.addSource('desk-1', { kind: 'slack', config: { teamId: 'T0001', botUserId: 'U0BOT' } })).rejects.toMatchObject({ code: 'DESK_INVALID' })
+  await expect(engine.addSource('desk-1', { kind: 'github', config: { repo: 'acme/other', account: 'tnega-bot' }, secret: 'mine' })).rejects.toMatchObject({ code: 'DESK_INVALID' })
+  const source = await engine.addSource('desk-1', { kind: 'slack', config: { teamId: 'T0001', botUserId: 'U0BOT', label: 'acme' }, secret: 'signing-secret' })
+  expect([source.name, source.hookSecret, source.hookId?.length]).toEqual(['acme', 'signing-secret', 32])
+  const policy = await engine.policy('desk-1')
+  await engine.savePolicy('desk-1', { ...policy.body, sources: { ...policy.body.sources, [source.id]: { allowed: ['U0DANA'], bots: [] } } }, { by: 'acct-alice' })
+
+  // Slack checks the URL first; that is answered even while the Source is paused.
+  await engine.setSource('desk-1', source.id, { enabled: false })
+  expect(await engine.receiveWebhook(source.hookId ?? '', slackRequest('signing-secret', { type: 'url_verification', challenge: 'c-9' })))
+    .toEqual({ status: 200, text: 'c-9', contentType: 'text/plain' })
+  expect(await engine.receiveWebhook(source.hookId ?? '', slackRequest('wrong', { type: 'url_verification', challenge: 'c-9' }))).toEqual({ status: 401, text: 'bad signature' })
+  await engine.setSource('desk-1', source.id, { enabled: true })
+
+  const said = { type: 'event_callback', team_id: 'T0001', event: { type: 'app_mention', channel: 'C0OPS', user: 'U0DANA', text: '<@U0BOT> can someone renew the staging cert?', ts: '1764842400.000100' } }
+  expect(await engine.receiveWebhook(source.hookId ?? '', slackRequest('signing-secret', said))).toEqual({ status: 202, text: 'stored 1' })
+  await settle()
+  const [candidate] = await engine.candidates('desk-1')
+  expect(candidate?.signals.map(signal => [signal.actor.id, signal.strength])).toEqual([['U0DANA', 'explicit']])
+  expect(candidate?.topic).toMatchObject({ sourceKind: 'slack', sourceName: 'acme' })
+
+  const [routed] = await engine.route('desk-1', [{ signalId: candidate?.signals[0]?.signalId ?? '', outcome: 'accept', title: 'Renew the staging cert', scope: 'Renew it.', ack: 'On it.' }])
+  expect(routed?.ok).toBe(true)
+  await settle()
+  await engine.report('desk-1', 'thread-1', { kind: 'ready', text: 'renewed', reply: 'Renewed; it is good until March.' })
+  await settle()
+  expect(slack.map(entry => [entry.url, entry.auth, entry.body])).toEqual([
+    ['https://slack.com/api/chat.postMessage', 'Bearer xoxb-test', { channel: 'C0OPS', thread_ts: '1764842400.000100', text: 'On it.', unfurl_links: false }],
+    ['https://slack.com/api/chat.postMessage', 'Bearer xoxb-test', { channel: 'C0OPS', thread_ts: '1764842400.000100', text: 'Renewed; it is good until March.', unfurl_links: false }],
+  ])
 })

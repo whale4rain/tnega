@@ -10,6 +10,7 @@
     "@tnega/core": "workspace:*",
     "@tnega/desk": "workspace:*",
     "@tnega/desk-policy": "workspace:*",
+    "@tnega/desk-sources": "workspace:*",
     "@tnega/web-kit": "workspace:*"
   }
 }

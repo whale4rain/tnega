@@ -183,10 +183,19 @@ export interface DeskForecast {
 }
 
 /** `GET /api/desk`. */
+/** A Source kind this server has; `hookSecret: 'given'` means the person pastes the platform's signing secret. */
+export interface DeskSourceKind {
+  kind: string
+  title: string
+  hookSecret?: 'generated' | 'given'
+}
+
 export interface DeskSnapshot {
   desk: { id: string; workspace: string; owner: string; createdAt: number }
   sources: DeskSource[]
   policy: DeskPolicy
+  /** Older servers leave it out: read that as GitHub alone. */
+  kinds?: DeskSourceKind[]
 }
 
 /** One group of the dock: whose turn, and the Works in it, the newest first. */

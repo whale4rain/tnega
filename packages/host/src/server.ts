@@ -1,4 +1,4 @@
-import { accountsCapability, agentNodeCapability, ownedDaemonAdmit, agentNodeTlsOptions, fromGateway, type NodeTls, BOX_WORKSPACE, GITHUB_TOKEN_SECRET, boxLinkMachine, boxMachine, boxWorkbench, controlCapability, deskCapability, deskProjectExtensions, memberLoginOf, daemonDoorCapability, machinesCapability, openSecretVault, stateCapability, stateSpecFromEnv, type AccountsCapabilitySpec, type MachinesCapabilitySpec, type StateCapabilitySpec } from '@tnega/runtime'
+import { accountsCapability, agentNodeCapability, ownedDaemonAdmit, agentNodeTlsOptions, fromGateway, type NodeTls, BOX_WORKSPACE, GITHUB_TOKEN_SECRET, boxLinkMachine, boxMachine, boxWorkbench, controlCapability, deskCapability, deskProjectExtensions, deskSourcesFrom, type DeskExtraSource, memberLoginOf, daemonDoorCapability, machinesCapability, openSecretVault, stateCapability, stateSpecFromEnv, type AccountsCapabilitySpec, type MachinesCapabilitySpec, type StateCapabilitySpec } from '@tnega/runtime'
 import { githubApiForge, githubApiLookup, hasProjectState, prepareThreadClone, threadCloneDir, threadCloneOwner, knownProjectWorkspaces, projectRoutineWakes } from '@tnega/project-host'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createServer as createTlsServer } from 'node:https'
@@ -68,6 +68,8 @@ export interface WebServerOptions {
    * option the process environment decides.
    */
   desk?: boolean
+  /** Desk Source kinds besides GitHub (`slack`, `feishu`, `lark`); without it `TNEGA_DESK_SOURCES` decides. */
+  deskSources?: readonly DeskExtraSource[]
   /** Runtime assets for hosts which bundle the server away from its worker/WASM. */
   ptcRuntime?: PtcRuntimeQuickjsConfig
   port?: number
@@ -397,6 +399,8 @@ export async function startWebServer(
         return principal ? { accountId: principal.accountId, workspace: join(membersRoot, principal.login) } : undefined
       },
       githubToken: (workspace: string) => githubToken(secretVault.vault, workspace)(),
+      extraSources: options.deskSources ?? deskSourcesFrom(process.env.TNEGA_DESK_SOURCES),
+      secret: async (workspace: string, name: string) => (await secretVault.vault.remembered(workspace))[name],
     })
   }
   await root.plugin(projectApi, { host: (workspace: string) => projectHostFor(context, workspace) })

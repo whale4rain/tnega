@@ -227,8 +227,9 @@ export function createClient(options: ClientOptions = {}) {
     deskRetryWork: (workId: string) => call<{ work: DeskWorkView }>(desk(`/works/${encodeURIComponent(workId)}/retry`), { method: 'POST', body: {} }),
     /** Put a message the Desk filtered or set aside in front of the coordinator again. */
     deskReassess: (signalId: string) => call<{ ok: true; disposition: DeskDisposition }>(desk(`/signals/${encodeURIComponent(signalId)}/reassess`), { method: 'POST', body: {} }),
-    deskAddSource: (kind: string, config: Readonly<Record<string, unknown>>) =>
-      call<{ source: DeskSource; hookSecret?: string }>(desk('/sources'), { method: 'POST', body: { kind, config } }),
+    /** `secret` is the platform's signing secret, for a kind that takes one (Slack, Feishu). */
+    deskAddSource: (kind: string, config: Readonly<Record<string, unknown>>, secret?: string) =>
+      call<{ source: DeskSource; hookSecret?: string }>(desk('/sources'), { method: 'POST', body: { kind, config, ...(secret !== undefined ? { secret } : {}) } }),
     deskSetSource: (sourceId: string, patch: { enabled: boolean }) =>
       call<{ source: DeskSource }>(desk(`/sources/${encodeURIComponent(sourceId)}`), { method: 'PUT', body: patch }),
     /** What the Desk would have taken on since a time (default: the last week). */

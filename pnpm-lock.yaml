@@ -1048,6 +1048,9 @@ importers:
       '@tnega/desk-source-github':
         specifier: workspace:*
         version: link:../source-github
+      '@tnega/desk-source-slack':
+        specifier: workspace:*
+        version: link:../source-slack
       '@tnega/desk-store-pg':
         specifier: workspace:*
         version: link:../desk-store-pg
@@ -1066,6 +1069,9 @@ importers:
       '@tnega/desk-policy':
         specifier: workspace:*
         version: link:../policy
+      '@tnega/desk-sources':
+        specifier: workspace:*
+        version: link:../sources
       '@tnega/web-kit':
         specifier: workspace:*
         version: link:../../web-kit
@@ -1128,7 +1134,31 @@ importers:
         specifier: workspace:*
         version: link:../desk
 
+  packages/desk/source-feishu:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/desk':
+        specifier: workspace:*
+        version: link:../desk
+      '@tnega/desk-sources':
+        specifier: workspace:*
+        version: link:../sources
+
   packages/desk/source-github:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/desk':
+        specifier: workspace:*
+        version: link:../desk
+      '@tnega/desk-sources':
+        specifier: workspace:*
+        version: link:../sources
+
+  packages/desk/source-slack:
     dependencies:
       '@tnega/core':
         specifier: workspace:*
@@ -2404,9 +2434,15 @@ importers:
       '@tnega/desk-routes':
         specifier: workspace:*
         version: link:../desk/desk-routes
+      '@tnega/desk-source-feishu':
+        specifier: workspace:*
+        version: link:../desk/source-feishu
       '@tnega/desk-source-github':
         specifier: workspace:*
         version: link:../desk/source-github
+      '@tnega/desk-source-slack':
+        specifier: workspace:*
+        version: link:../desk/source-slack
       '@tnega/desk-sources':
         specifier: workspace:*
         version: link:../desk/sources

@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@tnega/core'
 import { DeskError, type SourceRecord } from '@tnega/desk'
 import { normalizePolicy } from '@tnega/desk-policy'
+import type {} from '@tnega/desk-sources'
 import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJson } from '@tnega/web-kit'
 
 /**
@@ -144,22 +145,27 @@ export const deskRoutes = {
       if (!/^[0-9a-f]{32}$/.test(hookId)) return sendError(res, 404, 'no such hook')
       const body = await readRaw(req)
       const answer = await desk.receiveWebhook(hookId, { headers: headers(req), body })
-      res.writeHead(answer.status, { 'content-type': 'text/plain; charset=utf-8' })
+      res.writeHead(answer.status, { 'content-type': `${answer.contentType ?? 'text/plain'}; charset=utf-8` })
       res.end(answer.text)
     })
     handle('GET', '/api/desk', 'exact', async (req, res) => {
       const deskId = await signedIn(req)
       const [record, sources, policy] = await Promise.all([desk.desk(deskId), desk.sources(deskId), desk.policy(deskId)])
       if (!record) throw new HttpError(404, 'no Desk for this account')
-      sendJson(res, 200, { desk: record, sources: sources.map(publicSource), policy })
+      // The Source kinds this server has, so the screen offers only those.
+      const kinds = (ctx.get('sources', false)?.kinds() ?? []).map(kind => ({ kind: kind.kind, title: kind.title, hookSecret: kind.webhooks ? kind.hookSecret ?? 'generated' : undefined }))
+      sendJson(res, 200, { desk: record, sources: sources.map(publicSource), policy, kinds })
     })
     handle('POST', '/api/desk/sources', 'exact', async (req, res) => {
       const deskId = await signedIn(req)
       const body = await readJsonBody(req)
       if (typeof body.kind !== 'string') throw new HttpError(400, 'kind must be a string')
-      const source = await desk.addSource(deskId, { kind: body.kind, config: typeof body.config === 'object' && body.config !== null ? Object.fromEntries(Object.entries(body.config)) : {} })
-      // The secret is shown once, to set up the platform's webhook.
-      sendJson(res, 201, { source: publicSource(source), ...(source.hookSecret ? { hookSecret: source.hookSecret } : {}) })
+      if (body.secret !== undefined && typeof body.secret !== 'string') throw new HttpError(400, 'secret must be a string')
+      const config = typeof body.config === 'object' && body.config !== null ? Object.fromEntries(Object.entries(body.config)) : {}
+      const source = await desk.addSource(deskId, { kind: body.kind, config, ...(typeof body.secret === 'string' ? { secret: body.secret } : {}) })
+      // A secret the Desk made is shown once, to set up the platform's webhook; one the person gave is never echoed.
+      const made = source.hookSecret !== undefined && typeof body.secret !== 'string'
+      sendJson(res, 201, { source: publicSource(source), ...(made ? { hookSecret: source.hookSecret } : {}) })
     })
     handle('PUT', '/api/desk/policy', 'exact', async (req, res) => {
       const deskId = await signedIn(req)

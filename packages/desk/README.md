@@ -3,8 +3,9 @@
 The super-agent's backend (`docs/plans/super-agent-backend.md`, ADR 0019):
 one Desk per account on a server, a Project of kind `desk` whose work can
 also come from outside Sources. Built so far: SA0 (foundations), SA1
-(hear GitHub, explicit requests only) and SA2 (follow a Work's pull request
-and CI). Mounted by `packages/runtime`'s
+(hear GitHub, explicit requests only), SA2 (follow a Work's pull request
+and CI), SA4 (Gate, Policy, Forecast) and, behind `TNEGA_DESK_SOURCES`, SA5's
+Slack and Feishu kinds. Mounted by `packages/runtime`'s
 `deskCapability` when the server has sign-in, Postgres and `TNEGA_DESK=on`.
 
 | Package | Role |
@@ -15,6 +16,8 @@ and CI). Mounted by `packages/runtime`'s
 | `desk-store-pg` (`@tnega/desk-store-pg`) | Postgres Provider of `ctx.deskStore` (PGlite in tests) |
 | `sources` (`@tnega/desk-sources`) | `ctx.sources`: the registry of Source kinds |
 | `source-github` (`@tnega/desk-source-github`) | The GitHub kind: signed webhooks in (comments, reviews, opened / closed / merged, failed checks), issue comments out |
+| `source-slack` (`@tnega/desk-source-slack`) | The Slack kind: Events API webhooks signed with the app's signing secret in, thread replies out |
+| `source-feishu` (`@tnega/desk-source-feishu`) | The Feishu / Lark kind: encrypted, signed event callbacks in, thread replies out |
 | `desk-engine` (`@tnega/desk-engine`) | Provider of `ctx.desk`: intake, Gate, assessments, accept, Works, the ordered reply outbox |
 | `desk-threads` (`@tnega/desk-threads`) | Executor adapter: candidates to the coordinator, Works to threads, Inputs to running threads |
 | `tool-desk-route` (`@tnega/tool-desk-route`) | Coordinator tools `desk_read`, `work_route`, `work_note` (a project extension) |
