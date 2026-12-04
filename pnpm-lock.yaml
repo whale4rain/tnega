@@ -1432,6 +1432,9 @@ importers:
       '@tnega/secrets-local':
         specifier: workspace:*
         version: link:../secrets/secrets-local
+      '@tnega/server-links':
+        specifier: workspace:*
+        version: link:../server-links
       '@tnega/session':
         specifier: workspace:*
         version: link:../session
@@ -2783,6 +2786,18 @@ importers:
       '@tnega/machine':
         specifier: workspace:*
         version: link:../machine/machine
+
+  packages/server-links:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../core
+      '@tnega/home':
+        specifier: workspace:*
+        version: link:../home
+      '@tnega/web-kit':
+        specifier: workspace:*
+        version: link:../web-kit
 
   packages/session:
     dependencies:

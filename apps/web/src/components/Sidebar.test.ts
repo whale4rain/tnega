@@ -377,3 +377,31 @@ it('copies a session link the agent can read, or the bare id, from the session m
     vi.unstubAllGlobals()
   }
 })
+
+it('lists a linked server\'s workspaces with the server\'s name and says when it is away', async () => {
+  const remote = '@s1:/home/ada/app'
+  vi.spyOn(api, 'sessions').mockImplementation(async path => ({ sessions: path === remote ? [session('r1', remote, 7)] : [] }))
+  vi.spyOn(projectApi, 'list').mockResolvedValue({ projects: [] })
+  const onOpenServers = vi.fn()
+  const { props, view } = renderSidebar({
+    workspaces: ['/a', remote],
+    projects: [],
+    onOpenServers,
+    sources: [
+      { server: { id: 's1', label: 'Lab', url: 'https://lab.example', signIn: true, signedIn: true }, state: 'away', workspaces: [remote], error: 'timed out' },
+      { server: { id: 's2', label: 'Office', url: 'https://office.example', signIn: true, signedIn: false }, state: 'signed-out', workspaces: [] },
+    ],
+  })
+  expect(await view.findByText('Session r1')).toBeTruthy()
+  const group = view.getByRole('button', { name: 'app on Lab, offline' })
+  expect(group.textContent).toContain('Lab · offline')
+  expect(group.getAttribute('title')).toBe('Lab: /home/ada/app (timed out)')
+  // A server's folder is not removed from here; this computer's folder still is.
+  expect(view.getByRole('button', { name: 'New session in app on Lab' })).toBeTruthy()
+  fireEvent.click(view.getByText('Session r1'))
+  expect(props.onSelectSession).toHaveBeenCalledWith(remote, 'r1')
+  // A server with nothing to list says why and offers the sign-in.
+  expect(view.getByText('Office')).toBeTruthy()
+  fireEvent.click(view.getByRole('button', { name: 'Sign in' }))
+  expect(onOpenServers).toHaveBeenCalled()
+})

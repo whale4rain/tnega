@@ -31,6 +31,7 @@ import { workspacePromptRoutes } from '@tnega/workspace-prompt'
 import { pluginRoutes } from '@tnega/plugin-host'
 import { projectApi } from '@tnega/project-http'
 import { daemonRoutes } from '@tnega/daemon-routes'
+import { serverLinks } from '@tnega/server-links'
 import { Context } from '@tnega/core'
 import type { ResidentAgentEntry, ProjectHostEntry, ServerContext } from './context.js'
 import { CHATGPT_DEFAULT_MODEL, applyNetwork, handleApi, projectHostFor, registerApiRoutes, rejectsApiRequest } from './routes.js'
@@ -421,6 +422,8 @@ export async function startWebServer(
     },
   })
   await root.plugin(workspacePromptRoutes)
+  // This computer's host links tnega servers so their sessions list next to its own; a server does not link others.
+  if (!options.accounts) await root.plugin(serverLinks)
   if (context.secrets) await root.plugin(secretRoutes, { vault: context.secrets })
   await root.plugin(pluginRoutes, {
     profile: () => context.hotPlugins,

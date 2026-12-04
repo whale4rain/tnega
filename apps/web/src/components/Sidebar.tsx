@@ -34,6 +34,7 @@ import type { SessionSearchHit, SessionSummary } from '../lib/types'
 import { Menu } from './Menu'
 import { UpdateButton } from './UpdateButton'
 import type { DesktopUpdates } from '../lib/desktop-updates'
+import { sourceOf, stateText, type ServerSource } from '../lib/servers'
 
 /** Sessions shown per workspace, and projects under Pinned, before "N more". */
 /** The shortcut that focuses search, as this platform writes it. */
@@ -120,6 +121,8 @@ export function Sidebar({
   onCollapse,
   updates,
   open = true,
+  sources = [],
+  onOpenServers,
 }: {
   workspaces: string[]
   /** Where a new session starts when no folder is chosen; listed with the others. */
@@ -166,6 +169,10 @@ export function Sidebar({
    * rebuild: its search, scroll and expanded groups survive, and reopening refreshes in place.
    */
   open?: boolean
+  /** Linked servers; their workspaces are in `workspaces` (`@id:/path`) and their groups name the server. */
+  sources?: readonly ServerSource[]
+  /** Where to sign in to a linked server or link one: Settings → Servers. */
+  onOpenServers?: () => void
 }) {
   const [query, setQuery] = useState('')
   const [collapsed, setCollapsed] = useState(readCollapsed)
@@ -516,7 +523,8 @@ export function Sidebar({
             key={path}
             path={path}
             label={path === defaultWorkspace ? 'No folder' : undefined}
-            removable={path !== defaultWorkspace}
+            server={sourceOf(sources, path)}
+            removable={path !== defaultWorkspace && !sourceOf(sources, path)}
             current={path === workspace}
             open={!collapsed.has(path) || Boolean(q)}
             lists={listsFor(path)}
@@ -538,6 +546,15 @@ export function Sidebar({
             })}
             onRemove={() => onRemoveWorkspace(path)}
           />
+        ))}
+        {!q && sources.filter(source => source.workspaces.length === 0 && source.state !== 'ready').map(source => (
+          <div key={source.server.id} className="server-note" title={source.error ?? source.server.url}>
+            <span className="server-note-name">{source.server.label}</span>
+            <span className="server-note-state">{stateText(source.state)}</span>
+            {source.state === 'signed-out' && onOpenServers && (
+              <button type="button" className="button ghost small" onClick={onOpenServers}>Sign in</button>
+            )}
+          </div>
         ))}
         {q && searchingMessages && <p className="sidebar-empty" role="status">Searching messages…</p>}
         {q && !searchingMessages && !anyMatch && <p className="sidebar-empty" role="status">Nothing matches “{query.trim()}”.</p>}
@@ -661,6 +678,7 @@ const waitedFor = (at: number) => relativeTime(at).replace(/ ago$/, '')
 function WorkspaceGroup({
   path,
   label,
+  server,
   removable,
   current,
   open,
@@ -684,6 +702,8 @@ function WorkspaceGroup({
   path: string
   /** Shown instead of the folder name. */
   label: string | undefined
+  /** The linked server this workspace is on; absent on this computer. */
+  server?: ServerSource | undefined
   removable: boolean
   current: boolean
   open: boolean
@@ -707,7 +727,10 @@ function WorkspaceGroup({
   onRemove: () => void
 }) {
   const [showAll, setShowAll] = useState(false)
-  const name = label ?? folderName(path)
+  const folder = label ?? folderName(path)
+  const state = server ? stateText(server.state) : undefined
+  // A server's group says where it is, in words; the name stays the folder.
+  const name = server ? `${folder} on ${server.server.label}` : folder
   const sessions = useMemo(() => lists.sessions
     .filter(session => !session.waiting)
     .filter(session => matchesTitle(session, query) || Boolean(snippets?.has(session.id)))
@@ -729,9 +752,17 @@ function WorkspaceGroup({
   return (
     <section className={`workspace-group${open ? ' open' : ''}${current ? ' current' : ''}`}>
       <div className="workspace-head">
-        <button type="button" className="workspace-toggle" onClick={onToggle} aria-expanded={open} title={path}>
+        <button
+          type="button"
+          className="workspace-toggle"
+          onClick={onToggle}
+          aria-expanded={open}
+          title={server ? `${server.server.label}: ${path.slice(path.indexOf(':') + 1)}${server.error ? ` (${server.error})` : ''}` : path}
+          {...(server ? { 'aria-label': state ? `${name}, ${state}` : name } : {})}
+        >
           <ChevronRight size={12} className="workspace-chevron" aria-hidden />
-          <span className="workspace-name">{name}</span>
+          <span className="workspace-name">{folder}</span>
+          {server && <span className="workspace-source">{server.server.label}{state ? ` · ${state}` : ''}</span>}
         </button>
         {selecting
           ? sessions.length > 0 && (

@@ -1,4 +1,5 @@
 import { createClient } from '@tnega/client/api'
+import { remoteBase, routingFetch } from '@tnega/client/remote'
 
 export { ApiError, parseSseFrame } from '@tnega/client/api'
 export type { BackgroundJob, BackgroundProcess, ConfigPatch, DirectoryEntry, SessionPatch, SideChatEvent, SideChatRequest, TextFile } from '@tnega/client/api'
@@ -15,8 +16,30 @@ export function desktopFolderDialog(): (() => Promise<string | undefined>) | und
   }
 }
 
-/** Same-origin client: the page is served by the tnega server it talks to. */
-const client = createClient()
+/**
+ * Same-origin `fetch` that sends a request for a workspace on a linked server
+ * through this computer's host (`/api/remote/<id>/…`); every other request
+ * stays with the host that served the page.
+ */
+export const routedFetch = routingFetch()
+
+/** Same-origin client: the page is served by the tnega server it talks to, which forwards linked servers' workspaces. */
+const client = createClient({ fetch: routedFetch })
+
+const serverClients = new Map<string, ReturnType<typeof createClient>['api']>()
+
+/**
+ * A client for one linked server, through this computer's host, for calls
+ * that name no workspace: its settings, its features, its folders.
+ */
+export function serverApi(serverId: string): ReturnType<typeof createClient>['api'] {
+  let found = serverClients.get(serverId)
+  if (!found) {
+    found = createClient({ baseUrl: remoteBase(serverId) }).api
+    serverClients.set(serverId, found)
+  }
+  return found
+}
 
 export const api = {
   ...client.api,
