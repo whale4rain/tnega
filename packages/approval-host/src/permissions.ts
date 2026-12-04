@@ -102,6 +102,8 @@ export const APPROVAL_TIMEOUT_MS = 120_000
 
 interface PendingApproval {
   key: string
+  /** The `approval/request` frame the run showed for it. */
+  frame?: Record<string, unknown>
   resolve: (outcome: ApprovalOutcome) => void
   timer: ReturnType<typeof setTimeout>
   signal?: AbortSignal
@@ -137,6 +139,11 @@ export class ApprovalBroker {
         if (approval.key === key) this.settle(id, 'cancelled')
       }
     }
+  }
+
+  /** The approval requests of this run that still wait for a person, for a client that attaches after a cut. */
+  pendingRequests(key: string): Array<Record<string, unknown>> {
+    return [...this.pending.values()].flatMap(approval => approval.key === key && approval.frame ? [approval.frame] : [])
   }
 
   decide(id: string, key: string, allow: boolean): boolean {
@@ -175,7 +182,7 @@ export class ApprovalBroker {
       })
       signal?.addEventListener('abort', onAbort, { once: true })
       try {
-        emit({
+        const frame = {
           type: 'approval/request',
           id,
           tool: request.name,
@@ -184,7 +191,10 @@ export class ApprovalBroker {
           ...(typeof request.options.ptcParentCallId === 'string' ? { via: 'run_code' } : {}),
           ...(options.grant ? { grant: { scope: options.grant.scope, label: options.grant.label } } : {}),
           ...(options.reason ? { reason: options.reason } : {}),
-        })
+        }
+        const pending = this.pending.get(id)
+        if (pending) pending.frame = frame
+        emit(frame)
       } catch {
         this.settle(id, 'cancelled')
       }

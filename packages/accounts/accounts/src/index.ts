@@ -247,7 +247,28 @@ export abstract class AccountService extends Service {
   abstract issueCode(input: IssueCodeInput): Promise<IssuedCode>
   /** Spend a code: a pairing code gives a device, an invite an account and its first device. */
   abstract redeemCode(code: string, input: RedeemInput): Promise<IssuedToken>
+
+  /**
+   * Failed sign-ins and code exchanges per source address (§4.6), kept where
+   * every server process sees them: behind gateways, any agent node may get
+   * the next attempt. Milliseconds the address must still wait, or 0.
+   */
+  abstract failureWait(address: string): Promise<number>
+  /** Count a failure; at `limit.failures` within `limit.windowMs` the address waits `limit.lockMs`. */
+  abstract recordFailure(address: string, limit: RateLimit): Promise<void>
+  /** A success: the address's failures are forgotten. */
+  abstract clearFailures(address: string): Promise<void>
 }
+
+export interface RateLimit {
+  /** Failures allowed in one window before the address is locked out. */
+  failures: number
+  windowMs: number
+  lockMs: number
+}
+
+/** §4.6: five failures a minute, then a lockout. */
+export const DEFAULT_RATE_LIMIT: RateLimit = { failures: 5, windowMs: 60_000, lockMs: 5 * 60_000 }
 
 /** The cookie a browser keeps its token in; the CLI and the TUI send `Authorization: Bearer`. */
 export const TOKEN_COOKIE = 'tnega_token'

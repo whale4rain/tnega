@@ -13,6 +13,7 @@ import type { SecretVault } from '@tnega/secrets-local'
 import type { SessionStore } from '@tnega/session-store'
 import type { EffectService } from '@tnega/effects'
 import type { MachineSpec } from '@tnega/runtime'
+import type { RunFeeds } from './run-feed.js'
 
 /**
  * A run's place in a box: the daemon's link (files, commands, search go
@@ -49,6 +50,8 @@ export interface ServerContext {
   webRoot: string
   configFile?: string
   activeRuns: Map<string, AbortController>
+  /** The live frames of those runs, for a client that attaches after its stream was cut. */
+  runFeeds: RunFeeds
   approvals: ApprovalBroker
   resident?: boolean
   residentAgents?: Map<string, ResidentAgentEntry>

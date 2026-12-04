@@ -2,13 +2,14 @@
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { api, streamRun } from '../lib/api'
+import { api, attachRun, streamRun } from '../lib/api'
 import type { SessionDetail, SessionRecovery } from '../lib/types'
 import { Conversation } from './Conversation'
 
 vi.mock('../lib/api', async importOriginal => ({
   ...await importOriginal<typeof import('../lib/api')>(),
   streamRun: vi.fn(),
+  attachRun: vi.fn(),
 }))
 vi.mock('./Composer', () => ({ Composer: () => null, SessionControls: () => null }))
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
@@ -50,4 +51,20 @@ it('asks before continuing when a cut-off call may already have run', async () =
   fireEvent.click(resume)
   await waitFor(() => expect(stream).toHaveBeenCalledTimes(1))
   expect(recover).toHaveBeenCalledTimes(1)
+})
+
+it('follows the rest of a run whose stream was cut mid-way', async () => {
+  const { stream } = mount({ safe: true, uncertainCalls: [] })
+  stream.mockImplementation(async (_workspace, _id, _prompt, onEvent) => {
+    onEvent({ type: 'message_start', id: 'm1' })
+    throw new TypeError('network error')
+  })
+  const attach = vi.mocked(attachRun).mockImplementation(async (_workspace, _id, onEvent) => {
+    onEvent({ type: 'done' })
+  })
+  await waitFor(() => expect(attach).toHaveBeenCalledTimes(1), { timeout: 3000 })
+  expect(attach.mock.calls[0]?.slice(0, 2)).toEqual(['/work', 'session'])
+  // Its last frame arrived: no second attach, and no error shown.
+  await new Promise(resolve => setTimeout(resolve, 50))
+  expect(attach).toHaveBeenCalledTimes(1)
 })

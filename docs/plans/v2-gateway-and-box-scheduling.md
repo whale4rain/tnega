@@ -279,6 +279,19 @@ from the session's owner and repairs it when the owner changes.
   (M1). The gateway proxies them like SSE and reopens with the last offset
   it forwarded.
 
+**As built (G4).** A run's stream (`POST /api/sessions/:id/runs`) carries
+live frames only; the client reads the saved Session when the run ends, so
+the gateway needs no `seq` to resume. When the stream ends before its `done`
+or `error` frame, the gateway keeps the caller's response open (a `:` comment
+while it waits), forwards whole frames only, and asks the session's owner
+`POST /api/sessions/:id/attach` until one answers, for up to 90 s (`409`
+while the stopped node's Session lease runs out, `421` to the named owner).
+The owner answers with the frames of a run in flight there, or picks up a
+turn its node left unfinished when `findInterruptedTurn` calls it safe, or
+`done`. The web client asks `attach` itself when its own connection is cut
+(its gateway went away, a one-process server restarted). Project thread
+streams and terminals are not repaired yet.
+
 ### 2.6 Daemons and boxes on the gateway
 
 - A daemon (box or laptop) dials the public URL as today, which is a
@@ -338,6 +351,18 @@ from the session's owner and repairs it when the owner changes.
 - **Split network.** A node that cannot renew stops serving its keys at its
   local monotonic deadline (§2.3), which falls at least the margin before
   Postgres lets another node claim them.
+
+**As built (G6).** `SIGTERM` on an agent node calls `ownedKeys.drain()`:
+the node row is marked draining, keys it does not hold are refused (`421`),
+and a held key goes as soon as its workspace has no run, no working Project
+and no open request (daemon links do not count; their daemons redial). Idle
+Projects are unmounted even while watched. At `TNEGA_DRAIN_SECONDS` the
+process exits without closing the runs still going, so their turns read as
+interrupted and resume on the next owner, as after a crash; closing them
+would record a cancel instead. `tnega server deploy` still writes a single
+`--role all` Compose service; rolling restarts are the operator's loop over
+nodes. G5 (boxd network door, `box_host` capacity, egress policy over the
+internal API) is not built yet.
 
 ### 2.9 Security
 

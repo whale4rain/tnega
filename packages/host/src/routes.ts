@@ -29,7 +29,7 @@ import { effectiveApiKey, effectiveLlmConfig, availableModels, readSystemConfig,
 import { isSessionId, SessionNotFoundError, type SessionMetaPatch, type SessionSummary } from '@tnega/session-store'
 import type { ServerContext } from './context.js'
 import { TNEGA_PROTOCOL, type HostInfo } from '@tnega/client/types'
-import { evictResident, ensureResidentAgent, submissionId, recoveryField, residentQuestionRequest, handleRun, handleCodingCommands, handleCodingSlash, handleCodingSlashCandidates, handleStopRun, sandboxNetworkFrom } from './runs.js'
+import { evictResident, ensureResidentAgent, submissionId, recoveryField, residentQuestionRequest, handleRun, handleAttach, handleCodingCommands, handleCodingSlash, handleCodingSlashCandidates, handleStopRun, sandboxNetworkFrom } from './runs.js'
 import type { WebServerService } from '@tnega/web-kit'
 
 export const CHATGPT_DEFAULT_MODEL = 'gpt-5-codex'
@@ -777,6 +777,10 @@ const apiRoutes: ApiRoute[] = [
           }
       if (action === 'runs' && req.method === 'POST') {
             await handleRun(req, res, context, workspace, id)
+            return
+          }
+      if (action === 'attach' && req.method === 'POST') {
+            await handleAttach(req, res, context, workspace, id)
             return
           }
     },

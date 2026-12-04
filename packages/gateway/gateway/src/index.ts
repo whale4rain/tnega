@@ -3,7 +3,7 @@ import { pipeline, type Duplex } from 'node:stream'
 import type { IncomingHttpHeaders, IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http'
 import type { Context } from '@tnega/core'
 import { encodePrincipal, isPublicRoute, PRINCIPAL_HEADER, requestToken, type AccountService, type Principal } from '@tnega/accounts'
-import { MISDIRECTED, OWNER_HEADER, ownerKey, placeKey, servingNodes } from '@tnega/gateway-routing'
+import { attachPath, MISDIRECTED, OWNER_HEADER, ownerKey, placeKey, servingNodes } from '@tnega/gateway-routing'
 import { leaseKeys, type LeaseService, type NodeInfo } from '@tnega/leases'
 import { clientTlsOptions, type NodeTls } from '@tnega/mtls'
 import { sendError } from '@tnega/web-kit'
@@ -28,6 +28,10 @@ import { sendError } from '@tnega/web-kit'
  * Bodies are read whole before forwarding, so a 421 can be retried (64 KiB
  * for someone not signed in, 64 MiB otherwise).
  *
+ * **A run's stream** (§2.5) that ends before its last frame, because its
+ * node stopped, stays open: the gateway asks the session's new owner to
+ * `attach` and goes on with its frames (the resumed turn, or `done`).
+ *
  * **Daemons** (§2.6) dial `/daemon` here like any server. The gateway checks
  * the daemon token, finds the key the daemon belongs to (its box's, else
  * `device:<id>`), and splices the WebSocket to that key's node, which runs
@@ -46,6 +50,52 @@ export interface GatewayConfig {
   nodesTtlMs?: number
   /** The key a daemon belongs to: its box's (the composition reads the box table). Default `device:<id>`. */
   daemonKey?: (principal: Principal) => Promise<string | undefined>
+  /** How long a cut run stream is kept open while its new node is found. Default 90 s (a dead node's leases run out in 30). */
+  streamRepairMs?: number
+}
+
+/** A frame that ends a run's stream: after it there is nothing to pick up. */
+const LAST_FRAME = /^event: ?(done|error)\s*$/m
+/** Frames end at a blank line. */
+const FRAME_END = /\r?\n\r?\n/
+
+/**
+ * Hand a run's server-sent events to the caller whole frame by whole frame,
+ * so a cut never leaves half a frame for the next node's frames to join.
+ * Resolves true once the run's last frame went out, false if the stream was
+ * cut before it.
+ */
+function relayFrames(upstream: IncomingMessage, res: ServerResponse): Promise<boolean> {
+  return new Promise(settle => {
+    let buffer = ''
+    let finished = false
+    let settled = false
+    const end = (): void => {
+      if (settled) return
+      settled = true
+      res.off('close', stop)
+      settle(finished)
+    }
+    const stop = (): void => { upstream.destroy() }
+    res.once('close', stop)
+    upstream.setEncoding('utf8')
+    upstream.on('data', (chunk: string) => {
+      buffer += chunk
+      for (let match = FRAME_END.exec(buffer); match; match = FRAME_END.exec(buffer)) {
+        const frame = buffer.slice(0, match.index)
+        buffer = buffer.slice(match.index + match[0].length)
+        if (LAST_FRAME.test(frame)) finished = true
+        if (res.destroyed || res.writableEnded) continue
+        if (!res.write(`${frame}\n\n`) && !upstream.isPaused()) {
+          upstream.pause()
+          res.once('drain', () => upstream.resume())
+        }
+      }
+    })
+    upstream.once('end', end)
+    upstream.on('error', end)
+    upstream.once('close', end)
+  })
 }
 
 /** Where daemons dial, here and on agent nodes. */
@@ -170,14 +220,64 @@ export const gateway = {
       return choices[Math.floor(Math.random() * choices.length)]
     }
 
-    const send = (node: NodeInfo, req: IncomingMessage, url: URL, headers: OutgoingHttpHeaders, body: Buffer, res: ServerResponse): Promise<IncomingMessage> =>
+    const send = (node: NodeInfo, method: string, url: URL, headers: OutgoingHttpHeaders, body: Buffer, res: ServerResponse): Promise<IncomingMessage> =>
       new Promise((done, fail) => {
-        const upstream = httpsRequest(new URL(`${url.pathname}${url.search}`, node.internalUrl), { method: req.method ?? 'GET', headers, agent }, done)
+        const upstream = httpsRequest(new URL(`${url.pathname}${url.search}`, node.internalUrl), { method, headers, agent }, done)
         upstream.once('error', fail)
         // The caller went away: stop the upstream request (and its run's stream) too.
-        res.once('close', () => { if (!res.writableFinished) upstream.destroy() })
+        const gone = (): void => { if (!res.writableFinished) upstream.destroy() }
+        res.once('close', gone)
+        upstream.once('close', () => res.off('close', gone))
         upstream.end(body)
       })
+
+    /**
+     * A run's stream that ended before its last frame (its node stopped):
+     * keep the caller's response open, find the node that owns the session
+     * now, and go on with that node's `attach` answer (§2.5). Gives up after
+     * `streamRepairMs`, or when the node says there is nothing to attach to;
+     * the caller then reads the Session as after any cut.
+     */
+    const repair = async (key: string | undefined, url: URL, attach: string, headers: OutgoingHttpHeaders, res: ServerResponse): Promise<void> => {
+      const deadline = performance.now() + (config.streamRepairMs ?? 90_000)
+      const at = new URL(`${attach}${url.search}`, 'http://localhost')
+      const empty = Buffer.alloc(0)
+      const asked = { ...headers, 'content-length': '0' }
+      delete asked['content-type']
+      let wait = 250
+      let named: string | undefined
+      while (!res.destroyed && performance.now() < deadline) {
+        // Nothing but a comment: it keeps the caller's connection (and any proxy before it) open.
+        res.write(': reconnecting\n\n')
+        // The owner a node named is asked at once; anyone else after a growing pause.
+        await new Promise(resolve => setTimeout(resolve, named ? 50 : wait))
+        if (!named) wait = Math.min(wait * 2, 2_000)
+        if (res.destroyed) return
+        cachedNodes = undefined
+        const node = named ? servingNodes(await nodes()).find(entry => entry.id === named) ?? await target(key) : await target(key)
+        named = undefined
+        if (!node) continue
+        let upstream: IncomingMessage
+        try {
+          upstream = await send(node, 'POST', at, asked, empty, res)
+        } catch {
+          continue
+        }
+        const status = upstream.statusCode ?? 502
+        if (status === 200 && String(upstream.headers['content-type'] ?? '').startsWith('text/event-stream')) {
+          if (await relayFrames(upstream, res)) return
+          wait = 250
+          continue
+        }
+        upstream.resume()
+        if (status === MISDIRECTED) {
+          named = first(upstream.headers[OWNER_HEADER])
+          continue
+        }
+        // Still held by the node that stopped, or no node free yet: ask again. Anything else: nothing to pick up.
+        if (status !== 409 && status !== 502 && status !== 503) return
+      }
+    }
 
     const forward = async (req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> => {
       const token = requestToken(req)
@@ -205,7 +305,7 @@ export const gateway = {
         if (!node) return sendError(res, 503, 'no agent node is serving; try again shortly')
         let upstream: IncomingMessage
         try {
-          upstream = await send(node, req, url, headers, body, res)
+          upstream = await send(node, method, url, headers, body, res)
         } catch (error) {
           if (res.destroyed) return
           // Nothing reached a node that refused the connection (it stopped): try where the key goes now, once.
@@ -231,6 +331,15 @@ export const gateway = {
         res.writeHead(upstream.statusCode ?? 502, responseHeaders(upstream.headers))
         // Server-sent events go out as they come.
         res.flushHeaders()
+        const attach = upstream.statusCode === 200 && String(upstream.headers['content-type'] ?? '').startsWith('text/event-stream')
+          ? attachPath(method, url.pathname)
+          : undefined
+        if (attach && person) {
+          // A run's stream: if its node stops before the run ends, go on with the node that has it next.
+          if (!await relayFrames(upstream, res)) await repair(key, url, attach, headers, res)
+          if (!res.destroyed && !res.writableEnded) res.end()
+          return
+        }
         // A node that stops mid-stream ends the caller's response too, so the client sees the cut and recovers.
         pipeline(upstream, res, error => { if (error && !res.destroyed) res.destroy() })
         return

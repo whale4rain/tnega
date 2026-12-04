@@ -31,6 +31,20 @@ export function ownerKey(url: URL, accountId: string | undefined): string | unde
   return leaseKeys.box(accountId, workspace)
 }
 
+const RUN_STREAM = /^\/api\/sessions\/([^/]+)\/(runs|attach)$/
+
+/**
+ * Where to pick up a run's stream after it was cut (v2 gateway design §2.5):
+ * for `POST /api/sessions/:id/runs` (or an earlier pickup), the session's
+ * `attach` path, which the node that owns the session now answers with the
+ * rest of the run. Undefined for any other request.
+ */
+export function attachPath(method: string, pathname: string): string | undefined {
+  if (method.toUpperCase() !== 'POST') return undefined
+  const match = RUN_STREAM.exec(pathname)
+  return match ? `/api/sessions/${match[1]}/attach` : undefined
+}
+
 /** Nodes a gateway may send work to: live agent nodes with a private door that are not draining. */
 export function servingNodes(nodes: readonly NodeInfo[]): NodeInfo[] {
   return nodes.filter(node => node.role !== 'gateway' && !node.draining && node.internalUrl !== '')

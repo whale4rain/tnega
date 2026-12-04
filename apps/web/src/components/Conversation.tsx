@@ -17,7 +17,7 @@ import {
   PanelRightOpen,
 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { api, ApiError, streamRun } from '../lib/api'
+import { api, ApiError, attachRun, streamRun } from '../lib/api'
 import { sessionLink } from '@tnega/client/session-link'
 import { ComputerHint } from './ComputerHint'
 
@@ -527,14 +527,20 @@ export function Conversation({
     if (stopRequested.current === id) stopRequested.current = undefined
     let natural = false
     let failed = false
+    // Whether the stream started, and whether its last frame arrived.
+    let received = false
+    let ended = false
+    const handle = (event: StreamEvent): void => {
+      received = true
+      if (event.type === 'done' || event.type === 'error') ended = true
+      if (event.type === 'error') failed = true
+      notifyCompletion(event)
+      onStreamEvent(event, id)
+    }
     try {
       for (let attempt = 0; ; attempt += 1) {
         try {
-          await streamRun(workspace, id, prompt, event => {
-            if (event.type === 'error') failed = true
-            notifyCompletion(event)
-            onStreamEvent(event, id)
-          }, controller.signal, resumeQueued, images, requestId)
+          await streamRun(workspace, id, prompt, handle, controller.signal, resumeQueued, images, requestId)
           break
         } catch (reason) {
           // A previous run can take a moment to release the session.
@@ -542,10 +548,23 @@ export function Conversation({
             await new Promise(resolve => setTimeout(resolve, 400))
             continue
           }
+          // Cut mid-stream (the server restarted, its gateway went away): follow the rest below.
+          if (received && !(reason instanceof ApiError) && !controller.signal.aborted) break
           throw reason
         }
       }
-      natural = !failed && stopRequested.current !== id
+      for (let retry = 1; received && !ended && retry <= 3 && !controller.signal.aborted; retry += 1) {
+        await new Promise(resolve => setTimeout(resolve, retry * 1000))
+        if (controller.signal.aborted) break
+        try {
+          await attachRun(workspace, id, handle, controller.signal)
+        } catch (reason) {
+          // Nothing to follow there (or no such session): the reload below shows what was saved.
+          if (reason instanceof ApiError && reason.status !== 409 && reason.status < 500) break
+        }
+      }
+      // A stream whose end never arrived did not finish on its own, as far as this view knows.
+      natural = !failed && stopRequested.current !== id && (ended || !received)
     } catch (reason) {
       if (!controller.signal.aborted) setError(errorText(reason))
     } finally {

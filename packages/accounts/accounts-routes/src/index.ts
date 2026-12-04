@@ -20,9 +20,9 @@ import {
   type Principal,
 } from '@tnega/accounts'
 import { HttpError, readJsonBody, sendError, sendJson, workspaceParam } from '@tnega/web-kit'
-import { DEFAULT_RATE_LIMIT, FailureLimiter, type RateLimit } from './limiter.js'
+import { DEFAULT_RATE_LIMIT, type RateLimit } from '@tnega/accounts'
 
-export { DEFAULT_RATE_LIMIT, FailureLimiter, type RateLimit } from './limiter.js'
+export { DEFAULT_RATE_LIMIT, type RateLimit } from '@tnega/accounts'
 export { requestToken, TOKEN_COOKIE } from '@tnega/accounts'
 
 /**
@@ -162,7 +162,8 @@ export const accountsRoutes = {
   apply(ctx: Context, config: AccountsRoutesConfig): void {
     const accounts: AccountService = ctx.get('accounts')
     const web = ctx.get('webServer')
-    const limiter = new FailureLimiter(config.rateLimit ?? DEFAULT_RATE_LIMIT)
+    // Counted in ctx.accounts, so every server process behind gateways shares the count.
+    const rateLimit = config.rateLimit ?? DEFAULT_RATE_LIMIT
     const principals = new WeakMap<IncomingMessage, Principal>()
     const membersRoot = resolve(config.membersRoot)
 
@@ -202,14 +203,19 @@ export const accountsRoutes = {
     /** Run a code- or password-checking step, counting failures per address. */
     const limited = async <T>(req: IncomingMessage, work: () => Promise<T>): Promise<T> => {
       const from = address(req)
-      const wait = limiter.blockedFor(from)
+      const wait = await accounts.failureWait(from)
       if (wait > 0) throw new HttpError(429, `too many failed attempts; try again in ${Math.ceil(wait / 60_000)} minute(s)`)
       try {
         const result = await work()
-        limiter.succeed(from)
+        await accounts.clearFailures(from)
         return result
       } catch (error) {
-        if (error instanceof AccountError && (error.code === 'BAD_CREDENTIALS' || error.code === 'CODE_INVALID')) limiter.fail(from)
+        if (error instanceof AccountError && (error.code === 'BAD_CREDENTIALS' || error.code === 'CODE_INVALID')) {
+          // A count that could not be kept must not turn the person's 401 into a 500.
+          await accounts.recordFailure(from, rateLimit).catch((failure: unknown) => {
+            console.warn('[tnega] could not count a failed sign-in:', failure)
+          })
+        }
         throw error
       }
     }
