@@ -504,10 +504,14 @@ export async function startWebServer(
     url: `${agentNode ? 'https' : 'http'}://${host}:${actualPort}`,
     port: actualPort,
     close: async () => {
+      server.closeIdleConnections()
       await new Promise<void>((resolveClose, rejectClose) => {
         server.close(error => error ? rejectClose(error) : resolveClose())
         // Daemons connected here dial again (another node, behind gateways).
         for (const socket of upgraded) socket.destroy()
+        // Streams still open (the app's event streams, a long request) end with the server
+        // instead of holding its stop until the client goes away.
+        setTimeout(() => server.closeAllConnections(), 1_000).unref()
       })
       // The index reads through the store: close it before the store goes.
       await sessionIndex.close()

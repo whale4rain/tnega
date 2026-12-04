@@ -318,9 +318,42 @@ async function start(args: readonly string[], io: ServerIo, env: NodeJS.ProcessE
     process.once('SIGINT', stop)
     process.once('SIGTERM', stop)
   })
+  // A second signal while stopping means now.
+  const now = (): void => {
+    io.err('tnega server: stopping now\n')
+    process.exit(1)
+  }
+  process.once('SIGINT', now)
+  process.once('SIGTERM', now)
+  const code = await stopServer(running.close, io)
+  // Whatever is still open (a model request mid-turn, a command in a box) ends with the process:
+  // runs, effects and messages are stored first and pick up again on the next start.
+  setTimeout(() => process.exit(code), 500).unref()
+  return code
+}
+
+/** How long `tnega server start` waits for a clean stop before it gives up and exits. */
+export const SERVER_STOP_GRACE_MS = 20_000
+
+/**
+ * Close the server, but no longer than `graceMs`: a stop must finish well
+ * inside a service manager's timeout (systemd's is 90 to 120 s) instead of
+ * waiting for a turn in flight. Answers the exit code: 0 when it closed, 1
+ * when it gave up.
+ */
+export async function stopServer(close: () => Promise<void>, io: Pick<ServerIo, 'err'>, graceMs = SERVER_STOP_GRACE_MS): Promise<number> {
   io.err('tnega server: stopping\n')
-  await running.close()
-  return 0
+  let timer: NodeJS.Timeout | undefined
+  const outcome = await Promise.race([
+    close().then(() => 'closed' as const, (error: unknown) => {
+      io.err(`tnega server: stopping failed: ${error instanceof Error ? error.message : String(error)}\n`)
+      return 'failed' as const
+    }),
+    new Promise<'late'>(done => { timer = setTimeout(() => done('late'), graceMs) }),
+  ])
+  if (timer) clearTimeout(timer)
+  if (outcome === 'late') io.err(`tnega server: still stopping after ${Math.round(graceMs / 1000)} s; exiting, unfinished work resumes on the next start\n`)
+  return outcome === 'closed' ? 0 : 1
 }
 
 /** `--role gateway`: the public edge, with the read-only database login and the gateway's certificate. */

@@ -57,6 +57,8 @@ export interface EffectsPgConfig {
   batch?: number
   /** The clock; tests move it. */
   now?: () => number
+  /** How long closing waits for handlers still running. Default 5 s. */
+  closeGraceMs?: number
 }
 
 function iso(ms: number): string {
@@ -101,6 +103,8 @@ export class PgEffectService extends EffectService {
   private running: Promise<number> | undefined
   private again = false
   private soonTimer: NodeJS.Immediate | undefined
+  /** Effects a handler is running now, by id: the attempt that took each. */
+  private readonly inFlight = new Map<string, number>()
 
   constructor(ctx: Context, private readonly sql: SqlClient, private readonly config: EffectsPgConfig = {}) {
     super(ctx)
@@ -268,9 +272,11 @@ export class PgEffectService extends EffectService {
   private async runOne(effect: Effect): Promise<void> {
     const handler = this.handlers.get(effect.kind)
     if (!handler) return
+    this.inFlight.set(effect.id, effect.attempts)
     try {
       await handler(effect, this.abort.signal)
     } catch (error) {
+      this.inFlight.delete(effect.id)
       const message = (error instanceof Error ? error.message : String(error)).slice(0, 2_000)
       // Only the attempt that took it may write it back: a later round may have taken it again.
       await this.sql.query(
@@ -279,15 +285,34 @@ export class PgEffectService extends EffectService {
       ).catch(() => undefined)
       return
     }
+    this.inFlight.delete(effect.id)
     await this.sql.query(`delete from effect where id = $1::bigint and attempts = $2`, [effect.id, effect.attempts]).catch(() => undefined)
   }
 
-  /** Stop the loop and every handler's signal; waits for the round under way. */
+  /**
+   * Stop the loop and every handler's signal; waits for the round under way,
+   * but no longer than `closeGraceMs`. A handler that ignores its signal (a
+   * box that has not connected back yet) cannot hold the server's stop: its
+   * effect is still stored, and runs again on the next start.
+   */
   async close(): Promise<void> {
     this.abort.abort()
     if (this.soonTimer) clearImmediate(this.soonTimer)
     this.soonTimer = undefined
-    await this.running?.catch(() => undefined)
+    const round = this.running
+    if (!round) return
+    let timer: NodeJS.Timeout | undefined
+    await Promise.race([
+      round.catch(() => undefined),
+      new Promise<void>(done => { timer = setTimeout(done, this.config.closeGraceMs ?? 5_000) }),
+    ])
+    if (timer) clearTimeout(timer)
+    // Left running: due again now, so the next start takes them without waiting out their lease.
+    const left = [...this.inFlight]
+    this.inFlight.clear()
+    for (const [id, attempts] of left) {
+      await this.sql.query(`update effect set due_at = $3::timestamptz where id = $1::bigint and attempts = $2`, [id, attempts, iso(this.now())]).catch(() => undefined)
+    }
   }
 }
 

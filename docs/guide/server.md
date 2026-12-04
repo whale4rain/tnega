@@ -267,6 +267,12 @@ and in `server.env`:
 TNEGA_BOXD_SOCKET=/run/tnega/boxd.sock
 ```
 
+On `SIGTERM` the server stops within about 20 seconds, even with turns in
+flight: open event streams are closed, handlers still running are given up
+(their effects stay stored and run again on the next start), and anything left
+ends with the process. A second `SIGTERM` or `Ctrl-C` exits at once. Boxes
+keep running; their daemons connect to the next server.
+
 - `--workspace-root` names the folders whose subfolders a box may mount
   (never the root itself), and `--owner` the users those folders may belong
   to: the box writes as the folder's owner, so every folder of an `--owner`

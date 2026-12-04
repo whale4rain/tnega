@@ -149,3 +149,25 @@ it('refuses a second handler for a kind and lets go of one on dispose', async ()
   stop()
   effects.handle('notify', async () => undefined)
 })
+
+it('does not let a handler that ignores its signal hold the stop, and leaves its effect due for the next start', async () => {
+  const ctx = new Context()
+  const mounted = await ctx.plugin(effectsPg, { sql: db, intervalMs: 0, now: () => clock, closeGraceMs: 50 })
+  const effects = ctx.get('effects')
+  let started!: () => void
+  const running = new Promise<void>(resolve => { started = resolve })
+  effects.handle('stuck', async () => {
+    started()
+    await new Promise(() => undefined)
+  })
+  await effects.enqueue({ kind: 'stuck', key: 'box', payload: {} })
+  void effects.tick()
+  await running
+  const before = Date.now()
+  await mounted.dispose()
+  expect(Date.now() - before).toBeLessThan(2_000)
+  // Still stored, due now rather than after its five-minute lease.
+  const { rows } = await db.query<{ due: string }>(`select due_at::text as due from effect where kind = 'stuck'`)
+  expect(rows).toHaveLength(1)
+  expect(Date.parse(rows[0]?.due ?? '')).toBeLessThanOrEqual(clock)
+})
