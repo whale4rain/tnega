@@ -143,14 +143,16 @@ export function openProjectTab(state: WorkbenchState, tab: ProjectTabId): Workbe
 /**
  * Entering a project: drop another project's threads and show the Board.
  * Leaving it (`projectId` undefined): drop project tabs and fall back to a tool.
+ * On a phone (`sheet`) the Workbench is a sheet over the whole screen, so the
+ * Board is chosen but stays folded: the room shows first, the Board one tap away.
  */
-export function enterProject(state: WorkbenchState, projectId: string | undefined, previous: string | undefined): WorkbenchState {
+export function enterProject(state: WorkbenchState, projectId: string | undefined, previous: string | undefined, sheet = false): WorkbenchState {
   const docs = state.docs.filter(doc => doc.kind === 'preview' || doc.kind === 'subagent' || doc.kind === 'sidechat')
   if (!projectId) {
     return { ...state, docs, active: isProjectKey(state.active) ? 'files' : state.active }
   }
   if (projectId === previous) return state
-  return { ...state, docs, open: true, active: BOARD_KEY }
+  return { ...state, docs, open: sheet ? false : true, active: BOARD_KEY }
 }
 
 /** Closing the active document falls back to its left neighbour, then to the given tab. */

@@ -78,6 +78,8 @@ export async function installFixtures(context) {
     if (reaction && method === 'POST') { reactions.push({ messageId: reaction[1], ...request.postDataJSON() }); return json({ reaction: null }) }
     if (method === 'GET') {
       if (path === '/api/config') return json(config)
+      // This computer's own tnega: everything a local host offers.
+      if (path === '/api/info') return json({ name: 'tnega', protocol: 1, features: { folderPicker: true, folderList: false, terminal: true, browser: true, signIn: false } })
       // Local host without accounts, and nothing missing to install: hints stay out of the walk.
       if (path === '/api/auth/session') return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'Not found' }) })
       if (path === '/api/sandbox/setup') return json({ mxc: 'unsupported', install: { command: '', url: '' } })

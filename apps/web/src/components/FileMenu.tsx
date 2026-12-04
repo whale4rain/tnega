@@ -5,6 +5,7 @@ import { desktopFiles, fileManagerName } from '../lib/desktop-files'
 import { absolutePath, fileOpenKind } from '../lib/file-open'
 import { useDismiss } from '../lib/hooks'
 import type { MenuItem } from './Menu'
+import { fixedOrigin } from '../lib/viewport'
 
 /** What a file reference in the app can do; App provides it around everything. */
 export interface FileActions {
@@ -117,9 +118,10 @@ function PointMenu({ label, x, y, items, onClose }: {
     if (!element) return
     const rect = element.getBoundingClientRect()
     const margin = 8
+    const origin = fixedOrigin()
     setPlace({
-      left: Math.max(margin, Math.min(x, window.innerWidth - rect.width - margin)),
-      top: y + rect.height + margin > window.innerHeight ? Math.max(margin, y - rect.height) : y,
+      left: Math.max(margin, Math.min(x, window.innerWidth - rect.width - margin)) - origin.x,
+      top: (y + rect.height + margin > window.innerHeight ? Math.max(margin, y - rect.height) : y) - origin.y,
     })
     element.querySelector<HTMLButtonElement>('.menu-item:not(:disabled)')?.focus()
   }, [x, y])

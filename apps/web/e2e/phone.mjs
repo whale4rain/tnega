@@ -1,4 +1,4 @@
-/* global process, console, fetch, localStorage, window, document, getComputedStyle, location */
+/* global process, console, fetch, localStorage, window, document, getComputedStyle, location, history, URL */
 /**
  * Phone checks (docs/design/umbrella/phone.md): the real App at 390×844 with touch, in both themes,
  * against the fixtures in fixtures.mjs. It walks a session and a project and checks what a thumb
@@ -91,6 +91,20 @@ async function onScreen(locator, label) {
   return box
 }
 
+/** A finger drag through CDP, so the page sees real touch events. */
+async function drag(page, from, to, steps = 8) {
+  const cdp = await page.context().newCDPSession(page)
+  const point = ({ x, y }) => [{ x, y, id: 1 }]
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(from) })
+  for (let step = 1; step <= steps; step++) {
+    const at = { x: from.x + (to.x - from.x) * step / steps, y: from.y + (to.y - from.y) * step / steps }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(at) })
+    await delay(16)
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await cdp.detach()
+}
+
 async function open(context, theme, hash) {
   await context.addInitScript(({ workspace, theme, origin }) => {
     if (location.origin !== origin) return
@@ -180,6 +194,68 @@ try {
       await workbench.getByRole('button', { name: 'Close workbench' }).tap()
     })
 
+    await check(`${theme}: with the keyboard up the composer sits right above it and the header stays`, async () => {
+      // iOS keeps the page's height and pans it; lib/viewport.ts turns that into --app-height and
+      // --vv-top. Set them as Safari would report a 330 px keyboard after panning by 120.
+      await page.evaluate(() => {
+        const root = document.documentElement
+        root.style.setProperty('--app-height', '514px')
+        root.style.setProperty('--vv-top', '120px')
+        root.dataset.keyboard = 'open'
+      })
+      await delay(100)
+      const header = await page.locator('.conv-header').boundingBox()
+      const composer = await page.locator('.composer-box').boundingBox()
+      assert(header && header.y >= 120 && header.y < 140, `The header follows the pan: ${JSON.stringify(header)}`)
+      assert(composer && composer.y + composer.height <= 120 + 514 && composer.y + composer.height > 120 + 514 - 30, `The composer sits on the keyboard: ${JSON.stringify(composer)}`)
+      await page.screenshot({ path: resolve(artifacts, `keyboard-${theme}.png`) })
+      await page.evaluate(() => {
+        const root = document.documentElement
+        root.style.removeProperty('--app-height')
+        root.style.removeProperty('--vv-top')
+        delete root.dataset.keyboard
+      })
+    })
+
+    await check(`${theme}: Back closes the sheet on top instead of leaving the app`, async () => {
+      const before = page.url()
+      await page.getByRole('button', { name: /^Mode:/ }).tap()
+      await page.getByRole('listbox', { name: 'Mode' }).waitFor()
+      await page.goBack()
+      await waitFor(async () => (await page.getByRole('listbox', { name: 'Mode' }).count()) === 0, 'Back closes the menu sheet')
+      assert.equal(page.url(), before)
+      await page.getByRole('button', { name: /^Session settings:/ }).tap()
+      await page.getByRole('dialog', { name: 'Session settings' }).waitFor()
+      await page.goBack()
+      await waitFor(async () => (await page.getByRole('dialog').count()) === 0, 'Back closes the dialog')
+      assert.equal(page.url(), before)
+      // A menu item that opens a dialog: the menu's step comes off once, the dialog's goes on.
+      await page.locator('.header-more').tap()
+      await page.getByRole('menuitem', { name: 'Delete session' }).tap()
+      const confirm = page.getByRole('dialog')
+      await confirm.waitFor()
+      await delay(150)
+      assert.equal(page.url(), before)
+      await page.goBack()
+      await waitFor(async () => (await page.getByRole('dialog').count()) === 0, 'Back closes the confirm')
+      assert.equal(page.url(), before)
+      await page.getByText('Done. See', { exact: false }).first().waitFor()
+      // A sheet closed by its own button leaves no extra step behind.
+      await page.getByRole('button', { name: /^Session settings:/ }).tap()
+      const dialog = page.getByRole('dialog', { name: 'Session settings' })
+      await dialog.waitFor()
+      await dialog.getByRole('button', { name: 'Close' }).tap()
+      await waitFor(async () => (await page.evaluate(() => history.state)) === null, 'the guard entry is gone')
+    })
+
+    await check(`${theme}: the Workbench sheet closes with a drag down from its top`, async () => {
+      await page.getByRole('button', { name: /^Show workbench/ }).tap()
+      const workbench = page.locator('aside.workbench')
+      const box = await onScreen(workbench, 'Workbench')
+      await drag(page, { x: 195, y: box.y + 8 }, { x: 198, y: box.y + 420 })
+      await waitFor(async () => (await workbench.getAttribute('aria-hidden')) === 'true', 'drag closes the Workbench')
+    })
+
     await check(`${theme}: the sidebar opens over a scrim and its rows are thumb-sized`, async () => {
       await page.getByRole('button', { name: 'Show sidebar' }).tap()
       const sidebar = page.getByRole('complementary', { name: 'Workspaces' })
@@ -188,15 +264,49 @@ try {
       const row = await page.locator('.session-item .session-button').first().boundingBox()
       assert(row && row.height >= 44 - 0.5, `Session row height ${row?.height}`)
       await page.screenshot({ path: resolve(artifacts, `sidebar-${theme}.png`) })
-      await page.locator('.sidebar-scrim').tap({ position: { x: 370, y: 400 } })
+      const aside = page.locator('aside.sidebar')
+      // Row menus have no hover to wait for on a touch screen.
+      assert.equal(await page.locator('.session-item .session-more').first().evaluate(element => getComputedStyle(element).opacity), '1')
+      await page.goBack()
+      await waitFor(async () => (await aside.getAttribute('aria-hidden')) === 'true', 'Back closes the sidebar')
+      await page.getByRole('button', { name: 'Show sidebar' }).tap()
+      await waitFor(async () => ((await aside.boundingBox())?.x ?? -1) >= 0, 'sidebar in place again')
+      await drag(page, { x: 250, y: 500 }, { x: 40, y: 506 })
+      await waitFor(async () => (await aside.getAttribute('aria-hidden')) === 'true', 'a swipe to the left closes the sidebar')
     })
 
-    await check(`${theme}: a project fits the screen`, async () => {
+    await check(`${theme}: a project opens on its room, with the Board one word away`, async () => {
       await page.goto(`${origin}/#p/project`)
       await page.locator('.project-main').getByRole('heading', { name: 'Writing site', exact: true }).waitFor()
+      await page.getByText('I’ll split the work into two focused tasks.').waitFor()
+      const workbench = page.locator('aside.workbench')
+      assert.notEqual(await workbench.getAttribute('aria-hidden'), null, 'The Workbench stays folded')
       await noOverflow(page)
       await targets(page, '.conv-header')
       await page.screenshot({ path: resolve(artifacts, `project-${theme}.png`) })
+      await page.getByRole('button', { name: /^Open the Board/ }).tap()
+      await waitFor(async () => (await workbench.getAttribute('aria-hidden')) === null, 'Board opens')
+      await workbench.getByRole('heading', { name: 'Writing site' }).waitFor()
+      await onScreen(workbench, 'Board')
+      await page.screenshot({ path: resolve(artifacts, `project-board-${theme}.png`) })
+      await page.goBack()
+      await waitFor(async () => (await workbench.getAttribute('aria-hidden')) === 'true', 'Back folds the Board')
+      assert.equal(new URL(page.url()).hash, '#p/project')
+    })
+
+    await check(`${theme}: a tapped project reply offers Reply and a reaction inside the screen`, async () => {
+      const message = page.locator('.main-message').filter({ hasText: 'The brief is ready' })
+      assert.equal(await message.getByRole('button', { name: 'Reply to this message' }).count(), 0, 'Reply waits for a tap')
+      await message.tap({ position: { x: 40, y: 10 } })
+      const reply = message.getByRole('button', { name: 'Reply to this message' })
+      await reply.waitFor()
+      const box = await onScreen(reply, 'Reply button')
+      assert(box.width >= MIN_TARGET - 0.5, `Reply is ${box.width} wide`)
+      await onScreen(message.getByRole('button', { name: 'Add reaction' }), 'Reaction button')
+      await noOverflow(page)
+      await page.screenshot({ path: resolve(artifacts, `project-reply-${theme}.png`) })
+      await reply.tap()
+      await page.locator('.reply-target, .composer-reply, [class*="reply"]').filter({ hasText: 'Coordinator' }).first().waitFor()
     })
 
     assert.deepEqual(errors, [], `${theme}: unhandled browser exceptions`)

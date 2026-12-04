@@ -22,6 +22,8 @@ import {
   X,
 } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useMediaQuery } from '../lib/panels'
+import { useSwipeClose } from '../lib/swipe'
 import { PullRequestMark } from './PullRequestMark'
 import { api } from '../lib/api'
 import { sessionLink } from '@tnega/client/session-link'
@@ -31,7 +33,7 @@ import { projectLight, type LightTone } from '../lib/project-model'
 import { StatusLight } from './StatusLight'
 import type { ProjectRecord } from '../lib/project-types'
 import type { SessionSearchHit, SessionSummary } from '../lib/types'
-import { Menu } from './Menu'
+import { Menu, SHEET_QUERY } from './Menu'
 import { UpdateButton } from './UpdateButton'
 import type { DesktopUpdates } from '../lib/desktop-updates'
 
@@ -397,8 +399,12 @@ export function Sidebar({
   const sessionList = useRef<HTMLElement>(null)
   useScrollFade(sessionList, 'bottom')
 
+  // On a phone the sidebar is a sheet from the left: swipe it back to close (lib/swipe.ts).
+  const panel = useRef<HTMLElement>(null)
+  const sheet = useMediaQuery(SHEET_QUERY)
+  useSwipeClose(panel, { direction: 'left', enabled: open && sheet, onClose: onCollapse })
   return (
-    <aside className={`sidebar${open ? '' : ' is-closed'}`} aria-label="Workspaces" aria-hidden={!open || undefined} inert={!open}>
+    <aside ref={panel} className={`sidebar${open ? '' : ' is-closed'}`} aria-label="Workspaces" aria-hidden={!open || undefined} inert={!open}>
       <div className="sidebar-top">
         <div className="brand">
           <span className="brand-mark disc" aria-hidden />
