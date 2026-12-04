@@ -21,6 +21,7 @@ import { errorText, folderName, useStoredState, useTheme } from './lib/hooks'
 import { useDisplay } from './lib/display'
 import { isDesktopChrome, useDesktopChrome, windowControlsSide } from './lib/desktop-chrome'
 import { desktopConnections } from './lib/desktop-connections'
+import { useBackLayer } from './lib/back-layers'
 import { useHeldWhileClosing, useMediaQuery, usePanelMotion, WORKBENCH_OVERLAY_QUERY } from './lib/panels'
 import { useDesktopUpdates } from './lib/desktop-updates'
 import { UpdatingOverlay } from './components/UpdateButton'
@@ -56,7 +57,8 @@ function startsFolded(): boolean {
 
 function setHash(hash: string): void {
   if (location.hash !== hash && !(hash === '' && location.hash === '')) {
-    history.replaceState(null, '', `${location.pathname}${location.search}${hash}`)
+    // Keep the entry's state: an open sheet's Back guard (lib/back-layers.ts) lives there.
+    history.replaceState(history.state, '', `${location.pathname}${location.search}${hash}`)
   }
 }
 
@@ -295,6 +297,10 @@ export function App() {
   const openSessionSummary = mode === 'sessions' && selectedId ? sessions.find(session => session.id === selectedId) : undefined
   const openSessionTitle = openSessionSummary?.title
   const openSession = useMemo(() => (selectedId && openSessionTitle !== undefined ? { id: selectedId, title: openSessionTitle } : undefined), [selectedId, openSessionTitle])
+  // On a phone the sidebar and the Workbench are sheets: Back folds them (lib/back-layers.ts).
+  const sheets = useMediaQuery(SHEET_QUERY)
+  useBackLayer(sidebarOpen, () => setSidebarOpen(false), sheets)
+  useBackLayer(workbenchOpen, () => setWorkbench(current => ({ ...current, open: false })), sheets)
   const [workbenchShown, setWorkbenchShown] = useState(workbenchOpen)
   if (workbenchOpen && !workbenchShown) setWorkbenchShown(true)
   const panelsMoving = usePanelMotion(`${sidebarOpen}/${workbenchOpen}`)

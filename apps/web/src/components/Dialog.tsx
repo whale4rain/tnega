@@ -1,6 +1,9 @@
 import { X } from 'lucide-react'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { useBackLayer } from '../lib/back-layers'
+import { useMediaQuery } from '../lib/panels'
+import { SHEET_QUERY } from './Menu'
 
 /** Open dialogs, outermost first: only the last answers Escape and keeps Tab inside it. */
 const open: Array<{ panel: HTMLElement; tick: number }> = []
@@ -69,6 +72,8 @@ export function Dialog({
   // Keep Escape current without re-running the mount focus effect when callers pass an inline onClose.
   const closeRef = useRef(onClose)
   closeRef.current = onClose
+  // On a phone a dialog is a sheet, and Back closes it as it closes any sheet.
+  useBackLayer(true, () => closeRef.current(), useMediaQuery(SHEET_QUERY))
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
     const self = panel.current
