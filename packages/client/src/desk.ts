@@ -52,7 +52,11 @@ export interface DeskWork {
     topicId: string
     strength: 'explicit' | 'inferred'
     scope: string
+    /** The written rules an inferred Work was taken on under. */
+    rules: string[]
     policyVersion: number
+    /** The Desk's owner had it taken up after it was set aside. */
+    grantedBy?: string
   }
   origin: { signalId: string; topicId: string }
   inputs: DeskInput[]
@@ -83,6 +87,8 @@ export interface DeskWorkView {
   group: DeskStageGroup
   assignment?: DeskAssignment
   follows: DeskFollow[]
+  /** The Topics it follows, named: where it was asked, and its pull requests. */
+  topics?: DeskTopicView[]
 }
 
 export interface DeskTopicView {

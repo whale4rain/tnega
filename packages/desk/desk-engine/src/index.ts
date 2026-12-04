@@ -1115,17 +1115,7 @@ class DeskEngine extends DeskService {
       if (!work) return undefined
       const view = await this.view(tx, work)
       const signal = await tx.signal(work.origin.signalId)
-      const topics: TopicView[] = []
-      for (const follow of view.follows) {
-        const topic = await tx.topic(follow.topicId)
-        if (!topic) continue
-        const last = await tx.lastSignalAt(topic.id)
-        topics.push({
-          id: topic.id, sourceId: topic.sourceId, externalKey: topic.externalKey,
-          ...(topic.title ? { title: topic.title } : {}), ...(topic.url ? { url: topic.url } : {}),
-          ...(topic.closed ? { closed: topic.closed } : {}), ...(last !== undefined ? { lastSignalAt: last } : {}),
-        })
-      }
+      const topics = await this.topicViews(tx, view.follows, true)
       return {
         ...view, topics,
         ...(signal ? { origin: { actor: signal.actor, text: signal.body.text, at: signal.at, ...(signal.body.url ? { url: signal.body.url } : {}) } } : {}),
@@ -1136,9 +1126,28 @@ class DeskEngine extends DeskService {
   async works(deskId: string): Promise<WorkView[]> {
     return await this.store.atomic(deskId, async tx => {
       const views: WorkView[] = []
-      for (const work of await tx.works()) views.push(await this.view(tx, work))
+      for (const work of await tx.works()) {
+        const view = await this.view(tx, work)
+        views.push({ ...view, topics: await this.topicViews(tx, view.follows, false) })
+      }
       return views
     }, { lock: false })
+  }
+
+  /** The followed Topics, named; `last` adds when each last heard a message. */
+  private async topicViews(tx: DeskTx, follows: readonly Follow[], last: boolean): Promise<TopicView[]> {
+    const topics: TopicView[] = []
+    for (const follow of follows) {
+      const topic = await tx.topic(follow.topicId)
+      if (!topic) continue
+      const at = last ? await tx.lastSignalAt(topic.id) : undefined
+      topics.push({
+        id: topic.id, sourceId: topic.sourceId, externalKey: topic.externalKey,
+        ...(topic.title ? { title: topic.title } : {}), ...(topic.url ? { url: topic.url } : {}),
+        ...(topic.closed ? { closed: topic.closed } : {}), ...(at !== undefined ? { lastSignalAt: at } : {}),
+      })
+    }
+    return topics
   }
 
   async work(deskId: string, workId: string): Promise<WorkView | undefined> {

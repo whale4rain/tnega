@@ -35,6 +35,12 @@ export interface DeskRoutesConfig {
    * layer makes the Desk's Project and calls `ctx.desk.ensureDesk`.
    */
   deskFor(req: IncomingMessage): Promise<string | undefined>
+  /**
+   * Whether this request's sender has a Desk, without making one: the `desk`
+   * feature of `GET /api/info`, so the app shows the Desk only to people who
+   * can use it. Absent: everyone who reaches the routes.
+   */
+  available?(req: IncomingMessage): boolean
 }
 
 const HOOKS = '/hooks/'
@@ -126,6 +132,7 @@ export const deskRoutes = {
         },
       }), `desk route ${method} ${path}`)
     }
+    ctx.fiber.effect(() => web.registerFeature('desk', req => config.available?.(req) ?? true), 'desk feature')
     const signedIn = async (req: IncomingMessage): Promise<string> => {
       const deskId = await config.deskFor(req)
       if (!deskId) throw new HttpError(404, 'no Desk for this account')

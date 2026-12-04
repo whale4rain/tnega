@@ -493,6 +493,8 @@ export interface WorkView {
   group: StageGroup
   assignment?: Assignment
   follows: Follow[]
+  /** The Topics it follows, named (`GET /api/desk/works` and the Work's page): where it was asked, its pull requests. */
+  topics?: TopicView[]
 }
 
 /** A Topic as a Work's page shows it. */

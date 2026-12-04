@@ -70,6 +70,7 @@ export const deskCapability: Plugin = {
       return record.id
     }
     await ctx.plugin(deskRoutes, {
+      available: (req: IncomingMessage) => spec.owner(req) !== undefined,
       deskFor: async (req: IncomingMessage) => {
         const owner = spec.owner(req)
         if (!owner) return undefined
