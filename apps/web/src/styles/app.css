@@ -1480,6 +1480,41 @@ input[type="radio"]:focus-visible {
   white-space: nowrap;
 }
 
+/* A linked server's group names the server after the folder, quietly. */
+.workspace-source {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  color: var(--text-3);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A linked server with nothing to list yet: its name, its state, and what to do. */
+.server-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-lg);
+  margin-top: 6px;
+  padding: 0 6px 0 24px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.server-note-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.server-note-state {
+  flex: 1;
+  color: var(--text-3);
+}
+
 .workspace-actions {
   display: flex;
   align-items: center;
@@ -5421,6 +5456,13 @@ input[type="radio"]:focus-visible {
 .connection-detail { color: var(--text-3); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .connection-state { color: var(--text-2); font-size: var(--text-sm); font-weight: 600; flex: none; }
 .connection-form { display: grid; gap: 12px; }
+/* Settings → Servers: linked servers as sunken rows; signing in opens under the row. */
+.server-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.server-row { display: grid; gap: 10px; padding: 8px 8px 8px 14px; border-radius: var(--radius-lg); background: var(--surface-sunken); }
+.server-row-main { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.server-row-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.server-sign-in { display: grid; gap: 12px; }
+.connection-form-actions { gap: 8px; }
 .connection-form-actions { display: flex; justify-content: flex-end; }
 
 /* Opening a workspace on a server: its folders, one level at a time. */

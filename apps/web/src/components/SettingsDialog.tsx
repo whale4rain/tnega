@@ -20,6 +20,7 @@ import { UpdateSettings } from './UpdateButton'
 import type { DesktopUpdates } from '../lib/desktop-updates'
 import { desktopConnections, type ConnectionsBridge } from '../lib/desktop-connections'
 import { ConnectionSettings } from './ConnectionSettings'
+import { ServersSettings } from './ServersSettings'
 
 /**
  * Settings are grouped into sections listed in the left rail. A new option
@@ -27,7 +28,7 @@ import { ConnectionSettings } from './ConnectionSettings'
  * entry in `SECTIONS` plus its panel below. Form fields are saved together
  * with "Save changes"; appearance and updates apply immediately.
  */
-type SectionId = 'connection' | 'account' | 'server' | 'model' | 'usage' | 'instructions' | 'secrets' | 'approvals' | 'tools' | 'appearance' | 'about'
+type SectionId = 'servers' | 'connection' | 'account' | 'server' | 'model' | 'usage' | 'instructions' | 'secrets' | 'approvals' | 'tools' | 'appearance' | 'about'
 
 const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; description: string; icon: typeof Cpu }> = [
   // On a server, who you are comes first; the server's own page right after it.
@@ -41,6 +42,8 @@ const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; description: strin
   { id: 'secrets', label: 'Secrets', description: 'Keys you gave the agent for the open session, or saved for this workspace. Names only; remove one to stop commands getting it.', icon: KeyRound },
   { id: 'approvals', label: 'Approvals', description: 'Who reviews actions that need permission.', icon: ShieldCheck },
   { id: 'tools', label: 'Tools & shell', description: 'How the agent runs commands and calls its tools.', icon: SquareTerminal },
+  // This computer only: servers whose sessions list next to this computer's.
+  { id: 'servers', label: 'Servers', description: 'Tnega servers whose sessions show next to this computer\'s.', icon: Cloud },
   { id: 'appearance', label: 'Appearance', description: 'Colours and how much information fits on screen, on this device. Changes apply right away.', icon: Palette },
   { id: 'about', label: 'About & updates', description: 'Version, updates and where settings are stored.', icon: Info },
 ]
@@ -56,12 +59,15 @@ const HOST_SECTIONS: ReadonlySet<SectionId> = new Set(['model', 'approvals', 'to
  */
 function visibleSections(session: AuthSession | undefined, connections: ConnectionsBridge | undefined) {
   return SECTIONS.filter(entry => {
+    if (entry.id === 'servers') return session === undefined
     if (entry.id === 'connection') return connections !== undefined
     if (entry.id === 'account') return session !== undefined
     if (entry.id === 'server') return session !== undefined && runsServer(session)
     return runsServer(session) || !HOST_SECTIONS.has(entry.id)
   })
 }
+
+export type { SectionId as SettingsSection }
 
 export function SettingsDialog({
   config,
@@ -75,6 +81,9 @@ export function SettingsDialog({
   onClose,
   onSaved,
   onOpenSession,
+  initialSection,
+  onServersChanged,
+  serverName,
 }: {
   config: ConfigSnapshot | undefined
   /** The open workspace, for the Context insights section. */
@@ -90,12 +99,20 @@ export function SettingsDialog({
   onSaved: (config: ConfigSnapshot) => void
   /** Opens a session or Project thread picked on the Context insights page. */
   onOpenSession?: (session: InsightsSession) => void
+  /** Open on this section instead of the last one shown. */
+  initialSection?: SectionId
+  /** A server was linked, signed in or out, or removed in Settings → Servers. */
+  onServersChanged?: () => void
+  /** The open workspace is on this linked server: host settings here are this computer's, not its. */
+  serverName?: string
 }) {
   const stored = config?.config
   const session = useAccount()
   const [connections] = useState(desktopConnections)
   const sections = visibleSections(session, connections)
   const [storedSection, setSection] = useStoredState<SectionId>('tnega.settingsSection', 'account', SECTION_IDS)
+  const [opening] = useState(initialSection)
+  useEffect(() => { if (opening) setSection(opening) }, [opening, setSection])
   // A section this person cannot see (a member, a local host) falls back to the first they can.
   const section = sections.some(entry => entry.id === storedSection) ? storedSection : sections[0]!.id
   const hostSettings = runsServer(session)
@@ -237,6 +254,9 @@ export function SettingsDialog({
       className="settings-panel"
       hidden={section !== id}
     >
+      {serverName && HOST_SECTIONS.has(id) && (
+        <div className="notice" role="note">These are this computer's settings. Sessions on {serverName} use {serverName}'s own.</div>
+      )}
       {children}
     </section>
   )
@@ -408,6 +428,7 @@ export function SettingsDialog({
             {panel('usage', section === 'usage' ? <ContextInsights workspace={workspace} onOpenSession={onOpenSession} /> : null)}
             {panel('instructions', section === 'instructions' ? <SettingsCard title="Workspace instructions" description="Every session in the open workspace reads these first."><WorkspacePrompt key={workspace} workspace={workspace} /></SettingsCard> : null)}
             {panel('secrets', section === 'secrets' ? <SecretsSettings workspace={workspace} sessionId={sessionId} /> : null)}
+            {panel('servers', section === 'servers' ? <ServersSettings {...(onServersChanged ? { onChanged: onServersChanged } : {})} /> : null)}
             {connections && panel('connection', section === 'connection' ? <ConnectionSettings connections={connections} /> : null)}
             {session && panel('account', section === 'account' ? <AccountSettings session={session} onSignedOut={() => location.assign('/')} /> : null)}
             {session && runsServer(session) && panel('server', section === 'server' ? <ServerAdmin me={session.account} /> : null)}

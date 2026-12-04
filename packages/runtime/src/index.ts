@@ -9,3 +9,4 @@ export * from './desk.js'
 
 export const name = '@tnega/runtime'
 export { sandboxedPermission } from './sandbox-floor.js'
+export * from './links.js'

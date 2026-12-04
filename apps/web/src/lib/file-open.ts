@@ -1,3 +1,4 @@
+import { parseWorkspace } from '@tnega/client/remote'
 import { officeKind } from './office'
 
 /**
@@ -31,7 +32,9 @@ export function fileUrl(workspace: string, path: string): string {
 }
 
 /** The absolute path of a workspace-relative path, in the workspace's own separator style. */
-export function absolutePath(workspace: string, path: string): string {
+export function absolutePath(key: string, path: string): string {
+  // A linked server's workspace (`@id:/path`) copies as the path on that server.
+  const workspace = parseWorkspace(key).path
   const windows = /^[a-z]:[\\/]/i.test(workspace) || workspace.startsWith('\\\\')
   const separator = windows ? '\\' : '/'
   const root = workspace.replace(/[\\/]+$/, '')

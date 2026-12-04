@@ -1,4 +1,4 @@
-import { ApiError, parseSseFrame } from './api'
+import { ApiError, parseSseFrame, routedFetch } from './api'
 import type {
   ArtifactFact,
   BoxReaction,
@@ -19,7 +19,7 @@ import type {
 
 async function call<T>(path: string, workspace: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const url = `${path}${path.includes('?') ? '&' : '?'}${new URLSearchParams({ workspace }).toString()}`
-  const response = await fetch(url, {
+  const response = await routedFetch(url, {
     method: init.method ?? 'GET',
     headers: {
       'x-tnega-client': '1',
@@ -138,7 +138,7 @@ export const projectApi = {
     call<{ messageId: string; createdAt: number }>(`${base(id)}/artifacts/${encodeURIComponent(artifactId)}/messages`, workspace, { method: 'POST', body: input }),
   /** An artifact's bytes, for documents, slides, sheets, PDFs and images. */
   artifactBlob: async (workspace: string, id: string, hash: string): Promise<Blob> => {
-    const response = await fetch(`${base(id)}/artifacts/${hash}?${new URLSearchParams({ workspace }).toString()}`, {
+    const response = await routedFetch(`${base(id)}/artifacts/${hash}?${new URLSearchParams({ workspace }).toString()}`, {
       headers: { 'x-tnega-client': '1' },
     })
     if (!response.ok) throw new ApiError(response.status, `${response.status} ${response.statusText}`)
@@ -151,7 +151,7 @@ export const projectApi = {
   resume: (workspace: string, id: string) =>
     call<{ resumed: boolean }>(`${base(id)}/resume`, workspace, { method: 'POST', body: {} }),
   artifact: async (workspace: string, id: string, hash: string): Promise<string> => {
-    const response = await fetch(`${base(id)}/artifacts/${hash}?${new URLSearchParams({ workspace }).toString()}`, {
+    const response = await routedFetch(`${base(id)}/artifacts/${hash}?${new URLSearchParams({ workspace }).toString()}`, {
       headers: { 'x-tnega-client': '1' },
     })
     if (!response.ok) throw new ApiError(response.status, `${response.status} ${response.statusText}`)
@@ -180,7 +180,7 @@ export function followProject(
     while (!controller.signal.aborted) {
       try {
         const query = new URLSearchParams({ workspace, after: String(cursor) })
-        const response = await fetch(`${base(id)}/stream?${query.toString()}`, {
+        const response = await routedFetch(`${base(id)}/stream?${query.toString()}`, {
           headers: { 'x-tnega-client': '1', accept: 'text/event-stream' },
           signal: controller.signal,
         })
