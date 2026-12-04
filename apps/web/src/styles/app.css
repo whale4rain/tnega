@@ -711,8 +711,8 @@ input[type="checkbox"].switch:disabled {
   cursor: default;
 }
 
-/* Checkbox (controls.md): a sunken rounded square; checked draws the hand tick inside
-   (the same stroke as PenMark's done). No browser blue. */
+/* Checkbox (controls.md): a sunken rounded square; checked draws a tick inside.
+   No browser blue. */
 input[type="checkbox"]:not(.switch) {
   appearance: none;
   -webkit-appearance: none;

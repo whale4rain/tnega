@@ -16,7 +16,6 @@ export type WorkRowTone = 'you' | 'selected' | 'flat'
 export function WorkRow({
   mark,
   markLabel,
-  progress: _progress,
   title,
   line,
   failed = false,
@@ -33,8 +32,6 @@ export function WorkRow({
   mark: StatusKind
   /** The status in a sentence, for the tooltip; the row's own label says the same for screen readers. */
   markLabel: string
-  /** Kept for callers; the word does not draw progress. */
-  progress?: number | undefined
   title: string
   /** The current step, the question, the result, or the reason it failed. */
   line?: string | undefined

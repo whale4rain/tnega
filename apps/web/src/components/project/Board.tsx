@@ -141,7 +141,6 @@ function BoardRow({ thread, state, seen, tone, actions }: {
     <WorkRow
       mark={mark.kind}
       markLabel={mark.label}
-      progress={mark.progress}
       title={thread.label}
       line={threadActivity(state, thread)}
       failed={current === 'failed'}

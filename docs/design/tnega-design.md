@@ -2,7 +2,9 @@
 
 日期：2026-10-02，2026-10-09 起扩充为前端开发的强制规范；2026-11-22 起整体换成 **Umbrella** 设计语言（§1–§3）。本文是 Tnega 界面与交互设计的唯一规范，取代 Astryx 迁移时期的青绿配色规范（历史正文可从 Git 获取）。天气状态语言的细节与扩展方向见 [`weather-language.md`](weather-language.md)；浏览器能力的工程取舍见 [ADR 0012](../adr/0012-agent-browser.md)。
 
-> **Umbrella 详细规范**（2026-11-22 起）：每个组件按 Umbrella 重新设计后的结构、尺寸、状态与理由见 [`docs/design/umbrella/`](umbrella/README.md)（每个领域一个文件），实现进度见其中的 `implementation.md`。本文件保留规则摘要；两处不一致时在同一次改动里一起修正。
+> **2026-12-04 起设计语言换成 Plain**：控件用词、状态用词、图标只用允许清单，见 [`plain.md`](plain.md)。本文仍是 token、调色板、显示偏好、对比度与 §11 清单的规范；本文与 Umbrella 文件夹里关于手绘层、状态灯、图标按钮的段落已被 `plain.md` 取代，两者冲突时以 `plain.md` 为准。
+>
+> **Umbrella 详细规范**（2026-11-22 起，现为历史参考）：每个组件按 Umbrella 重新设计后的结构、尺寸、状态与理由见 [`docs/design/umbrella/`](umbrella/README.md)（每个领域一个文件），实现进度见其中的 `implementation.md`。本文件保留规则摘要；两处不一致时在同一次改动里一起修正。
 
 ## 0. 怎样使用本文
 
@@ -222,6 +224,8 @@ Sky 写在基础选择器里，是其他调色板覆盖的底；2026-11-22 起�
 
 ### 3.9 手绘层 {#hand}
 
+> **2026-12-04 起作废**：手绘层与 `PenMark` 已删除，状态改用 [`plain.md`](plain.md) 的状态词（`StatusWord`）。下面保留作历史。
+
 手绘层是 Agent 拿笔在页面上做的标记。它只有一支笔：颜色 `--pen`（= `--text`，墨或粉笔），线宽随尺寸变，笔画略不规整。实现：`components/PenMark.tsx`。
 
 **记号**（`PenMark` 的 `kind`），每一种只有一个含义：
@@ -373,7 +377,7 @@ Agent 周围的天在做什么，就是 Agent 在做什么。每种天气只有�
 
 - 房间里的 Thread 卡片是一行（约 36px）：状态灯 · 标题 · 状态 / 当前步骤 · 箭头，悬停在卡片右侧出现「回复」。
 - **对话里的卡片照 Claude 的样子**（2026-10-12 起）：Thread 卡与推送 / PR 卡按内容收窄（`width: fit-content`，不铺满对话列），`--radius-xl` 圆角、`--surface` 底、无边（§3.8）；标题 500 字重，状态文字 500 字重、`--text-3`（等你与失败仍用状态色）。多张卡纵向叠放、左对齐、间距 6px。当前步骤优先取 Thread 的清单；没有清单时用它最近一次工具调用的几个字（“Editing count.mjs”“Running node --test”）。
-- **状态记号**（`components/StatusLight.tsx`，`threadLight` / `projectLight`；2026-11-22 起画成手绘记号 `PenMark`，§3.9）：等你或被阻塞 = `you`（笔圈 + 实心点）；出错 = `failed`（`--danger` 的叉）；工作中 = `working`（排线填一半的圆）；有你还没打开的结果 = `done`（勾）；其余为 `idle` 细圆。记号总带 `aria-label` 与 `title`，屏幕阅读器读文字。
+- **状态词**（2026-12-04 起，`components/StatusWord.tsx`，`threadLight` / `projectLight` 经 `TONE_STATUS` 换成词；见 [`plain.md`](plain.md)）：等你或被阻塞 = Your turn；出错 = Failed（`--danger`）；工作中 = Working（带动画省略号）；有你还没打开的结果 = Done；排队 = Queued；其余不显示。词放在行尾，行首不放记号。
 - **推送与 PR 卡**（`project/GitCard.tsx`）：Thread 用 shell 执行 `git push` 或 `gh pr create` 后，服务端按命令输出记一条带 `git` 的 Library 资源，界面画成一行卡片：图标（分支 / PR）· 标题（“Pushed feature-x”“Pull request #12”）· 仓库 · Thread · 时间 · 状态胶囊（Pushed / Opened 成功色，Up to date 中性，Rejected / Failed 危险色，失败时元数据换成错误行）· 「Open」在浏览器打开（PR、建 PR 的页面或分支页；本地或代理远端没有网页就不显示）。同一分支再推送更新同一张卡。卡片出现在主对话里（按最近变化的时间）、该 Thread 的产物区与 Library 的「Pushes and pull requests」。状态只反映命令本身的结果，不查询代码托管平台。
 - 协调者与 Thread 的消息完整显示，不使用 “Show more” 或行数裁切；简洁表达由 Agent 的沟通指令负责，不由界面隐藏消息。Thread 一轮结束时的最终答复就是它的**汇报**：像同事在聊天里回一句话，2–4 句说做完了什么或发现了什么、在哪（PR、文件、产物的链接）、需要你做或决定什么；不复述步骤、尝试过的办法、跑过的命令和逐文件改动清单——过程留在清单与 Execution details 里（`THREAD_SYSTEM_PROMPT`）。
 - **表情回应**（2026-10-13 起，`project/Reactions.tsx`）：主对话与 Thread 对话里的每条消息都能加表情。只有一小组意思明确的表情（👍 👀 🎉 ❤️ 🙏 😄 ✅ 🤔，与 `@tnega/box` 的 `REACTIONS` 一致），不提供整张表情键盘。悬停消息时在右上角（你的气泡则在它左侧）出现一个浮起的 `SmilePlus` 小按钮，点开是一行表情；已有的回应是消息下方的小胶囊：表情 + 数字，`--surface-sunken` 底、无边、`--radius-full`、`--text-xs`，你加过的换成 `--accent-soft` 底，点胶囊加上或撤回你的那一个，提示里写谁回应了。协调者与 Thread 也能用 `react_to_message` 给你最近的一条消息加表情（例如道谢或告知只需要一个 👍 时，用表情代替一句回话）。回应只是装饰：不发通知、不唤醒任何 Agent、不进入谁的 Session。
@@ -492,10 +496,10 @@ Tnega 的界面上同时有很多 Agent、很多步骤、很多文件。目标�
 | 提示条 | `.notice` + `.notice-info` / `.notice-warn` / `.notice-error` |
 | 小标签、过滤器 | `.chip`（`.chip-danger`）、`.pill`（`.pill-danger`） |
 | 空态 | `.empty-state` |
-| 头像与状态 | 会话里用 `components/AgentAvatar.tsx` + `WeatherLayer.tsx`；Project、侧栏与清单里用手绘记号 `components/PenMark.tsx`（§3.9；`StatusLight` 就是包在它外面的一层），不再另画其他状态点 |
+| 头像与状态 | 会话里用 `components/AgentAvatar.tsx` + `WeatherLayer.tsx`；Project、侧栏与清单里用状态词 `components/StatusWord.tsx`（[`plain.md`](plain.md)），不画状态点或记号 |
 | 新的文件 / 改动 / 终端 / 浏览器 / 文档类视图 | 工作台的工具或文档标签（§5.3），不开新抽屉 |
 
-- 图标只用 lucide，尺寸取 `--icon` / `--icon-sm`，描边 1.75。手绘记号不是图标，只用 `PenMark`（§3.9）。
+- 图标只用 lucide，且只用 [`plain.md`](plain.md) 的允许清单（发送、停止、关闭、折叠箭头、更多、附件加号、勾选、浏览器工具栏）；其余一律用词。尺寸取 `--icon` / `--icon-sm`，描边 1.75。
 - 交互元素必须能用键盘到达，有可见焦点，有可读的名字（文字或 `aria-label`）；互斥选项用 `role="radio"` + `aria-checked`。
 - 新样式写进对应文件：通用控件进 `app.css`，Project 进 `project.css`，工作台进 `workbench.css`；类名用组件前缀（`.palette-card`、`.bg-task-*`）。
 
@@ -534,7 +538,7 @@ Tnega 的界面上同时有很多 Agent、很多步骤、很多文件。目标�
 
 1. 没有裸色值、裸字号、裸控件高度；颜色只改 `tokens.css`，**所有调色板的两种模式**同步，并跑对比度测试。
 2. 在真实页面里至少看过：浅色与深色；Umbrella 与另一个调色板；Large 字号 + Comfortable 密度。截图与校准用 `/weather.html` 和真实页面，不用脱离实现的效果图。
-3. 新图形沿用 Umbrella 的两层：排版层是精确的扁平形状、无外框，凸起处只用 §3.8 的高度阶梯；表达状态或重点的笔迹只用 `PenMark` / `.pen-underline`，只画在形状里面（§3.8、§3.9）。
+3. 新图形按 Plain（[`plain.md`](plain.md)）：精确的扁平形状、无外框，凸起处只用 §3.8 的高度阶梯；状态用 `StatusWord`，重点用字重，不画笔迹、不加新图标。
 4. 改标志时同步改 `--brand-cloud` / `--brand-cloud-cuts`、`BRAND_CLOUD`、`Welcome.tsx`、`AgentAvatar.tsx`、favicon 与 `apps/desktop/build/icon.svg`，并重新生成安装包图标。
 5. 测试与源文件同目录，覆盖用户可见的行为；跑 `pnpm exec vitest run apps/web`。改了颜色跑 `contrast.test.ts`，改了玻璃或新增浮层跑 `glass.test.ts`。
 6. 用户可见的变化写在 PR 描述里，不改 `CHANGELOG.md`（由发布准备 PR 统一写入）；改变了设计规则的，同一次改动里更新本文。
