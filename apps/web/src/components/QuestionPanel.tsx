@@ -1,4 +1,5 @@
-import { PenMark } from './PenMark'
+import { Check } from 'lucide-react'
+import { StatusWord } from './StatusWord'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { notifyDesktopWaiting } from '../lib/desktop-completion'
@@ -96,7 +97,7 @@ export function QuestionCard({ request, onAnswer }: {
   return (
     <form className="question-card" aria-label="会话问题" onSubmit={event => { event.preventDefault(); void submit() }}>
       <div className="question-layout">
-      <PenMark kind="you" size={28} label="需要你的意见" className="question-mark" />
+      <span className="question-mark"><StatusWord kind="you" /></span>
       <div className="question-body">
         {request.questions.map(question => {
           const answer = draft[question.id]
@@ -116,7 +117,7 @@ export function QuestionCard({ request, onAnswer }: {
                 <div className="question-options">
                   {question.options.map(option => (
                     <label key={option.label} className={`question-option${selected.includes(option.label) ? ' selected' : ''}`}>
-                      <PenMark kind={selected.includes(option.label) ? 'done' : 'idle'} size={16} />
+                      <span className="question-tick" aria-hidden>{selected.includes(option.label) && <Check size={14} strokeWidth={2.2} />}</span>
                       <input
                         type={question.multiple ? 'checkbox' : 'radio'}
                         name={`${request.requestId}-${question.id}`}

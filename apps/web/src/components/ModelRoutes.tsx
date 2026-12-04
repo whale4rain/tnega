@@ -1,4 +1,3 @@
-import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '../lib/api'
 import { confirmDialog } from '../lib/dialogs'
@@ -85,7 +84,7 @@ export function ModelRoutes({
       <ChatGptSignIn onChanged={onChanged} onGetModels={() => { setConnection('chatgpt'); setEditing('new') }} />
       {editing === 'new'
         ? <ModelBrowser config={config} initialConnection={connection} onCancel={() => setEditing(undefined)} onPersisted={onChanged} onSaved={() => setEditing(undefined)} />
-        : <button type="button" className="button secondary small" onClick={() => { setConnection(undefined); setEditing('new') }}><Plus size={12} /> Add model</button>}
+        : <button type="button" className="button secondary small" onClick={() => { setConnection(undefined); setEditing('new') }}>Add model</button>}
     </div>
   )
 }

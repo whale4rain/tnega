@@ -1,4 +1,3 @@
-import { Plus } from 'lucide-react'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../lib/api'
 import { errorText, relativeTime } from '../../lib/hooks'
@@ -59,7 +58,7 @@ export function MemoryPanel({ workspace, state }: { workspace: string; state: Pr
         />
         <div className="memory-add-footer">
           <span className="muted small">Ctrl+Enter to save</span>
-          <button type="button" className="button primary small" onClick={() => void add()} disabled={!draft.trim()}><Plus size={12} /> Remember</button>
+          <button type="button" className="button primary small" onClick={() => void add()} disabled={!draft.trim()}>Remember</button>
         </div>
       </div>
       {error && <div className="error-banner">{error}</div>}

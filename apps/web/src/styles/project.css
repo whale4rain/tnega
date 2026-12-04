@@ -128,13 +128,6 @@
   outline-offset: 2px;
 }
 
-.work-row-mark {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  color: var(--pen);
-}
-
 .work-row-text {
   display: flex;
   flex-direction: column;
@@ -175,7 +168,7 @@
   white-space: nowrap;
 }
 
-/* Round actions appear on hover or focus at the right, over the time. */
+/* Word actions appear on hover or focus at the right, over the status or time. */
 .work-row-actions {
   position: absolute;
   top: 50%;
@@ -187,7 +180,8 @@
   transition: opacity var(--duration-fast);
 }
 
-.work-row-actions .icon-button {
+.work-row-actions .icon-button,
+.work-row-actions .text-button {
   border-radius: var(--radius-full);
   background: var(--surface-sunken);
 }
@@ -197,8 +191,15 @@
   opacity: 1;
 }
 
+.work-row-status {
+  align-self: flex-start;
+  padding-top: 2px;
+}
+
 .work-row.has-actions:hover .work-row-time,
-.work-row.has-actions:focus-within .work-row-time {
+.work-row.has-actions:focus-within .work-row-time,
+.work-row.has-actions:hover .work-row-status,
+.work-row.has-actions:focus-within .work-row-status {
   visibility: hidden;
 }
 
@@ -1756,10 +1757,6 @@ button.board-chip.active {
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
-}
-
-.thread-link .status-light {
-  align-self: center;
 }
 
 /* --- pushes and pull requests -------------------------------------------- */

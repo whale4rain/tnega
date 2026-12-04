@@ -1,4 +1,3 @@
-import { Plus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { errorText } from '../lib/hooks'
@@ -110,7 +109,7 @@ export function ModelBrowser({ config, onSaved, onCancel, initialConnection, onP
       <label className="field"><span className="field-label">Search models</span><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by name or model id" /></label>
       <div className="menu-heading">{catalog.source === 'provider' ? 'Model providers' : 'Third-party'}</div>
       <div className="model-catalog" aria-label="Available models">
-        {filtered.map(model => <div className="model-catalog-row" key={model.id}><span className="model-route-text"><span className="model-route-name">{model.name}</span><span className="model-route-meta">{model.id}{model.contextWindow ? ` · ${Math.round(model.contextWindow / 1000)}k` : ''}</span></span><button type="button" className="button ghost small" disabled={busy || added(model)} aria-label={added(model) ? 'Already added' : `Add ${model.name}`} onClick={() => void add(model)}>{added(model) ? 'Added' : <><Plus size={12} /> Add</>}</button></div>)}
+        {filtered.map(model => <div className="model-catalog-row" key={model.id}><span className="model-route-text"><span className="model-route-name">{model.name}</span><span className="model-route-meta">{model.id}{model.contextWindow ? ` · ${Math.round(model.contextWindow / 1000)}k` : ''}</span></span><button type="button" className="button ghost small" disabled={busy || added(model)} aria-label={added(model) ? 'Already added' : `Add ${model.name}`} onClick={() => void add(model)}>{added(model) ? 'Added' : 'Add'}</button></div>)}
         {filtered.length === 0 && <p className="muted small" role="status">{catalog.models.length ? 'No matching models.' : 'This connection returned no models. You can enter a model id manually.'}</p>}
       </div>
     </>}

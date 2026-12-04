@@ -3486,10 +3486,6 @@ input[type="radio"]:focus-visible {
   min-width: 0;
 }
 
-.result-head > .pen-mark {
-  flex: none;
-}
-
 .result-titles {
   flex: 1;
   min-width: 0;
@@ -3886,11 +3882,8 @@ input[type="radio"]:focus-visible {
   transition: opacity var(--duration-fast), color var(--duration-fast), transform var(--duration-fast);
 }
 
+.code-tool-word,
 .code-copy {
-  width: 32px;
-}
-
-.code-tool-word {
   padding: 0 12px;
   font-size: var(--text-sm);
   font-weight: 500;
@@ -6510,94 +6503,8 @@ button.composer-file:hover {
 }
 
 /* ==========================================================================
-   Hand layer — pen marks (tnega-design §3.9) and the status light built on them (§5.7)
+   Plain — status words, word buttons and file extensions (docs/design/plain.md)
    ========================================================================== */
-
-.pen-mark {
-  flex: none;
-  display: block;
-  overflow: visible;
-  color: var(--pen);
-}
-
-.pen-mark .pen-stroke {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.9;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.pen-mark .pen-fill {
-  fill: currentColor;
-}
-
-.pen-mark .pen-thin {
-  stroke-width: 1.3;
-}
-
-.pen-mark .pen-bold {
-  stroke-width: 2.3;
-}
-
-.pen-mark .pen-dashed {
-  stroke-dasharray: 2.6 3;
-}
-
-.pen-mark.pen-small .pen-stroke {
-  stroke-width: 1.7;
-}
-
-.pen-mark.pen-small .pen-bold {
-  stroke-width: 2.1;
-}
-
-.pen-mark.pen-failed {
-  color: var(--danger);
-}
-
-.pen-mark.pen-idle {
-  color: var(--text-3);
-}
-
-/* A new mark is drawn once, like a pen stroke; scrolling and re-renders never redraw it. */
-.pen-mark .pen-draw {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 0;
-  animation: pen-draw var(--pen-draw) var(--ease-out) both;
-}
-
-@keyframes pen-draw {
-  from { stroke-dashoffset: 1; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pen-mark .pen-draw { animation: none; }
-}
-
-/* Words the agent underlined for you (one place per screen at most). */
-.pen-underline {
-  text-decoration: underline;
-  text-decoration-color: var(--pen);
-  text-decoration-thickness: 2px;
-  text-decoration-style: wavy;
-  text-underline-offset: 4px;
-  text-decoration-skip-ink: none;
-}
-
-/* Hatching (hand-layer.md): the fill of a progress bar, drawn in pen. Never on an svg group (PenMark's own .pen-hatch). */
-div.pen-hatch,
-span.pen-hatch {
-  background-color: color-mix(in srgb, var(--pen) 10%, transparent);
-  background-image: repeating-linear-gradient(-45deg, var(--pen) 0 1.5px, transparent 1.5px 5px);
-}
-
-.status-light {
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  color: var(--pen);
-}
 
 /* Status as a word (plain.md, "Status words"): small type at the end of a row, one word per state. */
 .status-word {

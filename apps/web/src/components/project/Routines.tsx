@@ -1,4 +1,3 @@
-import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { confirmDialog } from '../../lib/dialogs'
 import { errorText, relativeTime } from '../../lib/hooks'
@@ -49,7 +48,7 @@ export function RoutinesPanel({ workspace, state, onOpenThread }: { workspace: s
     <div className="wb-view" aria-label="Routines">
       <div className="wb-toolbar">
         <span className="wb-toolbar-title">Routines</span>
-        <button type="button" className="button secondary small" onClick={() => setCreating(true)}><Plus size={12} /> New routine</button>
+        <button type="button" className="button secondary small" onClick={() => setCreating(true)}>New routine</button>
       </div>
       <div className="wb-card wb-flow wb-scroll routines">
         {error && <div className="notice notice-error"><span>{error}</span></div>}

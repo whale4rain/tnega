@@ -1,4 +1,3 @@
-import { ArrowUp } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { api, desktopFolderDialog } from '../lib/api'
 import { runsServer, useAccount } from '../lib/account'
@@ -164,8 +163,8 @@ export function FolderBrowser({ root, maxDepth, onSelect }: {
   return (
     <div className="folder-browser">
       <div className="folder-browser-bar">
-        <button type="button" className="icon-button small" aria-label="Up one folder" title="Up one folder" disabled={!canGoUp} onClick={() => listing?.parent && void show(listing.parent)}>
-          <ArrowUp size={14} aria-hidden />
+        <button type="button" className="text-button" aria-label="Up one folder" disabled={!canGoUp} onClick={() => listing?.parent && void show(listing.parent)}>
+          Up
         </button>
         <span className="folder-browser-path" title={listing?.path}>{listing?.path ?? 'Loading…'}</span>
         <button type="button" className="button ghost small" aria-label="New folder" disabled={!listing || atLimit} onClick={() => setNaming(true)}>

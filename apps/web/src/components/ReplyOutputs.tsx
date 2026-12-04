@@ -1,4 +1,3 @@
-import { Check } from 'lucide-react'
 import { useContext, useEffect, useState, type ChangeEvent, type MouseEvent } from 'react'
 import { fetchWorkspaceFile } from '../lib/api'
 import { LinkContext } from '../lib/links'
@@ -109,9 +108,9 @@ function SentImage({ file, onOpen, onMenu }: { file: SentFile; onOpen?: ((path: 
 
 function FileCard({ file, onOpen, onMenu }: { file: SentFile; onOpen?: ((path: string) => void) | undefined; onMenu: MenuHandler }) {
   const office = officeKind(file.path)
-  const extension = /\.([a-z0-9]+)$/i.exec(file.name)?.[1]?.toUpperCase()
   const folder = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : ''
-  const meta = [extension, formatBytes(file.size), folder].filter(Boolean).join(' · ')
+  // The extension is the badge at the left; the line under the name says size and folder.
+  const meta = [formatBytes(file.size), folder].filter(Boolean).join(' · ')
   return (
     <button type="button" className={`office-file kind-${office ?? 'other'}`} onClick={() => onOpen?.(file.path)} onContextMenu={event => onMenu(event, file.path)} disabled={!onOpen} title={`Open ${file.path}`} aria-label={`Open ${file.name}`}>
       <FileExt name={file.name} />
@@ -167,7 +166,7 @@ function UiSurface({ id, surface, answerable, answer, onAction }: {
       {surface.title && <div className="a2ui-title">{surface.title}</div>}
       <UiNode id={surface.root} surface={surface} state={state} />
       {waits && sent !== undefined && (
-        <div className="a2ui-foot"><Check size={12} aria-hidden />Sent · {sent}</div>
+        <div className="a2ui-foot">Sent · {sent}</div>
       )}
       {waits && sent === undefined && !answerable && (
         <div className="a2ui-foot">No longer waiting for an answer</div>

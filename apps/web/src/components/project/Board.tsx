@@ -12,7 +12,6 @@ import {
 } from '../../lib/project-model'
 import type { ThreadRecord } from '../../lib/project-types'
 import { EmptyState } from '../EmptyState'
-import { PenMark } from '../PenMark'
 import { WorkRow, type WorkRowTone } from '../WorkRow'
 import { threadMark } from './ThreadCard'
 
@@ -188,7 +187,6 @@ function DoneLine({ threads, state, seen, actions }: {
   return (
     <section className={`board-done${open ? ' open' : ''}`} aria-label="Done">
       <button type="button" className="board-done-line" onClick={() => setOpen(value => !value)} aria-expanded={open}>
-        <PenMark kind="done" size={16} />
         <span>{doneToday > 0 ? `${doneToday} done today` : `${threads.length} done`}</span>
         <ChevronRight size={14} className="chevron" aria-hidden />
       </button>

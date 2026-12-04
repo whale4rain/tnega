@@ -25,6 +25,8 @@ Use a lucide icon only for these, at 14–16 px, `stroke-width` 1.75, colour `cu
 | More (…) | The overflow menu on a row, shown on hover | Rows have no room for a word |
 | Plus | The attach button in the composer only | Familiar in every chat app |
 | Check | Inside a checkbox and beside the chosen menu item | It is the state, not a label |
+| Back, forward, reload, + | The Workbench browser's own toolbar (and its new-tab button) | It is a browser; these are the browser's controls |
+| Chevron left / right | Paging slides in a preview | Same as the disclosure: it is the motion itself |
 
 Everything else is a word. In particular there are **no icons**:
 

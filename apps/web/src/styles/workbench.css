@@ -536,15 +536,6 @@
   text-wrap: balance;
 }
 
-/* The pen's arrow: 2 px, ink, pointing toward the action. Drawn once, like every pen stroke. */
-.pen-arrow .pen-stroke {
-  stroke-width: 2;
-}
-
-.pen-arrow-right { transform: scaleX(-1); }
-.pen-arrow-up { transform: rotate(60deg); }
-.pen-arrow-down { transform: rotate(-60deg) scaleX(-1); }
-
 /* Loading: the working mark and what is loading in words; no spinner beside text. */
 .wb-loading {
   display: grid;
@@ -628,8 +619,9 @@
 }
 
 .segmented.small button {
-  width: 26px;
   height: 22px;
+  padding: 0 8px;
+  font-size: var(--text-xs);
 }
 
 /* The diff scrolls as one surface; additions and removals use the semantic tints. */

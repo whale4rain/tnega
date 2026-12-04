@@ -1292,9 +1292,9 @@ export function ApprovalCard({ approval, onAnswer }: { approval: Approval; onAns
       </div>
       <p className="approval-ask">
         {approval.grant
-          ? <>The agent wants to <span className="pen-underline">{approval.grant.label}</span></>
+          ? <>The agent wants to <strong>{approval.grant.label}</strong></>
           : <>The agent wants to use <strong>{approval.tool}</strong>{approval.via === 'run_code' ? ' from a CodeMode script' : ''}</>}
-        {outside && <>; it <span className="pen-underline">runs outside the sandbox</span>, with your full access{outside.justification ? `: ${outside.justification}` : '.'}</>}
+        {outside && <>; it <strong>runs outside the sandbox</strong>, with your full access{outside.justification ? `: ${outside.justification}` : '.'}</>}
       </p>
       {approval.reason && (
         <p className="approval-escalation"><strong>The agent flagged a risk</strong>: {approval.reason}</p>
