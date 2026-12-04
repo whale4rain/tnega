@@ -12,15 +12,18 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close()
 })
 
-async function setup() {
+async function setup(options: { hold?: Promise<void> } = {}) {
   const workspace = await mkdtemp(join(tmpdir(), 'tnega-recovery-web-'))
   cleanup.push(() => rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
   const requests: Array<{ messages: Array<{ role: string; content?: string }> }> = []
   const llm = createServer((req, res) => {
     let body = ''
     req.on('data', chunk => { body += String(chunk) })
-    req.on('end', () => {
-      if (!body.includes('Name this Session')) requests.push(JSON.parse(body))
+    req.on('end', async () => {
+      if (!body.includes('Name this Session')) {
+        requests.push(JSON.parse(body))
+        await options.hold
+      }
       res.writeHead(200, { 'content-type': 'text/event-stream' })
       res.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: 'picked up' }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`)
     })
@@ -78,4 +81,56 @@ it('admits a resubmitted prompt once', async () => {
   expect(requests).toHaveLength(1)
   const detail = await (await call(`/api/sessions/${session.id}`)).json() as { events: Array<{ type: string; payload: { content?: string } }> }
   expect(detail.events.filter(event => event.type === 'user/message' && event.payload.content === 'deploy the site')).toHaveLength(1)
+})
+
+async function crashCut(workspace: string, id: string): Promise<void> {
+  const log = new SessionLog(sessionFile(workspace, id))
+  await log.init()
+  await log.append('meta', { kind: 'agent', agentId: id, mode: 'auto', createdAt: 1 })
+  await log.append('turn/start', { turn: 1, input: 'look', reason: 'user' })
+  await log.append('step/start', { turn: 1, step: 0 })
+  await log.append('user/message', { content: 'look at the readme' })
+  await log.append('assistant/message', { content: '', toolCalls: [{ id: 'c1', name: 'read_file', arguments: { path: 'README.md' } }] })
+  await log.append('tool/call', { id: 'c1', name: 'read_file', arguments: { path: 'README.md' }, interruption: 'retry' })
+  await log.close()
+}
+
+function frameTypes(text: string): string[] {
+  return text.split('\n\n').flatMap(frame => frame.split('\n').filter(line => line.startsWith('event: ')).map(line => line.slice(7)))
+}
+
+it('picks up a turn its node left unfinished when a cut stream attaches again', async () => {
+  const { workspace, requests, call, session } = await setup()
+  await crashCut(workspace, session.id)
+  const attached = await (await call(`/api/sessions/${session.id}/attach`, {})).text()
+  expect(attached).toContain('picked up')
+  expect(frameTypes(attached).at(-1)).toBe('done')
+  expect(requests.at(-1)?.messages.at(-1)?.content).toContain('The previous run was interrupted')
+  // Picked up once: a second attach finds nothing left to do.
+  expect(frameTypes(await (await call(`/api/sessions/${session.id}/attach`, {})).text())).toEqual(['done'])
+  expect(requests).toHaveLength(1)
+})
+
+it('answers an attach with done when nothing is running or left unfinished', async () => {
+  const { requests, call, session } = await setup()
+  expect(frameTypes(await (await call(`/api/sessions/${session.id}/attach`, {})).text())).toEqual(['done'])
+  expect(requests).toHaveLength(0)
+})
+
+it('streams the rest of a run in flight to a client that attaches', async () => {
+  let release = (): void => undefined
+  const hold = new Promise<void>(resolve => { release = resolve })
+  const { requests, call, session } = await setup({ hold })
+  const first = call(`/api/sessions/${session.id}/runs`, { prompt: 'look around' }).then(response => response.text())
+  for (let tries = 0; requests.length === 0 && tries < 200; tries++) await new Promise(resolve => setTimeout(resolve, 20))
+  expect(requests).toHaveLength(1)
+  const attached = call(`/api/sessions/${session.id}/attach`, {}).then(response => response.text())
+  // The attach is in place before the model answers.
+  await new Promise(resolve => setTimeout(resolve, 100))
+  release()
+  const [original, rest] = await Promise.all([first, attached])
+  expect(original).toContain('picked up')
+  expect(rest).toContain('picked up')
+  expect(frameTypes(rest).at(-1)).toBe('done')
+  expect(requests).toHaveLength(1)
 })

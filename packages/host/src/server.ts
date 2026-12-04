@@ -3,6 +3,7 @@ import { githubApiForge, githubApiLookup, hasProjectState, prepareThreadClone, t
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createServer as createTlsServer } from 'node:https'
 import { leaveWorkspace, workspaceBusy } from './ownership.js'
+import { RunFeeds } from './run-feed.js'
 import type { Duplex } from 'node:stream'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { readdir } from 'node:fs/promises'
@@ -328,6 +329,7 @@ export async function startWebServer(
     ...(options.fetch ? { hostFetch: options.fetch } : {}),
     webRoot,
     activeRuns,
+    runFeeds: new RunFeeds(),
     approvals,
     resident: options.resident !== false,
     residentAgents,

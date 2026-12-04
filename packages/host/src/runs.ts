@@ -2,7 +2,7 @@ import { IncomingMessage, ServerResponse } from 'node:http'
 import { HttpError, errorMessage, readJsonBody, sendError, sendJson, writeSse } from '@tnega/web-kit'
 import { MAX_RUN_BODY_BYTES, adapterFromConfig, compactionAdapter, computerSpec, hostPlugins, isActive, mountBrowser, parseRunAttachments, permissionNotice, processesFor, resolveSessionLlm, runKey, searchApiKey, sessionModelRoute, userMessage, withSessionLog } from './support.js'
 import type { BoxRun, ResidentAgentEntry, ServerContext } from './context.js'
-import { agents, continuationNudge, findInterruptedTurn, type AgentCreationOptions, type AgentHandle, type AgentRegistry, type AgentStreamEvent, type LiveAgent } from '@tnega/agent'
+import { agents, continuationNudge, findInterruptedTurn, recoverInterruptedTurn, type AgentCreationOptions, type AgentHandle, type AgentRegistry, type AgentStreamEvent, type LiveAgent } from '@tnega/agent'
 import { Context, type Fiber, type Plugin } from '@tnega/core'
 import { observePtc } from './ptc-observation.js'
 import { observeCompaction } from '@tnega/compaction'
@@ -17,7 +17,7 @@ import { openaiCompatAdapter } from '@tnega/llm'
 import { routedAdapter, runSettings } from '@tnega/run-settings'
 import { changeGoal, createGoal, goalTools, readGoal, writeGoal } from '@tnega/goal'
 import { personaFor } from '@tnega/persona'
-import { session, SessionLog, type AgentType, type ModelAttachment, type ModelMessage, type PlanPayload, type SessionEvent } from '@tnega/session'
+import { repairUnclosed, session, SessionLog, type AgentType, type ModelAttachment, type ModelMessage, type PlanPayload, type SessionEvent } from '@tnega/session'
 import { PlaywrightBrowserHost } from '@tnega/browser-playwright'
 import { subagentLocal } from '@tnega/subagent-local'
 import { toolSubagent } from '@tnega/tool-subagent'
@@ -31,7 +31,8 @@ import { toolWebSearch } from '@tnega/tool-web-search'
 import { builtinTools, createAgentRuntime, type AgentRuntime } from '@tnega/runtime'
 import { readSystemConfig, updateSystemConfig, type EffectiveLlmConfig, type SystemConfig } from '@tnega/config'
 import type { SandboxNetworkRequest } from '@tnega/sandbox'
-import type { SessionStore } from '@tnega/session-store'
+import { SessionLeaseError, SessionNotFoundError, type SessionStore } from '@tnega/session-store'
+import type { RunFrame } from './run-feed.js'
 
 export async function handleRun(
   req: IncomingMessage,
@@ -194,6 +195,7 @@ export async function handleRun(
 
   const key = runKey(workspace, id)
   context.activeRuns.set(key, controller)
+  const stream = openRunStream(context, key, res)
   res.writeHead(200, {
     'content-type': 'text/event-stream; charset=utf-8',
     'cache-control': 'no-cache, no-transform',
@@ -202,7 +204,7 @@ export async function handleRun(
   })
   res.flushHeaders()
   const detachApproval = context.approvals.attach(key, event => {
-    if (!res.destroyed && !res.writableEnded) writeSse(res, event)
+    stream.emit(event)
   })
   res.once('close', () => {
     detachApproval()
@@ -214,11 +216,11 @@ export async function handleRun(
 
   try {
     ptcObservation = await observePtc(runtime.root, id, event => {
-      if (!res.destroyed && !res.writableEnded) writeSse(res, event)
+      stream.emit(event)
     })
     const sessionLog = runtime.root.get('session')
     compactionObservation = await observeCompaction(runtime.root, sessionLog, event => {
-      if (!res.destroyed && !res.writableEnded) writeSse(res, event)
+      stream.emit(event)
     })
     editTracking = {
       session: sessionLog,
@@ -235,7 +237,7 @@ export async function handleRun(
     })
     const history = await sessionLog.deriveMessages()
     const emitSse = (event: Record<string, unknown>): void => {
-      if (!res.destroyed && !res.writableEnded) writeSse(res, event)
+      stream.emit(event)
     }
     let plan: Plan | undefined
     if (mode === 'plan') {
@@ -257,7 +259,7 @@ export async function handleRun(
       await autoNameSession(sessionLog, adapter)
       await runtime.dispose()
       runtime = undefined
-      if (!res.destroyed && !res.writableEnded) writeSse(res, { type: 'done' })
+      stream.emit({ type: 'done' })
       return
     }
     // A coding or work session's first run persists its persona as a durable
@@ -285,7 +287,7 @@ export async function handleRun(
       const next = await iterator.next()
       if (next.done) break
       try {
-        if (!res.destroyed && !res.writableEnded) writeSse(res, next.value)
+        stream.emit(next.value)
       } catch {
         // The client may have disconnected; the run itself must continue.
       }
@@ -293,11 +295,9 @@ export async function handleRun(
     // The model Run has closed; title generation is not a steering boundary.
     context.questionInboxes?.delete(key)
     await autoNameSession(sessionLog, adapter)
-    if (!res.destroyed && !res.writableEnded) writeSse(res, { type: 'done' })
+    stream.emit({ type: 'done' })
   } catch (error) {
-    if (!res.destroyed && !res.writableEnded) {
-      writeSse(res, { type: 'error', message: errorMessage(error) })
-    }
+    stream.emit({ type: 'error', message: errorMessage(error) })
   } finally {
     await ptcObservation?.dispose()
     await compactionObservation?.dispose()
@@ -313,6 +313,7 @@ export async function handleRun(
     }
     detachApproval()
     context.activeRuns.delete(key)
+    stream.close()
     context.questionRoots?.delete(key)
     context.questionInboxes?.delete(key)
     await approvalFiber?.dispose()
@@ -320,6 +321,118 @@ export async function handleRun(
     box?.release()
     if (!res.destroyed && !res.writableEnded) res.end()
   }
+}
+
+/**
+ * The stream a run writes its frames to: the client that started it, and
+ * anyone who attaches while it runs (`RunFeeds`). Writes stop once the
+ * client is gone; the run goes on.
+ */
+function openRunStream(context: ServerContext, key: string, res: ServerResponse): { emit(frame: RunFrame): void; close(): void } {
+  const feed = context.runFeeds.open(key)
+  return {
+    emit: frame => {
+      if (!res.destroyed && !res.writableEnded) writeSse(res, frame)
+      feed.publish(frame)
+    },
+    close: () => feed.close(),
+  }
+}
+
+function openSse(res: ServerResponse): void {
+  res.writeHead(200, {
+    'content-type': 'text/event-stream; charset=utf-8',
+    'cache-control': 'no-cache, no-transform',
+    connection: 'keep-alive',
+    'x-accel-buffering': 'no',
+  })
+  res.flushHeaders()
+}
+
+/**
+ * `POST /api/sessions/:id/attach`: the rest of a session's run, for a client
+ * whose run stream was cut (v2 gateway design §2.5). The gateway asks this
+ * when the node streaming a run stops; a client asks it when its gateway
+ * went away.
+ *
+ * - A run in flight here: its frames from now on, then `done`.
+ * - A turn its node left unfinished, safe to repeat (`findInterruptedTurn`):
+ *   resumed here, streamed like any run. A turn that may have done
+ *   something already waits for the person, as after a restart.
+ * - Nothing to continue: `done` at once; the client reads the Session.
+ *
+ * Frames sent before the cut are not sent again: the client's view of them
+ * is replaced by the saved Session when the run ends.
+ */
+export async function handleAttach(
+  req: IncomingMessage,
+  res: ServerResponse,
+  context: ServerContext,
+  workspace: string,
+  id: string,
+): Promise<void> {
+  const key = runKey(workspace, id)
+  let stop: (() => void) | undefined
+  const following = new Promise<boolean>(settle => {
+    stop = context.runFeeds.watch(key, frame => {
+      if (!res.destroyed && !res.writableEnded) writeSse(res, frame)
+    }, () => settle(true))
+    if (!stop) settle(false)
+  })
+  if (stop) {
+    const detach = stop
+    openSse(res)
+    res.once('close', detach)
+    await following
+    detach()
+    if (!res.destroyed && !res.writableEnded) res.end()
+    return
+  }
+  if (isActive(context.activeRuns, workspace, id)) {
+    sendError(res, 409, 'session already has an active run')
+    return
+  }
+  const events: SessionEvent[] = []
+  try {
+    for await (const event of context.sessions.read(workspace, id)) events.push(event)
+  } catch (error) {
+    if (error instanceof SessionNotFoundError) throw new HttpError(404, `no session ${id} in this workspace`)
+    throw error
+  }
+  // A log its node left mid-turn reads as the crash repair the next writer will close it with.
+  const interrupted = findInterruptedTurn([...events, ...repairUnclosed(events)])
+  if (!interrupted?.safe) {
+    openSse(res)
+    writeSse(res, { type: 'done' })
+    res.end()
+    return
+  }
+  const request = await residentQuestionRequest(context, workspace, id)
+  try {
+    const entry = context.residentAgents?.get(key) ?? await ensureResidentAgent(context, workspace, id, request)
+    if (!await recoverInterruptedTurn(entry.agent)) {
+      openSse(res)
+      writeSse(res, { type: 'done' })
+      res.end()
+      return
+    }
+  } catch (error) {
+    // The node that stopped held the Session until its writer lease runs out.
+    if (error instanceof SessionLeaseError) throw new HttpError(409, 'session is still held by the node that stopped; try again shortly')
+    throw error
+  }
+  // A second attach that raced this one is already running it.
+  if (isActive(context.activeRuns, workspace, id)) {
+    sendError(res, 409, 'session already has an active run')
+    return
+  }
+  const accountId = context.web.attributes(req).principal?.accountId
+  await runResidentTurn(context, res, workspace, id, {
+    ...request,
+    ...(accountId ? { accountId } : {}),
+    ...(context.browser ? { browser: context.browser } : {}),
+    hostPlugins: hostPlugins(context, workspace),
+  })
 }
 
 /** The signed-in person's box for this run, when the server runs boxes; undefined on this host. */
@@ -680,6 +793,7 @@ export async function runResidentTurn(
   context.steeringReady.set(key, ready)
   const controller = new AbortController()
   context.activeRuns.set(key, controller)
+  const stream = openRunStream(context, key, res)
   res.writeHead(200, {
     'content-type': 'text/event-stream; charset=utf-8',
     'cache-control': 'no-cache, no-transform',
@@ -688,7 +802,7 @@ export async function runResidentTurn(
   })
   res.flushHeaders()
   const detachApproval = context.approvals.attach(key, event => {
-    if (!res.destroyed && !res.writableEnded) writeSse(res, event)
+    stream.emit(event)
   })
   res.once('close', () => {
     detachApproval()
@@ -707,11 +821,11 @@ export async function runResidentTurn(
     const entry = await ensureResidentAgent(context, workspace, id, req)
     residentRoot = entry.root
     ptcObservation = await observePtc(entry.root, id, event => {
-      if (!res.destroyed && !res.writableEnded) writeSse(res, event)
+      stream.emit(event)
     })
     const agent = entry.agent
     compactionObservation = await observeCompaction(entry.root, agent.session, event => {
-      if (!res.destroyed && !res.writableEnded) writeSse(res, event)
+      stream.emit(event)
     })
     editTracking = {
       session: agent.session,
@@ -746,7 +860,7 @@ export async function runResidentTurn(
     while (true) {
       for await (const event of agent.runTurns(controller.signal)) {
         markReady(true)
-        if (!res.destroyed && !res.writableEnded) writeSse(res, event)
+        stream.emit(event)
       }
       if (!req.goalMode) break
       goal = await readGoal(agent.session)
@@ -771,11 +885,9 @@ export async function runResidentTurn(
     }
     await agent.session.flush()
     if (req.prompt) await autoNameSession(agent.session, adapterFromConfig(req.effective, req.apiKey))
-    if (!res.destroyed && !res.writableEnded) writeSse(res, { type: 'done' })
+    stream.emit({ type: 'done' })
   } catch (error) {
-    if (!res.destroyed && !res.writableEnded) {
-      writeSse(res, { type: 'error', message: errorMessage(error) })
-    }
+    stream.emit({ type: 'error', message: errorMessage(error) })
   } finally {
     await ptcObservation?.dispose()
     await compactionObservation?.dispose()
@@ -792,6 +904,7 @@ export async function runResidentTurn(
     }
     detachApproval()
     context.activeRuns.delete(key)
+    stream.close()
     // Subagents outlive the turn that started them and run in the same box:
     // keep the lease until the last one settles, so the box never pauses under one.
     const subagents = residentRoot?.get('subagents', false)
