@@ -1,4 +1,4 @@
-/* global process, console, fetch, localStorage, window, document, getComputedStyle, location */
+/* global process, console, fetch, localStorage, window, document, getComputedStyle, location, history, URL */
 /**
  * Phone checks (docs/design/umbrella/phone.md): the real App at 390×844 with touch, in both themes,
  * against the fixtures in fixtures.mjs. It walks a session and a project and checks what a thumb
