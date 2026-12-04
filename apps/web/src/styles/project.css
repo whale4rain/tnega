@@ -71,16 +71,6 @@
   color: var(--text-2);
 }
 
-.welcome-icon {
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  border-radius: var(--radius-xl);
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-
 /* --- layout -------------------------------------------------------------- */
 
 /* The project panel lives in the Workbench, like a session's (Board, Library, Routines, threads). */
@@ -314,17 +304,6 @@
   background: var(--surface-hover);
 }
 
-.artifact-card-icon {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  flex: none;
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text-2);
-}
-
 .artifact-card-main {
   display: flex;
   flex-direction: column;
@@ -499,7 +478,6 @@
   gap: 10px;
 }
 
-
 .side-dock {
   flex: none;
   padding: 10px 12px 12px;
@@ -662,17 +640,6 @@
   align-items: flex-end;
   gap: 2px;
   flex: none;
-}
-
-.library-icon {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  flex: none;
-  border-radius: var(--radius-sm);
-  background: var(--surface-active);
-  color: var(--text-2);
 }
 
 /* --- memory -------------------------------------------------------------- */
@@ -956,7 +923,6 @@
   animation: av-breathe 2.8s ease-in-out infinite;
 }
 
-
 @keyframes av-blink {
   0%, 93%, 100% { transform: scaleY(1); }
   96% { transform: scaleY(0.12); }
@@ -972,7 +938,6 @@
   0%, 100% { transform: scale(1); }
   50% { transform: scale(0.95); }
 }
-
 
 .avatar-button {
   display: inline-flex;
@@ -1044,11 +1009,6 @@
 .reply-chip:hover {
   background: color-mix(in srgb, var(--surface-sunken) 100%, var(--text) 5%);
   color: var(--text);
-}
-
-.reply-chip-arrow {
-  flex: none;
-  color: var(--text-3);
 }
 
 .reply-chip-you {
@@ -1371,7 +1331,6 @@
 
 /* A long message opens folded to about five lines. */
 
-
 .room-threads {
   gap: 6px;
 }
@@ -1669,17 +1628,6 @@ button.board-chip.active {
   opacity: 0.7;
 }
 
-.routine-icon {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  flex: none;
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text-2);
-}
-
 .routine-main {
   display: flex;
   flex-direction: column;
@@ -1742,14 +1690,6 @@ button.board-chip.active {
 .artifact-preview {
   display: flex;
   height: min(72vh, 760px);
-}
-
-.artifact-card-icon.kind-page,
-.artifact-card-icon.kind-slides,
-.artifact-card-icon.kind-sheet,
-.artifact-card-icon.kind-doc {
-  color: var(--accent-text);
-  background: var(--accent-soft);
 }
 
 /* A thread linked from a message: its status light, then the words. */
@@ -1862,12 +1802,6 @@ button.board-chip.active {
   margin-top: 1px;
   color: var(--text-3);
   font-size: var(--text-xs);
-}
-
-.dialog-icon .artifact-card-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-md);
 }
 
 .dialog:has(.artifact-dialog) .dialog-body {

@@ -109,7 +109,7 @@ export function ChangesView({
         </span>
         <div className="segmented small" role="group" aria-label="Diff layout">
           <button type="button" className={layout === 'unified' ? 'active' : ''} aria-pressed={layout === 'unified'} aria-label="Unified diff" onClick={() => changeLayout('unified')}>Unified</button>
-          <button type="button" className={layout === 'split' ? 'active' : ''} aria-pressed={layout === 'split'} aria-label="Side-by-side diff" onClick={() => changeLayout('split')}>Split</button>
+          <button type="button" className={layout === 'split' ? 'active' : ''} aria-pressed={layout === 'split'} aria-label="Split diff (side by side)" onClick={() => changeLayout('split')}>Split</button>
         </div>
         {current && current.status !== 'deleted' && (
           <button type="button" className="text-button" aria-label="Open in Files" onClick={() => onOpenInFiles(current.path)}>Open in Files</button>

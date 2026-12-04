@@ -6,7 +6,7 @@ import { sessionLink } from '@tnega/client/session-link'
 import { copyToClipboard, folderName, relativeTime, useScrollFade, type ThemePreference } from '../lib/hooks'
 import { projectApi } from '../lib/project-api'
 import { projectLight } from '../lib/project-model'
-import { StatusWord, TONE_STATUS, type StatusKind } from './StatusWord'
+import { STATUS_WORD, StatusWord, TONE_STATUS, type StatusKind } from './StatusWord'
 import type { ProjectRecord } from '../lib/project-types'
 import type { SessionSearchHit, SessionSummary } from '../lib/types'
 import { Menu } from './Menu'
@@ -599,6 +599,7 @@ function SessionRow({
         {...(selecting
           ? { role: 'checkbox', 'aria-checked': picked }
           : { 'aria-current': active ? 'page' as const : undefined })}
+        aria-label={[title, selecting ? undefined : STATUS_WORD[sessionStatus(session)]].filter(Boolean).join(', ')}
         title={`${title}\n${session.parentSessionId ? 'Forked · ' : ''}${relativeTime(session.updatedAt)}`}
       >
         <span className="session-title">
@@ -810,6 +811,7 @@ function ProjectRow({
         className="session-button"
         onClick={onSelect}
         aria-current={active ? 'page' : undefined}
+        aria-label={[project.name, light ? STATUS_WORD[TONE_STATUS[light.tone]] : undefined].filter(Boolean).join(', ')}
         title={[project.name, project.goal, `${folderName(path)} · ${relativeTime(project.updatedAt)}`].filter(Boolean).join('\n')}
       >
         <span className="session-title">

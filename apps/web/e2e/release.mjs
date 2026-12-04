@@ -380,7 +380,7 @@ try {
         assert.equal(ring, 'none', 'The open thread is ringed')
         assert.match(await card.evaluate(element => element.closest('.thread-card').className), /\bactive\b/)
         await page.screenshot({ path: resolve(artifacts, `thread-${theme}.png`) })
-        await page.getByRole('button', { name: 'Back to the Board', exact: true }).click()
+        await page.getByRole('button', { name: 'Board (back)', exact: true }).click()
         await page.locator('.board-title').first().waitFor()
         await page.getByRole('button', { name: 'Close Content Writer', exact: true }).click()
         assert.equal(await card.getAttribute('aria-pressed'), 'false')

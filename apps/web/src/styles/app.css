@@ -922,18 +922,6 @@ input[type="radio"]:focus-visible {
   background: var(--danger-soft);
 }
 
-.menu-item-icon {
-  display: grid;
-  place-items: center;
-  width: 16px;
-  flex: none;
-  color: var(--text-2);
-}
-
-.menu-item.danger .menu-item-icon {
-  color: inherit;
-}
-
 .menu-item-label {
   flex: 1;
   min-width: 0;
@@ -947,10 +935,6 @@ input[type="radio"]:focus-visible {
 .menu-option {
   align-items: flex-start;
   padding: 7px 9px;
-}
-
-.menu-option .menu-item-icon {
-  margin-top: 2px;
 }
 
 .menu-option-text {
@@ -1103,19 +1087,6 @@ input[type="radio"]:focus-visible {
 
 .option-row.danger {
   color: var(--danger);
-}
-
-.option-row-icon {
-  display: grid;
-  place-items: center;
-  width: 16px;
-  margin-top: 3px;
-  flex: none;
-  color: var(--text-2);
-}
-
-.option-row.danger .option-row-icon {
-  color: inherit;
 }
 
 .option-row-text {
@@ -1887,17 +1858,20 @@ input[type="radio"]:focus-visible {
 .header-sidebar-toggle {
   overflow: hidden;
   flex: none;
+  max-width: 120px;
 }
 
+/* A word button has no fixed width, so the fold animates max-width and the side padding instead. */
 .app.sidebar-open .header-sidebar-toggle {
-  width: 0;
+  max-width: 0;
+  padding-inline: 0;
   margin-right: -12px;
   opacity: 0;
   visibility: hidden;
 }
 
 .app.panels-moving .header-sidebar-toggle {
-  transition: width var(--duration-panel) var(--ease-out), margin var(--duration-panel) var(--ease-out),
+  transition: max-width var(--duration-panel) var(--ease-out), padding var(--duration-panel) var(--ease-out), margin var(--duration-panel) var(--ease-out),
     opacity var(--duration-panel) var(--ease-out), visibility var(--duration-panel);
 }
 
@@ -1931,7 +1905,6 @@ input[type="radio"]:focus-visible {
   background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
 .bg-task-main:hover { background: var(--surface-hover); }
-.bg-task-icon { display: grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: var(--radius-xs); background: var(--surface-sunken); color: var(--text-2); }
 .bg-task-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .bg-task-label { overflow: hidden; color: var(--text); font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
 .bg-task-meta { display: flex; align-items: center; gap: 6px; color: var(--text-3); font-size: 11.5px; font-variant-numeric: tabular-nums; }
@@ -1986,17 +1959,6 @@ input[type="radio"]:focus-visible {
 
 .conv-title.editable:hover {
   background: var(--surface-hover);
-}
-
-.edit-hint {
-  flex: none;
-  color: var(--text-3);
-  opacity: 0;
-  transition: opacity var(--duration-fast);
-}
-
-.conv-title.editable:hover .edit-hint {
-  opacity: 1;
 }
 
 .conv-title-input {
@@ -2155,41 +2117,6 @@ input[type="radio"]:focus-visible {
 .header-more:hover,
 .header-more[aria-expanded="true"] {
   background: var(--surface-active);
-}
-
-.header-icon.icon-button.small {
-  position: relative;
-  width: var(--control-sm);
-  height: var(--control-sm);
-  border-radius: var(--radius-full);
-}
-
-.header-icon.active {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-
-.count-badge {
-  position: absolute;
-  top: -3px;
-  right: -3px;
-  display: inline-grid;
-  place-items: center;
-  min-width: 14px;
-  height: 14px;
-  padding: 0 3px;
-  border-radius: var(--radius-full);
-  background: var(--surface-active);
-  color: var(--text-2);
-  font-size: 9.5px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-}
-
-.count-badge.live {
-  background: var(--accent);
-  color: var(--text-inverse);
 }
 
 /* A narrow conversation (a preview open beside it) keeps the header to icons. */
@@ -2927,7 +2854,7 @@ input[type="radio"]:focus-visible {
   display: inline-flex;
   align-items: center;
   flex: none;
-  height: 28px;
+  height: var(--control);
   padding: 0 10px;
   border-radius: var(--radius-full);
   color: var(--text-2);
@@ -2950,7 +2877,6 @@ input[type="radio"]:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
 }
-
 
 /* Where the reply is being written: a small soft ink dot after the last words, on the same line.
    It sits in the last paragraph, heading or list item, never on a line of its own after a list,
@@ -3984,8 +3910,6 @@ input[type="radio"]:focus-visible {
   color: var(--text-3);
 }
 
-
-
 /* Dropping a file: the only dashed line in the app, inside the pill (radius 22). */
 .composer-box.is-dropping {
   outline-color: var(--accent);
@@ -4302,13 +4226,6 @@ input[type="radio"]:focus-visible {
 .slash-menu-keys {
   margin-left: auto;
   font-weight: 400;
-  color: var(--text-3);
-}
-
-.slash-icon {
-  flex: none;
-  align-self: center;
-  display: inline-flex;
   color: var(--text-3);
 }
 
@@ -5311,6 +5228,9 @@ input[type="radio"]:focus-visible {
 /* Options in a question card: 48 tall sunken rows with the idle ring; chosen turns white with the ink ring and a tick. */
 .question-card .question-option { position: relative; align-items: center; gap: 12px; min-height: 48px; padding: 8px 14px; font-size: var(--text-md); transition: background var(--duration-fast); }
 .question-card .question-option.selected { background: var(--surface-raised); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.question-card .question-tick { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--icon); height: var(--icon); border-radius: var(--radius-full); box-shadow: inset 0 0 0 1.5px var(--border-strong); }
+.question-card .question-option.multiple .question-tick { border-radius: var(--radius-sm); }
+.question-card .question-option.selected .question-tick { box-shadow: none; }
 .question-card .question-option input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
 .question-card .question-option:has(input:focus-visible) { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 .question-card .question-option .question-description { display: inline; margin: 0; color: var(--text-3); }
@@ -5416,23 +5336,6 @@ input[type="radio"]:focus-visible {
   background: var(--surface-hover);
 }
 
-.office-file-icon {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-sunken);
-  flex-shrink: 0;
-}
-
-.office-file.kind-xlsx .office-file-icon,
-.office-file-icon.kind-xlsx { color: #1d7044; }
-.office-file.kind-docx .office-file-icon,
-.office-file-icon.kind-docx { color: #2b579a; }
-.office-file.kind-pptx .office-file-icon,
-.office-file-icon.kind-pptx { color: #c43e1c; }
-
 .office-file-text {
   display: flex;
   flex-direction: column;
@@ -5454,11 +5357,6 @@ input[type="radio"]:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.office-file-chevron {
-  color: var(--text-3);
-  flex-shrink: 0;
 }
 
 /* Reply outputs: files and forms an agent hands over under its answer (§5.1). */
@@ -6512,7 +6410,7 @@ button.composer-file:hover {
   display: inline-flex;
   align-items: baseline;
   font-size: var(--text-sm);
-  line-height: var(--text-sm-line, 18px);
+  line-height: 1.4;
   font-weight: 500;
   color: var(--text-3);
   white-space: nowrap;
@@ -6594,7 +6492,7 @@ button.composer-file:hover {
 }
 
 .text-button.tiny {
-  height: 24px;
+  height: var(--control-sm);
   padding: 0 6px;
   font-size: var(--text-xs);
 }
@@ -6605,7 +6503,7 @@ button.composer-file:hover {
   display: inline-grid;
   place-items: center;
   min-width: 34px;
-  height: 20px;
+  height: var(--control-sm);
   padding: 0 5px;
   border-radius: var(--radius-xs);
   background: var(--surface-sunken);
@@ -6905,5 +6803,4 @@ input[type="checkbox"].switch::after {
   background: var(--surface);
   box-shadow: var(--shadow-xs);
 }
-
 

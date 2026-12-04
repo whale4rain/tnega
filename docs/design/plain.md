@@ -46,19 +46,19 @@ Brand marks (the tnega cloud, the agent avatar) are identity, not icons, and sta
 | --- | --- |
 | Gear in the sidebar footer | **Settings** |
 | Sun / moon segmented pill | **Light** / **Dark** words in the same segmented pill |
-| Fold sidebar panel icon | **Hide** (and **Show sidebar** when folded) |
+| Fold sidebar panel icon | **Hide** in the sidebar, and **Sidebar** in the header when folded (named "Show sidebar" for screen readers) |
 | Pencil + New session | **New session** |
-| + next to New session | **New…** (a menu: New project, Temporary chat, Open a folder…) |
+| + next to New session | **More** (a menu: New project, Temporary chat, Open a folder…) |
 | Magnifier + Search | **Search** as the field's placeholder |
 | Header icon buttons (tasks, session settings, Workbench panel) | Words: **Tasks**, **Session**, **Workbench** |
-| Copy / retry / fork turn actions as icons | **Copy**, **Retry**, **Fork** as small text buttons |
+| Copy / edit / retry / fork turn actions as icons | **Copy**, **Edit**, **Retry**, **Fork from here** as small text buttons |
 | Workbench tab icons | The tool's name |
 
 A word button that is the only thing naming its action needs no `aria-label`. A button whose visible name is built from several pieces (a word plus a count, two words in separate spans) gets one `aria-label` with the whole name, because tests find buttons by role and name and composed names have failed on Windows.
 
 ## Status words
 
-One word (or two) for each state, the same everywhere a session, project or thread is listed: the sidebar, the Board, thread cards, mentions in the transcript, the Workbench thread header.
+One word (or two) for each state, the same everywhere a session, project or thread is listed: the sidebar, the Board, thread cards, the welcome list, the Workbench tab that needs you. A thread mentioned inside a message is a plain link; its state is in the link's tooltip, so prose is not broken up by status words.
 
 | State | Word | Style |
 | --- | --- | --- |
@@ -71,6 +71,7 @@ One word (or two) for each state, the same everywhere a session, project or thre
 
 Rules:
 
+- A row button whose name is its title plus a status word gets an `aria-label` that joins them with a comma ("Writing site, Your turn").
 - The word sits at the end of the row, in `--text-sm`, after the title, before the time. A row never shows both a status word and a time: the word wins; the time is in the tooltip.
 - There is no dot, ring, tick or loop in front of a title. The title starts the row.
 - Each word has one meaning. A new state is mapped to one of these words, never given a new word or a colour.
@@ -94,7 +95,7 @@ A menu is a list of words in `--text-md`. The chosen item has a check at the end
 
 ## Tabs
 
-Workbench and Settings tabs are words. A count sits after the word in `--text-3` ("Board 2") and the tab gets an `aria-label` with the whole name. A closable document tab ends with an X on hover and when selected.
+Workbench and Settings tabs are words. A count sits after the word in `--text-3` ("Board 2"); the tab's accessible name stays the bare word ("Board") so it is the same whether or not there is a count, and the count is in the tooltip. A tab that needs you is named "Board, your turn". A closable document tab ends with an X on hover and when selected.
 
 ## Steps in a turn
 

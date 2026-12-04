@@ -249,7 +249,7 @@
 }
 
 /* A narrow Workbench tightens its word tabs; the rail scrolls sideways for the rest. */
-@container workbench (max-width: 420px) {
+@container workbench (max-width: 600px) {
   .wb-tab.pill {
     padding: 0 8px;
   }
@@ -619,7 +619,7 @@
 }
 
 .segmented.small button {
-  height: 22px;
+  height: var(--control-sm);
   padding: 0 8px;
   font-size: var(--text-xs);
 }
@@ -693,12 +693,6 @@
 
 .subagent-card {
   background: var(--surface);
-}
-
-.office-file-icon.small {
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-xs);
 }
 
 /* Images sit on a neutral checkerboard-free surface; PDFs use the page's own viewer. */

@@ -643,12 +643,12 @@ function Room({
                       <div className="turn-actions">
                         <button
                           type="button"
-                          className="icon-button tiny"
+                          className="text-button tiny"
                           aria-label="Reply to this message"
-                          title="Reply"
+                          title="Reply to this message"
                           onClick={() => handlers.onReply({ id: item.id, who: 'coordinator', label: 'Coordinator', agentId: state.coordinatorId, excerpt: plainPreview(item.text, 110), inMain: true })}
                         >
-                          
+                          Reply
                         </button>
                       </div>
                     </div>

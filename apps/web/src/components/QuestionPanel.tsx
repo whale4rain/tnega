@@ -1,5 +1,4 @@
 import { Check } from 'lucide-react'
-import { StatusWord } from './StatusWord'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { notifyDesktopWaiting } from '../lib/desktop-completion'
@@ -97,7 +96,7 @@ export function QuestionCard({ request, onAnswer }: {
   return (
     <form className="question-card" aria-label="会话问题" onSubmit={event => { event.preventDefault(); void submit() }}>
       <div className="question-layout">
-      <span className="question-mark"><StatusWord kind="you" /></span>
+      <span className="question-mark"><span className="status-word status-you">需要你的意见</span></span>
       <div className="question-body">
         {request.questions.map(question => {
           const answer = draft[question.id]
@@ -116,7 +115,7 @@ export function QuestionCard({ request, onAnswer }: {
               {question.options?.length ? (
                 <div className="question-options">
                   {question.options.map(option => (
-                    <label key={option.label} className={`question-option${selected.includes(option.label) ? ' selected' : ''}`}>
+                    <label key={option.label} className={`question-option${question.multiple ? ' multiple' : ''}${selected.includes(option.label) ? ' selected' : ''}`}>
                       <span className="question-tick" aria-hidden>{selected.includes(option.label) && <Check size={14} strokeWidth={2.2} />}</span>
                       <input
                         type={question.multiple ? 'checkbox' : 'radio'}

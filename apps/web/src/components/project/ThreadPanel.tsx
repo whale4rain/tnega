@@ -98,7 +98,7 @@ export function ThreadPanel({
   if (!thread) {
     return (
       <div className="wb-view">
-        <div className="wb-toolbar"><button type="button" className="text-button" onClick={onBack} aria-label="Back to the Board">Board</button><span className="muted">Thread not found</span></div>
+        <div className="wb-toolbar"><button type="button" className="text-button" onClick={onBack} aria-label="Board (back)">Board</button><span className="muted">Thread not found</span></div>
       </div>
     )
   }
@@ -134,7 +134,7 @@ export function ThreadPanel({
   return (
     <div className="wb-view thread-panel" aria-label={`Thread ${thread.label}`}>
       <div className="wb-toolbar">
-        {onBack && <button type="button" className="text-button" onClick={onBack} aria-label="Back to the Board">Board</button>}
+        {onBack && <button type="button" className="text-button" onClick={onBack} aria-label="Board (back)">Board</button>}
         <span className="wb-toolbar-title" title={thread.goal}>{thread.label}</span>
         <ThreadStatus state={state} thread={thread} />
         {parentId && onOpenExchange && (

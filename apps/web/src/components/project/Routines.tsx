@@ -114,11 +114,11 @@ function RoutineRow({
         )}
       </div>
       <div className="routine-actions">
-        <button type="button" className="text-button tiny" onClick={onRun}>Run now</button>
-        <button type="button" className="text-button tiny" onClick={onToggle}>
+        <button type="button" className="text-button tiny" aria-label={`Run now: ${data.title}`} onClick={onRun}>Run now</button>
+        <button type="button" className="text-button tiny" aria-label={`${data.enabled ? 'Pause' : 'Resume'}: ${data.title}`} onClick={onToggle}>
           {data.enabled ? 'Pause' : 'Resume'}
         </button>
-        <button type="button" className="text-button tiny danger" onClick={onDelete}>Delete</button>
+        <button type="button" className="text-button tiny danger" aria-label={`Delete: ${data.title}`} onClick={onDelete}>Delete</button>
       </div>
     </div>
   )

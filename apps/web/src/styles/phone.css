@@ -53,7 +53,8 @@
   }
 
   .app.sidebar-open .header-sidebar-toggle {
-    width: auto;
+    max-width: 120px;
+    padding-inline: 6px;
     margin-right: 0;
     opacity: 1;
     visibility: visible;
@@ -100,7 +101,6 @@
   .work-pill > .status-word {
     display: none;
   }
-
 
   .header-more {
     width: var(--control-lg);
@@ -304,11 +304,6 @@
   /* Background tasks earn a place in the header only while there are some. */
   .background-jobs.is-empty {
     display: none;
-  }
-
-  .conv-header .header-icon {
-    width: var(--control-lg);
-    height: var(--control-lg);
   }
 
   /* The title is a button (rename): tall enough to tap, still one line. */
