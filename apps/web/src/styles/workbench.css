@@ -143,7 +143,7 @@
   flex: none;
   gap: 6px;
   height: var(--button-h-sm);
-  padding: 0 14px 0 12px;
+  padding: 0 12px;
   border-radius: var(--radius-full);
   color: var(--text-2);
   font-size: var(--text-md);
@@ -165,16 +165,11 @@
   box-shadow: var(--shadow-xs);
 }
 
-/* Tools used less are round icon buttons; the name is in the tooltip and accessible label.
-   When one carries a count (e.g. active routines) it opens into a compact pill so the number fits. */
-.wb-tab.round {
-  width: var(--button-h-sm);
-  padding: 0;
-}
-
-.wb-tab.round.has-count {
-  width: auto;
-  padding: 0 10px;
+/* Something in this tab waits on you: the word and its count in full ink (plain.md). */
+.wb-tab.needs-you,
+.wb-tab.needs-you .wb-count {
+  color: var(--text);
+  font-weight: 600;
 }
 
 .wb-tab.doc {
@@ -233,11 +228,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.wb-tab.round:has(.wb-count) {
-  width: auto;
-  padding: 0 10px;
-}
-
 .wb-rail-divider {
   flex: none;
   width: 1px;
@@ -258,14 +248,12 @@
   border-radius: var(--radius-full);
 }
 
-/* A narrow Workbench keeps pills to their icons, except the open one. */
-@container workbench (max-width: 420px) {
-  .wb-tab.pill:not(.active) {
-    width: var(--button-h-sm);
-    padding: 0;
+/* A narrow Workbench tightens its word tabs; the rail scrolls sideways for the rest. */
+@container workbench (max-width: 600px) {
+  .wb-tab.pill {
+    padding: 0 8px;
   }
 
-  .wb-tab.pill:not(.active) .wb-tab-label,
   .wb-tab.pill:not(.active) .wb-count {
     display: none;
   }
@@ -548,15 +536,6 @@
   text-wrap: balance;
 }
 
-/* The pen's arrow: 2 px, ink, pointing toward the action. Drawn once, like every pen stroke. */
-.pen-arrow .pen-stroke {
-  stroke-width: 2;
-}
-
-.pen-arrow-right { transform: scaleX(-1); }
-.pen-arrow-up { transform: rotate(60deg); }
-.pen-arrow-down { transform: rotate(-60deg) scaleX(-1); }
-
 /* Loading: the working mark and what is loading in words; no spinner beside text. */
 .wb-loading {
   display: grid;
@@ -640,8 +619,9 @@
 }
 
 .segmented.small button {
-  width: 26px;
-  height: 22px;
+  height: var(--control-sm);
+  padding: 0 8px;
+  font-size: var(--text-xs);
 }
 
 /* The diff scrolls as one surface; additions and removals use the semantic tints. */
@@ -713,12 +693,6 @@
 
 .subagent-card {
   background: var(--surface);
-}
-
-.office-file-icon.small {
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-xs);
 }
 
 /* Images sit on a neutral checkerboard-free surface; PDFs use the page's own viewer. */

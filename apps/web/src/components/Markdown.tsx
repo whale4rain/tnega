@@ -4,7 +4,6 @@ import remarkGfm from 'remark-gfm'
 import { codePathTarget, LinkContext, linkTarget } from '../lib/links'
 import { CodeBlock } from './CodeBlock'
 import { MermaidDiagram } from './MermaidDiagram'
-import { StatusLight } from './StatusLight'
 import { useFileMenu } from './FileMenu'
 
 export { CodeBlock }
@@ -71,7 +70,6 @@ function SmartLink({ href, children }: { href: string | undefined; children: Rea
     const open = (event: MouseEvent) => { event.preventDefault(); info.open() }
     return (
       <a href={href} className={`thread-link light-${info.tone}`} title={`Open thread ${info.label} · ${info.status}`} onClick={open}>
-        <StatusLight tone={info.tone} label={info.status} />
         {children}
       </a>
     )

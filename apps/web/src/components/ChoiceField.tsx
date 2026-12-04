@@ -1,4 +1,3 @@
-import type { LucideIcon } from 'lucide-react'
 
 /**
  * Two to four mutually exclusive options as a segmented control (controls.md): a sunken pill
@@ -9,7 +8,7 @@ export function ChoiceField<T extends string>({ id, label, value, options, disab
   id: string
   label: string
   value: T | undefined
-  options: ReadonlyArray<readonly [T, string, LucideIcon?]>
+  options: ReadonlyArray<readonly [T, string]>
   disabled?: boolean
   onChange: (value: T) => void
   hint?: string
@@ -19,7 +18,7 @@ export function ChoiceField<T extends string>({ id, label, value, options, disab
     <div className="field span-2">
       <span className={hideLabel ? 'visually-hidden' : 'field-label'} id={`settings-${id}-label`}>{label}</span>
       <div className="settings-choice-row" role="radiogroup" aria-labelledby={`settings-${id}-label`}>
-        {options.map(([option, text, Icon]) => (
+        {options.map(([option, text]) => (
           <button
             key={option}
             type="button"
@@ -29,7 +28,7 @@ export function ChoiceField<T extends string>({ id, label, value, options, disab
             disabled={disabled}
             onClick={() => onChange(option)}
           >
-            {Icon && <Icon size={14} aria-hidden />}{text}
+            {text}
           </button>
         ))}
       </div>

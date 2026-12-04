@@ -1,4 +1,3 @@
-import { ChartColumn, Cloud, Cpu, Eye, EyeOff, Info, KeyRound, Monitor, Moon, Palette, Server, ShieldCheck, SquareTerminal, Sun, UserRound } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api, type ConfigPatch } from '../lib/api'
 import { errorText, useStoredState, type ThemePreference } from '../lib/hooks'
@@ -29,20 +28,20 @@ import { ConnectionSettings } from './ConnectionSettings'
  */
 type SectionId = 'connection' | 'account' | 'server' | 'model' | 'usage' | 'instructions' | 'secrets' | 'approvals' | 'tools' | 'appearance' | 'about'
 
-const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; description: string; icon: typeof Cpu }> = [
+const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; description: string }> = [
   // On a server, who you are comes first; the server's own page right after it.
-  { id: 'account', label: 'Account', description: 'Who is signed in to this server, and your password.', icon: UserRound },
-  { id: 'server', label: 'Server', description: 'Look after this server: the people who can sign in, their devices, and the boxes their agents work in.', icon: Server },
+  { id: 'account', label: 'Account', description: 'Who is signed in to this server, and your password.' },
+  { id: 'server', label: 'Server', description: 'Look after this server: the people who can sign in, their devices, and the boxes their agents work in.' },
   // The desktop app only: which tnega the window shows, this computer's or a server's.
-  { id: 'connection', label: 'Connection', description: 'Use tnega on this computer, or on a tnega server.', icon: Cloud },
-  { id: 'model', label: 'Models', description: 'Chat models that run sessions, projects and threads. Register several, choose the default, and switch per session from the composer. Approval reviewers such as TypeSafe Jev are not chat models; set them under Approvals.', icon: Cpu },
-  { id: 'usage', label: 'Context insights', description: 'How the sessions in this workspace spend their context: tokens, cost, time and what each prompt held. Set prices on each model under Models to see cost.', icon: ChartColumn },
-  { id: 'instructions', label: 'Instructions', description: 'Your instructions for every session in the open workspace.', icon: SquareTerminal },
-  { id: 'secrets', label: 'Secrets', description: 'Keys you gave the agent for the open session, or saved for this workspace. Names only; remove one to stop commands getting it.', icon: KeyRound },
-  { id: 'approvals', label: 'Approvals', description: 'Who reviews actions that need permission.', icon: ShieldCheck },
-  { id: 'tools', label: 'Tools & shell', description: 'How the agent runs commands and calls its tools.', icon: SquareTerminal },
-  { id: 'appearance', label: 'Appearance', description: 'Colours and how much information fits on screen, on this device. Changes apply right away.', icon: Palette },
-  { id: 'about', label: 'About & updates', description: 'Version, updates and where settings are stored.', icon: Info },
+  { id: 'connection', label: 'Connection', description: 'Use tnega on this computer, or on a tnega server.' },
+  { id: 'model', label: 'Models', description: 'Chat models that run sessions, projects and threads. Register several, choose the default, and switch per session from the composer. Approval reviewers such as TypeSafe Jev are not chat models; set them under Approvals.' },
+  { id: 'usage', label: 'Context insights', description: 'How the sessions in this workspace spend their context: tokens, cost, time and what each prompt held. Set prices on each model under Models to see cost.' },
+  { id: 'instructions', label: 'Instructions', description: 'Your instructions for every session in the open workspace.' },
+  { id: 'secrets', label: 'Secrets', description: 'Keys you gave the agent for the open session, or saved for this workspace. Names only; remove one to stop commands getting it.' },
+  { id: 'approvals', label: 'Approvals', description: 'Who reviews actions that need permission.' },
+  { id: 'tools', label: 'Tools & shell', description: 'How the agent runs commands and calls its tools.' },
+  { id: 'appearance', label: 'Appearance', description: 'Colours and how much information fits on screen, on this device. Changes apply right away.' },
+  { id: 'about', label: 'About & updates', description: 'Version, updates and where settings are stored.' },
 ]
 
 const SECTION_IDS = SECTIONS.map(section => section.id)
@@ -260,7 +259,6 @@ export function SettingsDialog({
           <h2 className="settings-nav-title">Settings</h2>
           <div className="settings-nav-list" role="tablist" aria-orientation="vertical" aria-label="Settings sections">
             {sections.map(entry => {
-              const Icon = entry.icon
               return (
                 <button
                   key={entry.id}
@@ -272,7 +270,7 @@ export function SettingsDialog({
                   className={`settings-nav-item${section === entry.id ? ' active' : ''}`}
                   onClick={() => setSection(entry.id)}
                 >
-                  <Icon size={15} aria-hidden />{entry.label}
+                  {entry.label}
                 </button>
               )
             })}
@@ -333,7 +331,7 @@ export function SettingsDialog({
                     <label className="field span-2">
                       <span className="field-label">API key</span>
                       <span className="input-with-icon">
-                        <KeyRound size={14} />
+                        
                         <input
                           type={showKey ? 'text' : 'password'}
                           value={apiKey}
@@ -342,8 +340,8 @@ export function SettingsDialog({
                           autoComplete="off"
                           spellCheck={false}
                         />
-                        <button type="button" className="icon-button tiny" onClick={() => setShowKey(v => !v)} aria-label={showKey ? 'Hide key' : 'Show key'}>
-                          {showKey ? <EyeOff size={14} /> : <Eye size={14} />}
+                        <button type="button" className="text-button tiny" onClick={() => setShowKey(v => !v)} aria-label={showKey ? 'Hide key' : 'Show key'}>
+                          {showKey ? 'Hide' : 'Show'}
                         </button>
                       </span>
                     </label>
@@ -550,7 +548,7 @@ export function SettingsDialog({
                   value={theme}
                   disabled={!onThemeChange}
                   onChange={value => onThemeChange?.(value)}
-                  options={[['light', 'Light', Sun], ['dark', 'Dark', Moon], ['system', 'System', Monitor]]}
+                  options={[['light', 'Light'], ['dark', 'Dark'], ['system', 'System']]}
                 />
               </SettingsCard>
               <SettingsCard title={<span id="settings-palette-label">Colour palette</span>} description="Every palette has a light and a dark version and keeps text readable on every surface.">
