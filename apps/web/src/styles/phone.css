@@ -474,3 +474,19 @@ label,
     min-height: 40px;
   }
 }
+
+@media (max-width: 860px) {
+  /* Small segmented choices (diff layout, ranges): tall enough to hit. */
+  .segmented.small button {
+    min-width: 36px;
+    height: 36px;
+  }
+}
+
+/* A short phone (iPhone SE and the like): Settings gives its few rows to the settings themselves;
+   the footer keeps its buttons and drops the note. */
+@media (max-width: 860px) and (max-height: 700px) {
+  .settings-footer-note {
+    display: none;
+  }
+}
