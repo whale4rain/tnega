@@ -1,4 +1,4 @@
-import { Plus, RefreshCw } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { errorText } from '../lib/hooks'
@@ -104,7 +104,7 @@ export function ModelBrowser({ config, onSaved, onCancel, initialConnection, onP
       <label className="field"><span className="field-label">Base URL</span><input value={baseUrl} onChange={event => { setBaseUrl(event.target.value); setCatalog(undefined); setAddedHere([]) }} placeholder={connection === 'anthropic' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'} disabled={busy} spellCheck={false} /></label>
       <label className="field"><span className="field-label">API key</span><input type="password" value={apiKey} onChange={event => { setApiKey(event.target.value); setCatalog(undefined); setAddedHere([]) }} placeholder="Use environment key or paste a key" autoComplete="off" disabled={busy} /></label>
     </div>}
-    <div className="model-browser-actions"><button type="button" className="button secondary small" disabled={busy} onClick={() => void getModels()}><RefreshCw size={12} />{busy ? 'Loading…' : 'Get models'}</button><button type="button" className="button ghost small" disabled={busy} onClick={() => setManual(true)}>Enter model manually</button></div>
+    <div className="model-browser-actions"><button type="button" className="button secondary small" disabled={busy} onClick={() => void getModels()}>{busy ? 'Loading…' : 'Get models'}</button><button type="button" className="button ghost small" disabled={busy} onClick={() => setManual(true)}>Enter model manually</button></div>
     {error && <div className="notice notice-error" role="alert">{error}</div>}
     {catalog && <>
       <label className="field"><span className="field-label">Search models</span><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by name or model id" /></label>

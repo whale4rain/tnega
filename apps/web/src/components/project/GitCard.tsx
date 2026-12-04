@@ -1,8 +1,6 @@
-import { ExternalLink, GitBranch, GitPullRequest } from 'lucide-react'
 import { relativeTime } from '../../lib/hooks'
 import { PULL_REQUEST_LABEL } from '../../lib/project-model'
 import type { GitInfo, PullRequestState, ResourceFact } from '../../lib/project-types'
-import { PULL_REQUEST_ICON } from '../PullRequestMark'
 
 type Tone = 'success' | 'neutral' | 'danger' | 'accent'
 
@@ -23,8 +21,8 @@ function webUrl(uri: string): string | undefined {
 }
 
 /**
- * A push or pull request a thread made: what happened, where, its status,
- * and a button that opens it in the browser (the desktop app hands it to the
+ * A push or pull request a thread made: what happened, where, its status as a
+ * word, and a button that opens it in the browser (the desktop app hands it to the
  * system browser).
  */
 export function GitCard({ resource, author }: { resource: ResourceFact; author?: string | undefined }) {
@@ -33,19 +31,17 @@ export function GitCard({ resource, author }: { resource: ResourceFact; author?:
   const live = git.kind === 'pull-request' && git.status === 'opened' && git.state ? git.state : undefined
   const status = live ? { label: PULL_REQUEST_LABEL[live], tone: PR_TONE[live] } : STATUS[git.status]
   const url = webUrl(resource.data.uri)
-  const Icon = live ? PULL_REQUEST_ICON[live] : git.kind === 'pull-request' ? GitPullRequest : GitBranch
   const meta = [git.repo, author, relativeTime(resource.updatedAt)].filter(Boolean).join(' · ')
   return (
     <div className={`git-card tone-${status.tone}`} role="group" aria-label={`${resource.data.title}: ${status.label}`}>
-      <Icon size={14} className="git-card-icon" aria-hidden />
       <span className="git-card-body">
         <span className="git-card-title" title={resource.data.title}>{resource.data.title}</span>
         <span className="git-card-meta" title={git.detail ?? meta}>{git.detail ?? meta}</span>
       </span>
-      <span className={`pill git-card-status tone-${status.tone}`}>{status.label}</span>
+      <span className={`git-card-status tone-${status.tone}`}>{status.label}</span>
       {url && (
         <a className="button ghost small git-card-open" href={url} target="_blank" rel="noreferrer noopener" title={`Open ${url} in the browser`}>
-          <ExternalLink size={12} aria-hidden /> Open
+          Open
         </a>
       )}
     </div>

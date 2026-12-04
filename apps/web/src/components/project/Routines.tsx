@@ -1,4 +1,4 @@
-import { CalendarClock, Pause, Play, Plus, Trash2, Zap } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { confirmDialog } from '../../lib/dialogs'
 import { errorText, relativeTime } from '../../lib/hooks'
@@ -55,7 +55,7 @@ export function RoutinesPanel({ workspace, state, onOpenThread }: { workspace: s
         {error && <div className="notice notice-error"><span>{error}</span></div>}
         {routines.length === 0 && (
           <div className="board-empty">
-            <CalendarClock size={18} />
+            
             <p>No routines yet.</p>
             <span>Put recurring work on a schedule here, or ask in the conversation: “every weekday at 9, summarise new issues”. Each run goes to its own thread.</span>
           </div>
@@ -99,7 +99,6 @@ function RoutineRow({
   const data = routine.data
   return (
     <div className={`routine-row${data.enabled ? '' : ' paused'}`}>
-      <span className="routine-icon"><CalendarClock size={14} /></span>
       <div className="routine-main">
         <div className="routine-title">{data.title}</div>
         <div className="routine-schedule">
@@ -116,11 +115,11 @@ function RoutineRow({
         )}
       </div>
       <div className="routine-actions">
-        <button type="button" className="icon-button tiny" aria-label="Run now" title="Run now" onClick={onRun}><Zap size={12} /></button>
-        <button type="button" className="icon-button tiny" aria-label={data.enabled ? 'Pause' : 'Resume'} title={data.enabled ? 'Pause' : 'Resume'} onClick={onToggle}>
-          {data.enabled ? <Pause size={12} /> : <Play size={12} />}
+        <button type="button" className="text-button tiny" onClick={onRun}>Run now</button>
+        <button type="button" className="text-button tiny" onClick={onToggle}>
+          {data.enabled ? 'Pause' : 'Resume'}
         </button>
-        <button type="button" className="icon-button tiny" aria-label="Delete" title="Delete" onClick={onDelete}><Trash2 size={12} /></button>
+        <button type="button" className="text-button tiny danger" onClick={onDelete}>Delete</button>
       </div>
     </div>
   )

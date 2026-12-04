@@ -1,49 +1,34 @@
-import {
-  Bug,
-  Code2,
-  FileSpreadsheet,
-  FileText,
-  FlaskConical,
-  Languages,
-  Lightbulb,
-  PenLine,
-  Presentation,
-  Table2,
-  Telescope,
-  type LucideIcon,
-} from 'lucide-react'
 import { useId, type CSSProperties } from 'react'
 import { relativeTime } from '../lib/hooks'
 import type { AgentType, SessionSummary } from '../lib/types'
 import { BRAND_CLOUD, BRAND_CLOUD_CUTS } from '../lib/avatar'
 import { recentSessions, welcomeGreeting } from '../lib/welcome'
-import { PenMark, type PenKind } from './PenMark'
+import { StatusWord, type StatusKind } from './StatusWord'
 
 interface Starter {
-  icon: LucideIcon
   title: string
   prompt: string
 }
 
 const CODING_STARTERS: Starter[] = [
-  { icon: Telescope, title: 'Map the codebase', prompt: 'Give me a tour of this codebase: the main modules, how they fit together, and where to start reading.' },
-  { icon: Bug, title: 'Hunt a bug', prompt: 'Look for likely bugs or edge cases that are not handled in this project, and explain the most important ones.' },
-  { icon: FlaskConical, title: 'Strengthen tests', prompt: 'Find the parts of this project with the weakest test coverage and propose focused tests for them.' },
-  { icon: Code2, title: 'Review recent work', prompt: 'Review the most recent changes in this workspace and point out anything risky or unclear.' },
+  { title: 'Map the codebase', prompt: 'Give me a tour of this codebase: the main modules, how they fit together, and where to start reading.' },
+  { title: 'Hunt a bug', prompt: 'Look for likely bugs or edge cases that are not handled in this project, and explain the most important ones.' },
+  { title: 'Strengthen tests', prompt: 'Find the parts of this project with the weakest test coverage and propose focused tests for them.' },
+  { title: 'Review recent work', prompt: 'Review the most recent changes in this workspace and point out anything risky or unclear.' },
 ]
 
 const WORK_STARTERS: Starter[] = [
-  { icon: FileSpreadsheet, title: 'Summarize data', prompt: 'Find the CSV or Excel files in this workspace and build a summary workbook with totals by category, using formulas.' },
-  { icon: FileText, title: 'Write a report', prompt: 'Read the documents in this workspace and write a concise report as a Word document.' },
-  { icon: Presentation, title: 'Build a deck', prompt: 'Turn the main findings in this workspace into a short slide deck of five to seven slides.' },
-  { icon: Table2, title: 'Tidy a table', prompt: 'Find messy tabular data in this workspace, clean it up, and save a tidy Excel workbook next to it.' },
+  { title: 'Summarize data', prompt: 'Find the CSV or Excel files in this workspace and build a summary workbook with totals by category, using formulas.' },
+  { title: 'Write a report', prompt: 'Read the documents in this workspace and write a concise report as a Word document.' },
+  { title: 'Build a deck', prompt: 'Turn the main findings in this workspace into a short slide deck of five to seven slides.' },
+  { title: 'Tidy a table', prompt: 'Find messy tabular data in this workspace, clean it up, and save a tidy Excel workbook next to it.' },
 ]
 
 const GENERAL_STARTERS: Starter[] = [
-  { icon: Telescope, title: 'Explore this folder', prompt: 'Look around this workspace and summarize what is in it.' },
-  { icon: PenLine, title: 'Draft a README', prompt: 'Draft a friendly README for this folder based on what it contains.' },
-  { icon: Lightbulb, title: 'Brainstorm', prompt: 'Suggest five practical improvements to the contents of this workspace, most valuable first.' },
-  { icon: Languages, title: 'Explain a concept', prompt: 'Explain how an AI agent uses tools, step by step, with a small concrete example.' },
+  { title: 'Explore this folder', prompt: 'Look around this workspace and summarize what is in it.' },
+  { title: 'Draft a README', prompt: 'Draft a friendly README for this folder based on what it contains.' },
+  { title: 'Brainstorm', prompt: 'Suggest five practical improvements to the contents of this workspace, most valuable first.' },
+  { title: 'Explain a concept', prompt: 'Explain how an AI agent uses tools, step by step, with a small concrete example.' },
 ]
 
 const STARTERS: Record<AgentType, Starter[]> = { coding: CODING_STARTERS, work: WORK_STARTERS, general: GENERAL_STARTERS }
@@ -89,7 +74,7 @@ export function WelcomeHero({ agentType, now = new Date() }: { agentType: AgentT
   )
 }
 
-/** Ready-made first messages, under the composer of an empty session: one quiet row of titles. */
+/** Ready-made first messages, under the composer of an empty session: one quiet row of words, no icons (plain.md). */
 export function WelcomeStarters({ agentType, onPick, disabled }: { agentType: AgentType; onPick: (prompt: string) => void; disabled: boolean }) {
   return (
     <div className="welcome-starters" role="group" aria-label="Ways to start">
@@ -104,7 +89,6 @@ export function WelcomeStarters({ agentType, onPick, disabled }: { agentType: Ag
           aria-label={starter.title}
           onClick={() => onPick(starter.prompt)}
         >
-          <starter.icon size={15} aria-hidden />
           {starter.title}
         </button>
       ))}
@@ -112,16 +96,16 @@ export function WelcomeStarters({ agentType, onPick, disabled }: { agentType: Ag
   )
 }
 
-/** Whose turn a recent session is on, as a pen mark and the words beside it. */
-function recentState(session: SessionSummary, when: string): { kind: PenKind; note: string } {
+/** Whose turn a recent session is on: a status word, or when it last moved. */
+function recentState(session: SessionSummary, when: string): { kind: StatusKind; note: string } {
   if (session.waiting) return { kind: 'you', note: 'waiting on you' }
   if (session.running) return { kind: 'working', note: `working · ${when}` }
   return { kind: 'idle', note: when }
 }
 
 /**
- * The last few sessions in this folder, one row each with its pen mark: one waiting on you rises
- * to the top and says so; the rest say when. Nothing when there are none.
+ * The last few sessions in this folder, one row each: one waiting on you rises to the top and says
+ * "Your turn"; a running one says "Working"; the rest say when. Nothing when there are none.
  */
 export function WelcomeRecent({ sessions, onOpen, now = Date.now() }: { sessions: readonly SessionSummary[]; onOpen: (id: string) => void; now?: number }) {
   const recent = recentSessions(sessions)
@@ -141,9 +125,10 @@ export function WelcomeRecent({ sessions, onOpen, now = Date.now() }: { sessions
             aria-label={`${title}, ${state.note}`}
             onClick={() => onOpen(session.id)}
           >
-            <PenMark kind={state.kind} size={16} />
             <span className="welcome-recent-title">{title}</span>
-            <span className="welcome-recent-time">{state.note}</span>
+            {state.kind === 'idle'
+              ? <span className="welcome-recent-time">{state.note}</span>
+              : <StatusWord kind={state.kind} title={state.note} />}
           </button>
         )
       })}

@@ -1,15 +1,4 @@
-import {
-  Archive,
-  BookOpen,
-  Brain,
-  FileText,
-  History,
-  Link2,
-  Pencil,
-  Plus,
-  Trash2,
-  Upload,
-} from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../lib/api'
 import { errorText, relativeTime } from '../../lib/hooks'
@@ -31,7 +20,7 @@ import { formatTokens } from '../../lib/timeline'
 import type { ConfigSnapshot, Effort, Permission } from '../../lib/types'
 import { Dialog } from '../Dialog'
 import { ModelPicker } from '../ModelPicker'
-import { ARTIFACT_KIND, ArtifactContext, ArtifactIcon, artifactKind, type ArtifactKind } from './Artifacts'
+import { ARTIFACT_KIND, ArtifactContext, artifactKind, type ArtifactKind } from './Artifacts'
 import { GitCard } from './GitCard'
 
 // ---------------------------------------------------------------------------
@@ -76,7 +65,7 @@ export function MemoryPanel({ workspace, state }: { workspace: string; state: Pr
       {error && <div className="error-banner">{error}</div>}
       {sorted.length === 0 && (
         <div className="panel-empty">
-          <Brain size={18} />
+          
           <p>Nothing remembered yet.</p>
           <span>Things like "release moved to Friday" or "ask Sam before touching billing" belong here.</span>
         </div>
@@ -182,9 +171,9 @@ function MemoryItem({ workspace, state, record }: { workspace: string; state: Pr
         <span>{[record.author || record.source.agentId ? authorName(state, record.author || record.source.agentId) : undefined, record.updatedAt ? relativeTime(record.updatedAt) : undefined].filter(Boolean).join(' · ')}</span>
         {!editing && (
           <span className="memory-actions">
-            <button type="button" className="icon-button tiny" aria-label="Version history" title="Version history" onClick={() => void toggleHistory()}><History size={12} /></button>
-            <button type="button" className="icon-button tiny" aria-label="Edit" title="Edit" disabled={loadingEdit} onClick={() => void beginEdit()}><Pencil size={12} /></button>
-            <button type="button" className="icon-button tiny" aria-label="Forget" title="Forget" onClick={() => void remove()}><Trash2 size={12} /></button>
+            <button type="button" className="text-button tiny" aria-label="Version history" onClick={() => void toggleHistory()}>History</button>
+            <button type="button" className="text-button tiny" aria-label="Edit" disabled={loadingEdit} onClick={() => void beginEdit()}>Edit</button>
+            <button type="button" className="text-button tiny" aria-label="Forget" onClick={() => void remove()}>Forget</button>
           </span>
         )}
       </div>
@@ -231,7 +220,7 @@ export function LibraryPanel({ workspace, state, onOpenSource }: { workspace: st
     <div className="wb-view" aria-label="Library">
       <div className="wb-toolbar">
         <span className="wb-toolbar-title">Library</span>
-        <button type="button" className="button secondary small" onClick={() => setAdding(true)}><Upload size={12} /> Add</button>
+        <button type="button" className="button secondary small" onClick={() => setAdding(true)}>Add</button>
       </div>
       <div className="wb-card wb-flow wb-scroll">
     <div className="panel-stack">
@@ -246,7 +235,7 @@ export function LibraryPanel({ workspace, state, onOpenSource }: { workspace: st
       )}
       {artifacts.length === 0 && links.length === 0 && (
         <div className="panel-empty">
-          <BookOpen size={18} />
+          
           <p>The library is empty.</p>
           <span>Artifacts that threads publish (reports, patches, drafts) and links you add appear here.</span>
         </div>
@@ -259,7 +248,6 @@ export function LibraryPanel({ workspace, state, onOpenSource }: { workspace: st
               const source = artifactSource(state, artifact)
               return <div key={artifact.id} className="library-item">
               <button type="button" className="library-row" onClick={() => openArtifact?.(artifact)}>
-                <span className="library-icon"><ArtifactIcon mediaType={artifact.data.mediaType} /></span>
                 <span className="library-main">
                   <span className="library-title">{artifact.data.title}</span>
                   <span className="library-meta">
@@ -291,7 +279,6 @@ export function LibraryPanel({ workspace, state, onOpenSource }: { workspace: st
           <div className="library-list">
             {resources.map(resource => (
               <a key={resource.id} className="library-row" href={resource.data.uri} target="_blank" rel="noreferrer noopener">
-                <span className="library-icon"><Link2 size={14} /></span>
                 <span className="library-main">
                   <span className="library-title">{resource.data.title}</span>
                   <span className="library-meta">{resource.data.note || resource.data.uri}</span>
@@ -376,8 +363,8 @@ function AddToLibraryDialog({ workspace, projectId, onClose }: { workspace: stri
       }
     >
       <div className="segmented wide" role="radiogroup" aria-label="Kind">
-        <button type="button" role="radio" aria-checked={mode === 'file'} className={mode === 'file' ? 'active' : undefined} onClick={() => setMode('file')}><FileText size={14} /> Text or file</button>
-        <button type="button" role="radio" aria-checked={mode === 'link'} className={mode === 'link' ? 'active' : undefined} onClick={() => setMode('link')}><Link2 size={14} /> Link</button>
+        <button type="button" role="radio" aria-checked={mode === 'file'} className={mode === 'file' ? 'active' : undefined} onClick={() => setMode('file')}>Text or file</button>
+        <button type="button" role="radio" aria-checked={mode === 'link'} className={mode === 'link' ? 'active' : undefined} onClick={() => setMode('link')}>Link</button>
       </div>
       <label className="field">
         <span className="field-label">Title</span>
@@ -390,7 +377,7 @@ function AddToLibraryDialog({ workspace, projectId, onClose }: { workspace: stri
             <textarea className="field-textarea" rows={8} value={content} onChange={event => setContent(event.target.value)} placeholder="Paste text, or choose a file below" />
             <span className="input-row">
               <input ref={fileInput} type="file" hidden accept=".md,.txt,.json,.csv,.ts,.js,.py,.html,.css,.yaml,.yml,text/*" onChange={event => void pickFile(event.target.files?.[0])} />
-              <button type="button" className="button secondary small" onClick={() => fileInput.current?.click()}><Upload size={12} /> Choose file…</button>
+              <button type="button" className="button secondary small" onClick={() => fileInput.current?.click()}>Choose file…</button>
               <span className="muted small">{mediaType}</span>
             </span>
           </label>
@@ -576,11 +563,11 @@ export function SettingsPanel({
         <h3 className="panel-heading">Project</h3>
         <div className="danger-row">
           <span><strong>{project.archived ? 'Restore project' : 'Archive project'}</strong><br /><span className="muted small">{project.archived ? 'Move it back to your active projects.' : 'Hide it from the list; everything stays readable.'}</span></span>
-          <button type="button" className="button secondary small" onClick={() => void archive()}><Archive size={12} /> {project.archived ? 'Restore' : 'Archive'}</button>
+          <button type="button" className="button secondary small" onClick={() => void archive()}>{project.archived ? 'Restore' : 'Archive'}</button>
         </div>
         <div className="danger-row">
           <span><strong>Delete project</strong><br /><span className="muted small">Removes threads, memory and library.</span></span>
-          <button type="button" className="button danger small" onClick={() => void remove()}><Trash2 size={12} /> Delete</button>
+          <button type="button" className="button danger small" onClick={() => void remove()}>Delete</button>
         </div>
       </section>
     </div>

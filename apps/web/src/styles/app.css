@@ -650,8 +650,11 @@ kbd {
 .segmented button {
   display: grid;
   place-items: center;
-  width: 28px;
+  min-width: 28px;
   height: 24px;
+  padding: 0 10px;
+  font-size: var(--text-sm);
+  font-weight: 500;
   border-radius: var(--radius-full);
   color: var(--text-3);
   transition: background var(--duration-fast), color var(--duration-fast);
@@ -1330,9 +1333,9 @@ input[type="radio"]:focus-visible {
 }
 
 /*
- * The start row (umbrella/sidebar.md): one white pill, New session, filling the width, and a quiet
- * round + beside it that holds New project, Temporary chat and Open a folder. Ink is kept for the
- * one action inside a view (Send, Start); the sidebar stays light.
+ * The start row (plain.md): one white pill, New session, filling the width, and a quiet word "More"
+ * beside it that holds New project, Temporary chat and Open a folder. Ink is kept for the one action
+ * inside a view (Send, Start); the sidebar stays light.
  */
 .sidebar-start {
   display: flex;
@@ -1373,14 +1376,10 @@ input[type="radio"]:focus-visible {
 }
 
 .sidebar-plus {
-  display: grid;
-  place-items: center;
-  width: var(--button-h);
   height: var(--button-h);
+  padding: 0 12px;
   border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--text-2);
-  transition: background var(--duration-fast), color var(--duration-fast);
+  font-size: var(--text-md);
 }
 
 .sidebar-plus:hover,
@@ -1391,7 +1390,7 @@ input[type="radio"]:focus-visible {
 
 .sidebar-new:focus-visible,
 .sidebar-plus:focus-visible,
-.sidebar-round:focus-visible {
+.text-button:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
 }
@@ -1411,21 +1410,17 @@ input[type="radio"]:focus-visible {
   color: var(--text-3);
 }
 
-/* Your turn: always first; each row has the you mark, its title in 600, and how long it has waited. */
+/* Your turn: always first; each row's title is 600 and ends with the word "Your turn" (plain.md). */
 .session-item.yours .session-title {
   color: var(--text);
   font-weight: 600;
 }
 
-.session-waited {
-  flex: none;
-  color: var(--text-3);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-}
-
-.session-item.yours:hover .session-waited,
-.session-item.yours:focus-within .session-waited {
+/* The row's status word steps aside for the … menu while the row is hovered or focused. */
+.session-item:hover .session-button > .status-word,
+.session-item:focus-within .session-button > .status-word,
+.session-item:hover .project-marks,
+.session-item:focus-within .project-marks {
   visibility: hidden;
 }
 
@@ -1590,15 +1585,7 @@ input[type="radio"]:focus-visible {
   padding-left: 6px;
 }
 
-/* A project row: a project icon instead of the session dot, and its marks at the end. */
-.project-icon {
-  color: var(--text-3);
-}
-
-.project-item.active .project-icon {
-  color: var(--accent);
-}
-
+/* A project row: its name, then its status word and pull request words at the end. */
 .project-marks {
   display: inline-flex;
   align-items: center;
@@ -1609,10 +1596,10 @@ input[type="radio"]:focus-visible {
 .pr-mark {
   display: inline-flex;
   color: var(--text-3);
+  font-size: var(--text-sm);
+  white-space: nowrap;
 }
 
-.pr-mark.pr-open { color: var(--success); }
-.pr-mark.pr-merged { color: var(--accent); }
 .pr-mark.pr-closed { color: var(--danger); }
 
 .sidebar-section .workspace-pick-all {
@@ -1650,7 +1637,7 @@ input[type="radio"]:focus-visible {
   color: var(--text);
 }
 
-/* A quiet row: magnifier, "Search", and the shortcut in mono. It takes the white surface only while you
+/* A quiet row: "Search" and the shortcut in mono, no magnifier (plain.md). It takes the white surface only while you
    type in it, with the focus ring; at rest the New session pill above is the one white shape. */
 .sidebar-search {
   display: flex;
@@ -1770,7 +1757,7 @@ input[type="radio"]:focus-visible {
   white-space: nowrap;
 }
 
-/* A session row is a status light and a title; a project row puts its icon in the same slot. */
+/* While selecting sessions, a checkbox stands before each title; otherwise the title starts the row. */
 .session-mark {
   display: grid;
   place-items: center;
@@ -1838,21 +1825,12 @@ input[type="radio"]:focus-visible {
   padding-top: 10px;
 }
 
-/* Footer: round Settings (34) at the left, the light/dark pill at the right. */
-.sidebar-round {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: var(--nav-pill-h);
+/* Footer: the word Settings at the left, the Light / Dark pill of words at the right (plain.md). */
+.sidebar-settings {
   height: var(--nav-pill-h);
+  padding: 0 10px;
   border-radius: var(--radius-full);
-  color: var(--text-2);
-  transition: background var(--duration-fast), color var(--duration-fast);
-}
-
-.sidebar-round:hover {
-  background: var(--surface-hover);
-  color: var(--text);
+  font-size: var(--text-md);
 }
 
 .sidebar-footer > .segmented {
@@ -1861,20 +1839,13 @@ input[type="radio"]:focus-visible {
 }
 
 .sidebar-theme button {
-  width: var(--nav-pill-h);
   height: calc(var(--nav-pill-h) - 6px);
-}
-
-/* Sidebar icons are a size up from the rest of the chrome (lucide's size prop only sets the default). */
-.sidebar .sidebar-search > svg,
-.sidebar-top-actions svg,
-.sidebar-footer svg {
-  width: var(--nav-icon);
-  height: var(--nav-icon);
+  padding: 0 10px;
+  font-size: var(--text-sm);
+  font-weight: 500;
 }
 
 .sidebar .workspace-chevron,
-.sidebar .project-icon,
 .sidebar .workspace-actions svg,
 .sidebar .session-more svg {
   width: var(--icon);
@@ -1915,6 +1886,7 @@ input[type="radio"]:focus-visible {
    is open; during a fold it grows or shrinks with the sidebar so the title glides. */
 .header-sidebar-toggle {
   overflow: hidden;
+  flex: none;
 }
 
 .app.sidebar-open .header-sidebar-toggle {
@@ -2114,13 +2086,13 @@ input[type="radio"]:focus-visible {
 
 .header-group .session-controls { gap: 0; }
 
-/* The Work pill: ink, "Work · N", led by the busiest state's mark. It replaces the panel icon. */
+/* The Workbench pill (plain.md): the word, the changed-file count, then the busiest status word. */
 .work-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   height: var(--control-lg);
-  padding: 0 12px 0 10px;
+  padding: 0 12px;
   border-radius: var(--radius-full);
   background: var(--surface-sunken);
   color: var(--text);
@@ -2154,8 +2126,8 @@ input[type="radio"]:focus-visible {
   background: var(--accent-hover);
 }
 
-.work-pill.is-open .pen-mark {
-  color: var(--text-inverse);
+.work-pill.is-open .status-word {
+  color: inherit;
 }
 
 .work-pill:active {
@@ -2227,12 +2199,30 @@ input[type="radio"]:focus-visible {
   }
 }
 
+/* The header's Tasks word and its count (plain.md): a number in the same line, not a badge. */
+.header-tasks {
+  height: var(--control-sm);
+  border-radius: var(--radius-full);
+}
+
+.header-count {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.header-count.live {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Context used, as a number: "3%" in mono, red past 85%. The details are in the hover card. */
 .context-meter {
   position: relative;
   display: inline-grid;
   place-items: center;
-  width: var(--control-sm);
+  min-width: var(--control-sm);
   height: var(--control-sm);
+  padding: 0 8px;
   border-radius: var(--radius-full);
   color: var(--text-2);
   font-size: var(--text-xs);
@@ -2245,29 +2235,13 @@ input[type="radio"]:focus-visible {
   background: var(--surface-hover);
 }
 
-.ring-track {
-  fill: none;
-  stroke: var(--border-strong);
-  stroke-width: 2.5;
+.context-percent {
+  font-family: var(--font-mono);
+  color: var(--text-3);
 }
 
-.ring-fill {
-  fill: none;
-  stroke-width: 2.5;
-  stroke-linecap: round;
-  transition: stroke-dasharray 400ms var(--ease-out);
-}
-
-.ring-fill.tone-ok {
-  stroke: var(--accent);
-}
-
-.ring-fill.tone-warn {
-  stroke: var(--warn);
-}
-
-.ring-fill.tone-danger {
-  stroke: var(--danger);
+.context-meter.tone-danger .context-percent {
+  color: var(--danger);
 }
 
 .context-pop {
@@ -2377,13 +2351,17 @@ input[type="radio"]:focus-visible {
 .jump-button {
   position: absolute;
   top: -48px;
-  left: 50%;
+  left: 0;
+  right: 0;
   display: grid;
   place-items: center;
-  width: var(--control);
+  width: fit-content;
   height: var(--control);
-  margin-left: -16px;
-  border-radius: 50%;
+  margin: 0 auto;
+  padding: 0 14px;
+  border-radius: var(--radius-full);
+  font-size: var(--text-sm);
+  font-weight: 500;
   background: var(--surface-raised);
   box-shadow: var(--shadow-md);
   color: var(--text-2);
@@ -2491,16 +2469,18 @@ input[type="radio"]:focus-visible {
   height: var(--nav-pill-h);
   padding: 0 14px;
   border-radius: var(--radius-full);
-  background: var(--surface-sunken);
-  color: var(--text);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text-2);
   font-size: var(--text-md);
   font-weight: 500;
   white-space: nowrap;
-  transition: background var(--duration-fast), transform var(--duration-fast);
+  transition: background var(--duration-fast), color var(--duration-fast), transform var(--duration-fast);
 }
 
 .welcome-starter:hover:not(:disabled) {
-  background: var(--surface-active);
+  background: var(--surface-hover);
+  color: var(--text);
 }
 
 .welcome-starter:active:not(:disabled) {
@@ -2517,11 +2497,7 @@ input[type="radio"]:focus-visible {
   cursor: default;
 }
 
-.welcome-starter svg {
-  color: var(--text-2);
-}
-
-/* Pick up where you left off: up to three rows (40, radius 12) with their pen mark. */
+/* Pick up where you left off: up to three rows (40, radius 12): title, then a status word or when. */
 .welcome-recent {
   display: flex;
   flex-direction: column;
@@ -2946,14 +2922,17 @@ input[type="radio"]:focus-visible {
   }
 }
 
+/* Turn actions are small words (plain.md): "Copy", "Edit", "Retry", "Fork from here". */
 .turn-action {
-  display: inline-grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
   flex: none;
-  width: 32px;
-  height: 32px;
+  height: 28px;
+  padding: 0 10px;
   border-radius: var(--radius-full);
   color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
   transition: background var(--duration-fast), color var(--duration-fast), transform var(--duration-fast);
 }
 
@@ -2972,21 +2951,6 @@ input[type="radio"]:focus-visible {
   outline-offset: 2px;
 }
 
-/* "Fork from here" is the one action with a word: a sunken pill. */
-.turn-action.turn-action-fork {
-  display: inline-flex;
-  gap: 6px;
-  width: auto;
-  padding: 0 14px 0 12px;
-  background: var(--surface-sunken);
-  font-size: var(--text-md);
-  font-weight: 500;
-}
-
-.turn-action.turn-action-fork:hover {
-  background: var(--surface-sunken);
-  background-image: linear-gradient(var(--surface-hover), var(--surface-hover));
-}
 
 /* Where the reply is being written: a small soft ink dot after the last words, on the same line.
    It sits in the last paragraph, heading or list item, never on a line of its own after a list,
@@ -3145,19 +3109,18 @@ input[type="radio"]:focus-visible {
   gap: 10px;
 }
 
-.notice-disc,
-.notice-lead {
-  display: grid;
-  place-items: center;
+/* A notice says what it is in one word before its sentence (plain.md): Note, Warning, Failed. */
+.notice-word {
   flex: none;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-full);
+  align-self: flex-start;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 20px;
 }
 
-.notice-disc {
-  background: var(--surface-sunken);
-  color: var(--text-2);
+.notice-card.is-error .notice-word {
+  color: var(--danger);
 }
 
 .notice-text {
@@ -3251,10 +3214,10 @@ input[type="radio"]:focus-visible {
 /* --- steps: thoughts, tool calls and their folds -------------------------- */
 
 /*
- * Steps (Umbrella conversation.md). Folded, a run is one step line: one pen mark for the group, the work
- * in plain words, failures written out in --danger, the time, a chevron. Opened, the steps are flat rows
- * on the panel, indented 24 under the line: a 14 mark, the verb in a 90 px column, the target in mono and
- * the reason at the right when it failed. No frame, no rail, no badge, no spinner.
+ * Steps (plain.md, "Steps in a turn"). Folded, a run is one sentence: the work in plain words, failures
+ * written out in --danger, the time, a chevron. Opened, the steps are flat rows on the panel, indented
+ * under the line: the verb in a 90 px column, the target in mono and the reason at the right when it
+ * failed. No mark, no frame, no badge, no spinner; a running step's words shimmer.
  */
 .step-line,
 .thought-head,
@@ -3278,19 +3241,6 @@ input[type="radio"]:focus-visible {
 .thought-head[aria-expanded="true"],
 .tool-group-head[aria-expanded="true"] {
   color: var(--text);
-}
-
-.step-line .pen-mark,
-.step-mark {
-  flex: none;
-}
-
-.step-mark {
-  display: grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  color: var(--text-3);
 }
 
 .step-line .chevron {
@@ -3403,10 +3353,6 @@ input[type="radio"]:focus-visible {
 
 .tool-row.open > .tool-row-head {
   color: var(--text);
-}
-
-.tool-row-head > .pen-mark {
-  flex: none;
 }
 
 .tool-row-head .tool-verb {
@@ -4042,6 +3988,7 @@ input[type="radio"]:focus-visible {
 
 .composer-file-mark {
   display: inline-flex;
+  color: var(--text-3);
 }
 
 
@@ -4423,7 +4370,7 @@ input[type="radio"]:focus-visible {
   animation: fade-up var(--duration-med) var(--ease-out);
 }
 
-/* Head row: the big you mark, then what and where. */
+/* Head row: the words "Your turn", then what and where. */
 .approval-head {
   display: flex;
   align-items: center;
@@ -4529,16 +4476,17 @@ input[type="radio"]:focus-visible {
 
 /* The only kind of progress bar: a sunken track with a hatched fill. */
 .plan-progress {
-  height: 8px;
+  height: 4px;
   margin-top: 10px;
   border-radius: var(--radius-xs);
   background: var(--surface-sunken);
   overflow: hidden;
 }
 
-.plan-progress > .pen-hatch {
+.plan-progress-fill {
   display: block;
   height: 100%;
+  background: var(--text-2);
   transition: width var(--duration-med) var(--ease-out);
 }
 
@@ -4562,9 +4510,18 @@ input[type="radio"]:focus-visible {
 .plan-check {
   display: grid;
   place-items: center;
-  width: 16px;
-  height: 20px;
+  width: 18px;
+  height: 22px;
   flex: none;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-item-text {
+  flex: 1;
+  min-width: 0;
 }
 
 .plan-item.status-done {
@@ -6642,6 +6599,116 @@ span.pen-hatch {
   color: var(--pen);
 }
 
+/* Status as a word (plain.md, "Status words"): small type at the end of a row, one word per state. */
+.status-word {
+  flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-line, 18px);
+  font-weight: 500;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.status-word.status-you {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.status-word.status-working {
+  color: var(--text-2);
+}
+
+.status-word.status-failed {
+  color: var(--danger);
+}
+
+/* Working… : three dots that fill in turn; under reduced motion they simply stand still. */
+.status-dots::after {
+  content: '…';
+  display: inline-block;
+  width: 1.1em;
+  overflow: hidden;
+  vertical-align: bottom;
+  animation: status-dots 1.2s steps(4, jump-none) infinite;
+}
+
+@keyframes status-dots {
+  from { width: 0.25em; }
+  to { width: 1.1em; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-dots::after { animation: none; }
+}
+
+/* Words for things that used to be icon buttons (plain.md): flat until hovered, the word is the control. */
+.text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--button-h-sm, 28px);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--duration-fast), color var(--duration-fast);
+}
+
+.text-button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.text-button:active:not(:disabled) {
+  background: var(--surface-active);
+}
+
+.text-button[aria-pressed='true'],
+.text-button[aria-expanded='true'] {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.text-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.text-button.danger {
+  color: var(--danger);
+}
+
+.text-button.tiny {
+  height: 24px;
+  padding: 0 6px;
+  font-size: var(--text-xs);
+}
+
+/* File types as their extension in mono (plain.md: no file-type icons). */
+.file-ext {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 34px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-sunken);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
 /* ==========================================================================
    Mermaid diagrams (rendered by pele)
    ========================================================================== */
@@ -6747,18 +6814,9 @@ span.pen-hatch {
 .queued-item > :not(.queued-text) { flex-shrink: 0; }
 
 .queued-action {
-  display: grid;
-  place-items: center;
-  width: var(--button-h-sm);
   height: var(--button-h-sm);
+  padding: 0 10px;
   border-radius: var(--radius-full);
-  color: var(--text-2);
-  transition: background var(--duration-fast), color var(--duration-fast);
-}
-
-.queued-action:hover {
-  background: var(--surface-hover);
-  color: var(--text);
 }
 
 .queued-action.queued-send {
@@ -6932,19 +6990,6 @@ input[type="checkbox"].switch::after {
   box-shadow: var(--shadow-sm-hover);
 }
 
-/* Starters are white pills that lift a little under the pointer. */
-.welcome-starter {
-  background: var(--surface);
-  box-shadow: var(--shadow-xs);
-  transition: background var(--duration-fast), transform var(--duration-fast), box-shadow var(--duration-med) var(--ease-out);
-}
-
-.welcome-starter:hover:not(:disabled) {
-  background: var(--surface);
-  box-shadow: var(--shadow-sm-hover);
-  transform: translateY(-1px);
-}
-
 .welcome-recent-row {
   transition: background var(--duration-fast), box-shadow var(--duration-med) var(--ease-out);
 }
@@ -6954,8 +6999,4 @@ input[type="checkbox"].switch::after {
   box-shadow: var(--shadow-xs);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .welcome-starter:hover:not(:disabled) {
-    transform: none;
-  }
-}
+

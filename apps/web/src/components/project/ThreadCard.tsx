@@ -1,18 +1,15 @@
-import { CornerUpLeft } from 'lucide-react'
 import type { ProjectState, ReplyRef } from '../../lib/project-model'
 import { plainPreview, threadActivity, threadState, threadStatusLine } from '../../lib/project-model'
 import { relativeTime } from '../../lib/hooks'
 import type { ThreadRecord } from '../../lib/project-types'
-import { PenMark, type PenKind } from '../PenMark'
+import type { StatusKind } from '../StatusWord'
 import { WorkRow } from '../WorkRow'
 
-const STATUS_MARK: Record<string, PenKind> = { done: 'done', failed: 'failed', attention: 'you', working: 'working' }
-
 /**
- * A thread's pen mark and its name (hand-layer.md): waiting on you or blocked is `you`, running is
- * `working`, idle waits on someone else, finished is a tick, failed a cross.
+ * A thread's status word and its longer name (plain.md): waiting on you or blocked is "Your turn",
+ * running is "Working", idle waits on someone else ("Queued"), finished is "Done", failed "Failed".
  */
-export function threadMark(state: ProjectState, thread: ThreadRecord): { kind: PenKind; label: string; progress?: number } {
+export function threadMark(state: ProjectState, thread: ThreadRecord): { kind: StatusKind; label: string; progress?: number } {
   const current = threadState(state, thread)
   switch (current) {
     case 'waiting': return { kind: 'you', label: 'Waiting on you' }
@@ -30,15 +27,14 @@ export function threadMark(state: ProjectState, thread: ThreadRecord): { kind: P
 }
 
 /**
- * The state of a thread as a pen mark and a few words; while working, the step it is on. Used where
- * a thread is shown on its own (the thread view's header); work rows draw their own mark.
+ * The state of a thread in a few words; while working, the step it is on. Used where a thread is
+ * shown on its own (the thread view's header); work rows say their own status word.
  */
-export function ThreadStatus({ state, thread, withLabel = true, mark = true }: { state: ProjectState; thread: ThreadRecord; withLabel?: boolean; mark?: boolean }) {
+export function ThreadStatus({ state, thread }: { state: ProjectState; thread: ThreadRecord }) {
   const { label, tone, step } = threadStatusLine(state, thread)
   return (
     <span className={`thread-status tone-${tone}`}>
-      {mark && <PenMark kind={STATUS_MARK[tone] ?? 'idle'} size={16} />}
-      {withLabel && <span className="thread-status-text">{step ?? label}</span>}
+      <span className="thread-status-text">{step ?? label}</span>
     </span>
   )
 }
@@ -46,7 +42,7 @@ export function ThreadStatus({ state, thread, withLabel = true, mark = true }: {
 /**
  * A thread, shown in the main conversation where the work was handed off: a work row inside a
  * white card (work.md). Clicking opens the thread in the Workbench; the open one is tinted.
- * "Reply in this thread" is a round button that appears on hover at the right.
+ * "Reply" is a word button that appears on hover at the right.
  */
 export function ThreadCard({
   state,
@@ -68,8 +64,7 @@ export function ThreadCard({
   if (!thread) {
     return (
       <div className="thread-card pending" role="status">
-        <span className="work-row-mark"><PenMark kind="waiting" size={20} /></span>
-        <span className="work-row-title">Starting a thread…</span>
+        <span className="work-row-title">Starting a thread<span className="status-dots" aria-hidden /></span>
       </div>
     )
   }
@@ -94,13 +89,11 @@ export function ThreadCard({
         actions={onReply && (
           <button
             type="button"
-            className="icon-button round thread-card-reply"
+            className="text-button thread-card-reply"
             aria-label={`Reply to ${thread.label}`}
             title="Reply in this thread"
             onClick={() => onReply({ id: `thread:${thread.id}`, who: 'thread', label: thread.label, agentId: thread.id, threadId: thread.id, excerpt: plainPreview(thread.goal, 110), inMain: false })}
-          >
-            <CornerUpLeft size={14} />
-          </button>
+          >Reply</button>
         )}
       />
     </div>

@@ -1,4 +1,3 @@
-import { Eye, EyeOff, KeyRound } from 'lucide-react'
 import { PenMark } from './PenMark'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
@@ -176,7 +175,7 @@ function SecretField({ name, label, answer, onChange }: {
   return (
     <div className="question-secret">
       <span className="input-with-icon">
-        <KeyRound size={14} aria-hidden="true" />
+        
         <input
           type={shown ? 'text' : 'password'}
           aria-label={`${label}：${name} 的值`}
@@ -186,8 +185,8 @@ function SecretField({ name, label, answer, onChange }: {
           value={answer?.text ?? ''}
           onChange={event => onChange({ text: event.target.value })}
         />
-        <button type="button" className="icon-button tiny" aria-label={shown ? '隐藏内容' : '显示内容'} aria-pressed={shown} onClick={() => setShown(value => !value)}>
-          {shown ? <EyeOff size={14} /> : <Eye size={14} />}
+        <button type="button" className="text-button tiny" aria-label={shown ? '隐藏内容' : '显示内容'} aria-pressed={shown} onClick={() => setShown(value => !value)}>
+          {shown ? '隐藏' : '显示'}
         </button>
       </span>
       <div className="question-secret-foot">

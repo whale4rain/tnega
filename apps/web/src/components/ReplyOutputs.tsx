@@ -1,10 +1,11 @@
-import { Check, ChevronRight, File, FileSpreadsheet, FileText, Presentation } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { useContext, useEffect, useState, type ChangeEvent, type MouseEvent } from 'react'
 import { fetchWorkspaceFile } from '../lib/api'
 import { LinkContext } from '../lib/links'
 import { officeKind } from '../lib/office'
 import { formatBytes } from '../lib/project-model'
 import { formatAction, initialValues, isInteractive, parseAction, type A2uiComponent, type A2uiSurface, type A2uiValue, type ReplyItem, type SentFile } from '../lib/reply'
+import { FileExt } from './FileExt'
 import { useFileMenu } from './FileMenu'
 import { ImageViewer } from './ImageStrip'
 
@@ -109,17 +110,15 @@ function SentImage({ file, onOpen, onMenu }: { file: SentFile; onOpen?: ((path: 
 function FileCard({ file, onOpen, onMenu }: { file: SentFile; onOpen?: ((path: string) => void) | undefined; onMenu: MenuHandler }) {
   const office = officeKind(file.path)
   const extension = /\.([a-z0-9]+)$/i.exec(file.name)?.[1]?.toUpperCase()
-  const Icon = office === 'xlsx' ? FileSpreadsheet : office === 'pptx' ? Presentation : office || extension === 'PDF' || extension === 'MD' ? FileText : File
   const folder = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : ''
   const meta = [extension, formatBytes(file.size), folder].filter(Boolean).join(' · ')
   return (
     <button type="button" className={`office-file kind-${office ?? 'other'}`} onClick={() => onOpen?.(file.path)} onContextMenu={event => onMenu(event, file.path)} disabled={!onOpen} title={`Open ${file.path}`} aria-label={`Open ${file.name}`}>
-      <span className="office-file-icon"><Icon size={18} /></span>
+      <FileExt name={file.name} />
       <span className="office-file-text">
         <span className="office-file-name">{file.name}</span>
         <span className="office-file-meta">{meta}</span>
       </span>
-      <ChevronRight size={14} className="office-file-chevron" />
     </button>
   )
 }

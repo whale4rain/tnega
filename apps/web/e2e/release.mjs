@@ -478,7 +478,7 @@ try {
       await check(`${theme}: a new session after a project keeps the layout inside the window`, async () => {
         await page.locator('.project-main').getByRole('heading', { name: 'Writing site', exact: true }).waitFor()
         // Folding the Workbench and leaving the project drops its tabs; the rail must not drag the frame along.
-        await page.getByRole('button', { name: 'Hide panel', exact: true }).click()
+        await page.getByRole('button', { name: 'Hide workbench', exact: true }).click()
         await page.getByRole('button', { name: 'New session', exact: true }).first().click()
         await page.getByRole('heading', { name: 'New session', exact: true }).waitFor()
         const frame = await page.evaluate(() => ({

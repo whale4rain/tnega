@@ -1,14 +1,4 @@
-import {
-  MoreHorizontal,
-  PanelLeft,
-  PanelRight,
-  PanelRightClose,
-  Pause,
-  Settings2,
-  WifiOff,
-  CornerUpLeft,
-  X,
-} from 'lucide-react'
+import { MoreHorizontal, X } from 'lucide-react'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { errorText } from '../../lib/hooks'
@@ -423,45 +413,46 @@ export function ProjectView({
       <main className="conversation project-main">
         <header className="conv-header">
           {/* Always rendered: it folds away while the sidebar is open, so the title glides instead of jumping. */}
-          <button type="button" className="icon-button header-sidebar-toggle" onClick={onToggleSidebar} aria-label="Show sidebar" title="Show sidebar (Ctrl+B)"
+          <button type="button" className="text-button header-sidebar-toggle" onClick={onToggleSidebar} aria-label="Show sidebar" title="Show sidebar (Ctrl+B)"
             aria-hidden={sidebarOpen || undefined} tabIndex={sidebarOpen ? -1 : undefined}>
-            <PanelLeft size={14} />
+            Sidebar
           </button>
           <div className="conv-title-wrap">
             <h1 className="conv-title"><span>{state.project.name}</span></h1>
             <div className="conv-subtitle">
               {state.project.archived && <span className="conv-tag">Archived</span>}
               {working > 0 && <span className="conv-workspace">{working} thread{working === 1 ? '' : 's'} working</span>}
-              {!connected && <span className="conv-workspace"><WifiOff size={12} /> Reconnecting…</span>}
+              {!connected && <span className="conv-workspace">Reconnecting…</span>}
             </div>
           </div>
           {inTitleBar(titleSlot, <div className="conv-header-actions">
             <BackgroundJobs workspace={workspace} onOpenBrowser={() => onWorkbench(current => openTool(current, 'browser'))} />
             <button
               type="button"
-              className="icon-button"
+              className="text-button header-word"
               aria-label="Project settings"
               title="Project settings: instructions, memory, models"
               onClick={() => onWorkbench(current => openDoc(current, { kind: 'settings', label: 'Settings' }))}
             >
-              <Settings2 size={14} />
+              Settings
             </button>
             <Menu
               label="Project actions"
               align="end"
               trigger={<MoreHorizontal size={14} />}
               items={[
-                { key: 'pause', label: state.project.paused ? 'Resume project' : 'Pause all work', icon: <Pause size={14} />, onSelect: () => void pause() },
+                { key: 'pause', label: state.project.paused ? 'Resume project' : 'Pause all work', onSelect: () => void pause() },
               ]}
             />
             <button
               type="button"
-              className="icon-button"
+              className="text-button header-word"
               onClick={() => onWorkbench(toggle)}
-              aria-label={workbench.open ? 'Hide panel' : 'Show panel'}
-              title={workbench.open ? 'Hide panel (Ctrl+J)' : 'Show panel (Ctrl+J)'}
+              aria-label={workbench.open ? 'Hide workbench' : 'Show workbench'}
+              aria-pressed={workbench.open}
+              title={workbench.open ? 'Hide the Workbench (Ctrl+J)' : 'Open the Workbench (Ctrl+J)'}
             >
-              {workbench.open ? <PanelRightClose size={14} /> : <PanelRight size={14} />}
+              Workbench
             </button>
           </div>)}
         </header>
@@ -497,7 +488,7 @@ export function ProjectView({
             ))}
             {replyTarget && (
               <div className="reply-bar">
-                <CornerUpLeft size={14} />
+                
                 <span className="reply-bar-text">
                   Replying to <strong>{replyTarget.label}</strong>
                   <span className="reply-bar-excerpt">{replyTarget.excerpt}</span>
@@ -657,7 +648,7 @@ function Room({
                           title="Reply"
                           onClick={() => handlers.onReply({ id: item.id, who: 'coordinator', label: 'Coordinator', agentId: state.coordinatorId, excerpt: plainPreview(item.text, 110), inMain: true })}
                         >
-                          <CornerUpLeft size={14} />
+                          
                         </button>
                       </div>
                     </div>
@@ -688,7 +679,7 @@ export function ReplyChip({ reply, onJump, align = 'start' }: { reply: ReplyRef;
       onClick={() => onJump(reply)}
       title={reply.inMain ? 'Jump to message' : reply.threadId ? 'Open thread' : undefined}
     >
-      <CornerUpLeft size={12} className="reply-chip-arrow" />
+      
       <span className="reply-chip-label">{reply.label}</span>
       <span className="reply-chip-text">{reply.excerpt}</span>
     </button>

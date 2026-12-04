@@ -3,12 +3,11 @@ import { useId, useState, type ReactNode } from 'react'
 import { useCopy } from '../lib/hooks'
 
 /**
- * A notice that something needs installing (Umbrella asks.md, Notices): one white card one line tall, a
- * sunken disc with the subject's icon, a sentence, one sunken pill action and a round close. "How to
+ * A notice that something needs installing (plain.md): one white card one line tall, a sentence, one
+ * sunken pill action and a round close. "How to
  * install" opens the command inside the same card, in a sunken mono block with an ink "Copy command".
  */
-export function InstallNotice({ icon, children, command, after, about, dismissLabel, onDismiss }: {
-  icon: ReactNode
+export function InstallNotice({ children, command, after, about, dismissLabel, onDismiss }: {
   /** The one sentence: what is missing and what it costs. */
   children: ReactNode
   command: string
@@ -24,7 +23,6 @@ export function InstallNotice({ icon, children, command, after, about, dismissLa
   return (
     <div className={`notice-card install-notice${open ? ' open' : ''}`} role="status">
       <div className="notice-line">
-        <span className="notice-disc" aria-hidden>{icon}</span>
         <span className="notice-text">{children}</span>
         <button type="button" className="notice-action" aria-expanded={open} aria-controls={details} onClick={() => setOpen(value => !value)}>
           How to install

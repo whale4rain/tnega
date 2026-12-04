@@ -1,22 +1,22 @@
 import type { ReactNode } from 'react'
-import { PenMark, type PenKind } from './PenMark'
+import { StatusWord, STATUS_WORD, type StatusKind } from './StatusWord'
 
 /**
- * Where a piece of work stands, as the row draws it (docs/design/umbrella/work.md): `you` is a
- * white row with the title in 600, `selected` is sunken, `flat` sits on the panel.
+ * Where a piece of work stands, as the row draws it (docs/design/plain.md): `you` is a white row
+ * with the title in 600, `selected` is sunken, `flat` sits on the panel.
  */
 export type WorkRowTone = 'you' | 'selected' | 'flat'
 
 /**
- * The work row: the one component for "a piece of work". One pen mark (20) says the state, the
- * title over what it is doing now, and the time at the right. The mark appears once; nothing else
- * on the row repeats the state. The whole row is one button; `actions` are round buttons that
- * appear on hover or focus at the right, over the time.
+ * The work row: the one component for "a piece of work". The title over what it is doing now, and
+ * at the right one status word ("Your turn", "Working", "Failed"…) or, when nothing is happening,
+ * the time. The state is said once. The whole row is one button; `actions` are word buttons that
+ * appear on hover or focus at the right, over the status.
  */
 export function WorkRow({
   mark,
   markLabel,
-  progress,
+  progress: _progress,
   title,
   line,
   failed = false,
@@ -30,9 +30,10 @@ export function WorkRow({
   actions,
   className,
 }: {
-  mark: PenKind
-  /** The mark's tooltip; the row's own label says the same for screen readers. */
+  mark: StatusKind
+  /** The status in a sentence, for the tooltip; the row's own label says the same for screen readers. */
   markLabel: string
+  /** Kept for callers; the word does not draw progress. */
   progress?: number | undefined
   title: string
   /** The current step, the question, the result, or the reason it failed. */
@@ -62,14 +63,13 @@ export function WorkRow({
         aria-label={label ?? `${title}: ${markLabel}`}
         title={hint}
       >
-        <span className="work-row-mark" title={markLabel}>
-          <PenMark kind={mark} size={20} progress={progress} />
-        </span>
         <span className="work-row-text">
           <span className="work-row-title">{title}</span>
           {line && <span className={`work-row-line${failed ? ' failed' : ''}`}>{line}</span>}
         </span>
-        {time && <span className="work-row-time" title={timeTitle}>{time}</span>}
+        {STATUS_WORD[mark]
+          ? <StatusWord kind={mark} className="work-row-status" title={[markLabel, time].filter(Boolean).join(' · ')} />
+          : time && <span className="work-row-time" title={timeTitle}>{time}</span>}
       </button>
       {actions && <span className="work-row-actions">{actions}</span>}
     </div>

@@ -1,4 +1,4 @@
-import { ArrowLeftRight, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { agentLabel, artifactsFor, exchangeMessages, type ProjectState } from '../../lib/project-model'
 import type { BoxEnvelope } from '../../lib/project-types'
@@ -39,7 +39,7 @@ export function ExchangePanel({ state, workspace, firstId, secondId, onOpenThrea
   return (
     <div className="wb-view exchange-panel">
       <div className="wb-toolbar exchange-toolbar">
-        <div className="exchange-pair">{participant(firstId)}<ArrowLeftRight size={12} aria-hidden />{participant(secondId)}</div>
+        <div className="exchange-pair">{participant(firstId)}{participant(secondId)}</div>
         <button type="button" className="icon-button small" aria-label="Close chat" onClick={onClose}><X size={14} /></button>
       </div>
       <div className="wb-card wb-flow exchange-body" ref={scroll} onScroll={() => {

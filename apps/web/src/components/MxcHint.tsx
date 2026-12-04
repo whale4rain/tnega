@@ -1,4 +1,3 @@
-import { ShieldCheck } from 'lucide-react'
 import { useMxcHint } from '../lib/sandbox-hint'
 import { InstallNotice } from './InstallNotice'
 
@@ -12,7 +11,6 @@ export function MxcHint() {
   if (!visible || !setup) return null
   return (
     <InstallNotice
-      icon={<ShieldCheck size={16} />}
       command={setup.install.command}
       after="Run it, then restart tnega."
       about={{ url: setup.install.url, label: 'About MXC' }}

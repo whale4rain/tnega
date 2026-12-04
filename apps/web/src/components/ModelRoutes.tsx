@@ -1,4 +1,4 @@
-import { Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '../lib/api'
 import { confirmDialog } from '../lib/dialogs'
@@ -69,9 +69,9 @@ export function ModelRoutes({
               </span>
               {route && (
                 <span className="model-route-actions">
-                  <button type="button" className="icon-button tiny" aria-label={`Get models from ${option.name}`} title="Get models" onClick={() => { setConnection(`route:${option.id}`); setEditing('new') }}><RefreshCw size={12} /></button>
-                  <button type="button" className="icon-button tiny" aria-label={`Edit ${option.name}`} title="Edit" onClick={() => setEditing(option.id)}><Pencil size={12} /></button>
-                  <button type="button" className="icon-button tiny" aria-label={`Remove ${option.name}`} title="Remove" onClick={() => void remove(route)}><Trash2 size={12} /></button>
+                  <button type="button" className="text-button tiny" aria-label={`Get models from ${option.name}`} title="Get models" onClick={() => { setConnection(`route:${option.id}`); setEditing('new') }}>Get models</button>
+                  <button type="button" className="text-button tiny" aria-label={`Edit ${option.name}`} title="Edit" onClick={() => setEditing(option.id)}>Edit</button>
+                  <button type="button" className="text-button tiny" aria-label={`Remove ${option.name}`} title="Remove" onClick={() => void remove(route)}>Remove</button>
                 </span>
               )}
               {editing === option.id && route && (

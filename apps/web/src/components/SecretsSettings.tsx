@@ -1,4 +1,3 @@
-import { KeyRound } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { confirmDialog } from '../lib/dialogs'
@@ -53,7 +52,7 @@ export function SecretsSettings({ workspace, sessionId }: { workspace: string | 
     {secrets && secrets.length === 0 && <p className="settings-empty">No secrets yet. When the agent needs a key it asks for it, and you type it into a hidden field.</p>}
     {secrets && secrets.length > 0 && <ul className="secret-list" aria-label="Secrets">
       {secrets.map(secret => <li key={secret.name} className="secret-row">
-        <KeyRound size={15} aria-hidden="true" />
+        
         <span className="secret-text">
           <span className="secret-name">{secret.name}</span>
           <span className="secret-scope">{secret.remembered ? 'Saved for this workspace' : 'This session only'}</span>

@@ -1,4 +1,3 @@
-import { RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { errorText } from '../../lib/hooks'
@@ -36,7 +35,7 @@ export function SubagentView({
       <div className="wb-toolbar">
         <AgentAvatar id={id} size={18} rerollable />
         <span className="wb-toolbar-title">{label} <span className="muted small mono">{id.slice(0, 8)}</span></span>
-        <button type="button" className="icon-button small" onClick={load} aria-label="Refresh" title="Refresh"><RefreshCw size={14} /></button>
+        <button type="button" className="text-button" onClick={load} aria-label="Refresh">Refresh</button>
       </div>
       <div className="wb-card wb-scroll subagent-card">
         {error && <div className="error-banner">{error}</div>}

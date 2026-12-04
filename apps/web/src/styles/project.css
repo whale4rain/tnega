@@ -1778,15 +1778,6 @@ button.board-chip.active {
   animation: fade-up 260ms var(--ease-out);
 }
 
-.git-card-icon {
-  flex: none;
-  color: var(--text-3);
-}
-
-.git-card.tone-danger .git-card-icon {
-  color: var(--danger);
-}
-
 .git-card-body {
   display: flex;
   align-items: baseline;
@@ -1813,24 +1804,16 @@ button.board-chip.active {
   white-space: nowrap;
 }
 
-.git-card-status.tone-success {
-  color: var(--success);
-  background: var(--success-soft);
-}
-
-.git-card-status.tone-neutral {
-  color: var(--text-2);
-  background: var(--surface-sunken);
+/* The status is a word (plain.md): quiet grey, red only when it failed or was refused. */
+.git-card-status {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+  font-weight: 500;
 }
 
 .git-card-status.tone-danger {
   color: var(--danger);
-  background: var(--danger-soft);
-}
-
-.git-card-status.tone-accent {
-  color: var(--accent-text);
-  background: var(--accent-soft);
 }
 
 .git-card-open {
