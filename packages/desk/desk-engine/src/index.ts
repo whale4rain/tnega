@@ -183,7 +183,7 @@ class DeskEngine extends DeskService {
     const given = kind.webhooks && kind.hookSecret === 'given'
     const secret = input.secret?.trim()
     if (given && !secret) throw new DeskError(`a ${kind.title} Source needs the platform's signing secret`, 'DESK_INVALID')
-    if (!given && secret) throw new DeskError(`a ${kind.title} Source makes its own secret`, 'DESK_INVALID')
+    if (!given && input.secret !== undefined) throw new DeskError(`a ${kind.title} Source makes its own secret`, 'DESK_INVALID')
     return await this.store.atomic(deskId, async tx => {
       await this.requireDesk(tx)
       if (await tx.sourceByName(kind.kind, name)) throw new DeskError(`this Desk already has a ${kind.title} Source for ${name}`, 'DESK_CONFLICT')

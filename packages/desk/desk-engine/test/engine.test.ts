@@ -795,6 +795,8 @@ it('hears a request in a Slack channel and answers in its thread', async () => {
   // Slack's signing secret is the platform's: the person gives it, and the Desk makes none.
   await expect(engine.addSource('desk-1', { kind: 'slack', config: { teamId: 'T0001', botUserId: 'U0BOT' } })).rejects.toMatchObject({ code: 'DESK_INVALID' })
   await expect(engine.addSource('desk-1', { kind: 'github', config: { repo: 'acme/other', account: 'tnega-bot' }, secret: 'mine' })).rejects.toMatchObject({ code: 'DESK_INVALID' })
+  // A blank secret too: GitHub's secret is made here and shown once, so none may be given.
+  await expect(engine.addSource('desk-1', { kind: 'github', config: { repo: 'acme/other', account: 'tnega-bot' }, secret: '  ' })).rejects.toMatchObject({ code: 'DESK_INVALID' })
   const source = await engine.addSource('desk-1', { kind: 'slack', config: { teamId: 'T0001', botUserId: 'U0BOT', label: 'acme' }, secret: 'signing-secret' })
   expect([source.name, source.hookSecret, source.hookId?.length]).toEqual(['acme', 'signing-secret', 32])
   const policy = await engine.policy('desk-1')

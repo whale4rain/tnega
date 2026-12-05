@@ -64,10 +64,11 @@ function headers(req: IncomingMessage): Record<string, string | undefined> {
   return out
 }
 
-/** A Source as the API shows it: its hook path, never its secret. */
-export function publicSource(source: SourceRecord): Record<string, unknown> {
+/** A Source as the API shows it: its hook path, never its secret or the configuration keys its kind keeps private. */
+export function publicSource(source: SourceRecord, hidden: readonly string[] = []): Record<string, unknown> {
+  const config = Object.fromEntries(Object.entries(source.config).filter(([key]) => !hidden.includes(key)))
   return {
-    id: source.id, kind: source.kind, name: source.name, config: source.config, enabled: source.enabled, createdAt: source.createdAt,
+    id: source.id, kind: source.kind, name: source.name, config, enabled: source.enabled, createdAt: source.createdAt,
     ...(source.hookId ? { hookPath: `${HOOKS}${source.hookId}` } : {}),
   }
 }
@@ -134,6 +135,8 @@ export const deskRoutes = {
       }), `desk route ${method} ${path}`)
     }
     ctx.fiber.effect(() => web.registerFeature('desk', req => config.available?.(req) ?? true), 'desk feature')
+    /** A Source for the API, with its kind's private configuration left out. */
+    const shown = (source: SourceRecord) => publicSource(source, ctx.get('sources', false)?.kind(source.kind)?.privateConfig ?? [])
     const signedIn = async (req: IncomingMessage): Promise<string> => {
       const deskId = await config.deskFor(req)
       if (!deskId) throw new HttpError(404, 'no Desk for this account')
@@ -154,7 +157,7 @@ export const deskRoutes = {
       if (!record) throw new HttpError(404, 'no Desk for this account')
       // The Source kinds this server has, so the screen offers only those.
       const kinds = (ctx.get('sources', false)?.kinds() ?? []).map(kind => ({ kind: kind.kind, title: kind.title, hookSecret: kind.webhooks ? kind.hookSecret ?? 'generated' : undefined }))
-      sendJson(res, 200, { desk: record, sources: sources.map(publicSource), policy, kinds })
+      sendJson(res, 200, { desk: record, sources: sources.map(shown), policy, kinds })
     })
     handle('POST', '/api/desk/sources', 'exact', async (req, res) => {
       const deskId = await signedIn(req)
@@ -164,8 +167,8 @@ export const deskRoutes = {
       const config = typeof body.config === 'object' && body.config !== null ? Object.fromEntries(Object.entries(body.config)) : {}
       const source = await desk.addSource(deskId, { kind: body.kind, config, ...(typeof body.secret === 'string' ? { secret: body.secret } : {}) })
       // A secret the Desk made is shown once, to set up the platform's webhook; one the person gave is never echoed.
-      const made = source.hookSecret !== undefined && typeof body.secret !== 'string'
-      sendJson(res, 201, { source: publicSource(source), ...(made ? { hookSecret: source.hookSecret } : {}) })
+      const made = source.hookSecret !== undefined && body.secret === undefined
+      sendJson(res, 201, { source: shown(source), ...(made ? { hookSecret: source.hookSecret } : {}) })
     })
     handle('PUT', '/api/desk/policy', 'exact', async (req, res) => {
       const deskId = await signedIn(req)
@@ -248,7 +251,7 @@ export const deskRoutes = {
     })
     handle('GET', '/api/desk/sources', 'exact', async (req, res) => {
       const deskId = await signedIn(req)
-      sendJson(res, 200, { sources: (await desk.sources(deskId)).map(publicSource) })
+      sendJson(res, 200, { sources: (await desk.sources(deskId)).map(shown) })
     })
     handle('PUT', SOURCES, 'prefix', async (req, res, url) => {
       const deskId = await signedIn(req)
@@ -256,7 +259,7 @@ export const deskRoutes = {
       if (action) throw new HttpError(404, 'not found')
       const body = await readJsonBody(req)
       if (typeof body.enabled !== 'boolean') throw new HttpError(400, 'enabled must be true or false')
-      sendJson(res, 200, { source: publicSource(await desk.setSource(deskId, id, { enabled: body.enabled })) })
+      sendJson(res, 200, { source: shown(await desk.setSource(deskId, id, { enabled: body.enabled })) })
     })
   },
 }

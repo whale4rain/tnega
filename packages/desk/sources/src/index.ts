@@ -57,6 +57,8 @@ export interface SourceKind {
    * Key). Either way it is stored as the Source's hook secret, never shown again.
    */
   hookSecret?: 'generated' | 'given'
+  /** Configuration keys that are credentials (Feishu's Verification Token): kept, but never shown by the API. */
+  privateConfig?: readonly string[]
   webhook?(source: SourceRecord, request: WebhookRequest): Promise<WebhookResult>
   /**
    * Reads a reference a Work's thread gives to follow a Topic (a link, `#12`)

@@ -8,6 +8,10 @@ import { deskHash, greeting, laneCounts, lanes, todaySummary } from './model'
 
 export const ASK_FIELD_ID = 'desk-ask'
 
+function waitingLine(waiting: number): string {
+  return waiting === 1 ? '1 thing it would have taken on waits for your call in Forecast' : `${waiting} things it would have taken on wait for your call in Forecast`
+}
+
 /** Opens the Desk's own conversation in the main app, where the coordinator answers. */
 export function openDeskConversation(workspace: string, deskId: string): void {
   try {
@@ -71,9 +75,9 @@ export function DeskToday({ data }: { data: DeskData }) {
         {groups.length === 0 && <p className="desk-empty">No work yet. When someone you allow mentions tnega, or you ask below, it shows up here.</p>}
         <DeskLanes groups={groups} data={data} />
         {forecasts && forecasts.waiting > 0 && (
-          <a className="desk-more" href={deskHash({ page: 'forecast' })}>
+          <a className="desk-more" href={deskHash({ page: 'forecast' })} aria-label={waitingLine(forecasts.waiting)}>
             <Telescope size={14} aria-hidden />
-            {forecasts.waiting === 1 ? '1 thing it would have taken on waits for your call in Forecast' : `${forecasts.waiting} things it would have taken on wait for your call in Forecast`}
+            {waitingLine(forecasts.waiting)}
             <ChevronRight size={14} aria-hidden />
           </a>
         )}

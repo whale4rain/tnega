@@ -51,7 +51,7 @@ it('shows what needs you on Today, and sends a request to the Desk', async () =>
   expect(screen.getByText('alice asked on issue #212')).toBeTruthy()
   expect(screen.getByText('One thing waits for you.')).toBeTruthy()
   expect(await screen.findByText(/1 thing it would have taken on waits/)).toBeTruthy()
-  fireEvent.change(screen.getByLabelText('Ask tnega'), { target: { value: 'Upgrade the docs build to Node 24' } })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Ask tnega' }), { target: { value: 'Upgrade the docs build to Node 24' } })
   fireEvent.click(screen.getByRole('button', { name: 'Send' }))
   await waitFor(() => expect(send).toHaveBeenCalledWith('/srv/members/mia', 'desk-1', 'Upgrade the docs build to Node 24'))
   expect(await screen.findByText(/Sent to your Desk/)).toBeTruthy()

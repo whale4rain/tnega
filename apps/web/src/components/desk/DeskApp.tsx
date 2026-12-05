@@ -117,7 +117,7 @@ export function DeskApp({ route }: { route: DeskRoute }) {
     <div className="desk">
       <nav className="desk-nav" aria-label="Desk">
         <div className="desk-brand"><DeskMark /><span>tnega</span></div>
-        <a className="desk-btn desk-ask-link" href="#desk" onClick={() => setTimeout(() => document.getElementById(ASK_FIELD_ID)?.focus(), 0)}><Plus size={16} aria-hidden />Ask tnega</a>
+        <a className="desk-btn desk-ask-link" href="#desk" aria-label="Ask tnega" onClick={() => setTimeout(() => document.getElementById(ASK_FIELD_ID)?.focus(), 0)}><Plus size={16} aria-hidden />Ask tnega</a>
         {PAGES.map(entry => (
           <a key={entry.page} className="desk-link" href={deskHash({ page: entry.page })} aria-current={route.page === entry.page ? 'page' : undefined}
             aria-label={entry.page === 'today' && needs ? `Today, ${needs} need you` : entry.label}>

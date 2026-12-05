@@ -235,6 +235,7 @@ select.desk-field {
 
 .desk-ask { width: 100%; max-width: 780px; margin: 0 auto; padding: 0 32px 28px; position: sticky; bottom: 0; background: linear-gradient(to bottom, transparent, var(--d-bg) 24px); }
 .desk-ask-box { background: var(--d-surface); border: 1px solid var(--d-border-strong); border-radius: 16px; padding: 14px 16px 10px; display: flex; flex-direction: column; gap: 10px; }
+.desk-ask-box:focus-within { outline: 2px solid var(--d-focus); outline-offset: 2px; }
 .desk-ask-box textarea { border: 0; outline: 0; background: transparent; font: inherit; font-size: 15px; color: var(--d-text); width: 100%; resize: none; min-height: 24px; max-height: 160px; }
 .desk-ask-row { display: flex; align-items: center; gap: 6px; }
 .desk-ask-row .hint { font-size: 12px; color: var(--d-text-3); flex: 1; }

@@ -240,6 +240,7 @@ function feishuKind(options: SourceFeishuOptions): SourceKind {
     title: 'Feishu',
     webhooks: true,
     hookSecret: 'given',
+    privateConfig: ['verificationToken'],
     validate: feishuConfig,
     name: value => {
       const config = feishuConfig(value)

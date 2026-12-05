@@ -174,7 +174,7 @@ export function DeskRules({ data }: { data: DeskData }) {
                     <button type="button" className="desk-btn quiet small" aria-label="Remove this row" onClick={() => setPart(source.id, { admission: entry.admission.filter((_, at) => at !== index) })}><Trash2 size={14} aria-hidden /></button>
                   </div>
                 ))}
-                <div><button type="button" className="desk-btn quiet small" onClick={() => setPart(source.id, { admission: [...entry.admission, { from: 'anyone', event: 'opened', topic: 'issue/' }] })}><Plus size={14} aria-hidden />Let in more without a mention</button></div>
+                <div><button type="button" className="desk-btn quiet small" aria-label="Let in more without a mention" onClick={() => setPart(source.id, { admission: [...entry.admission, { from: 'anyone', event: 'opened', topic: 'issue/' }] })}><Plus size={14} aria-hidden />Let in more without a mention</button></div>
               </div>
             )
           })}
@@ -183,7 +183,7 @@ export function DeskRules({ data }: { data: DeskData }) {
         <section className="desk-entry" style={{ gap: 12 }} aria-label="What it may start by itself">
           <div className="desk-head" style={{ alignItems: 'center' }}>
             <div><h2 className="desk-h2">What it may start by itself</h2></div>
-            <button type="button" className="desk-btn" onClick={() => setDraft(current => ({ ...current, rules: [...current.rules, { id: `rule-${current.rules.length + 1}`, text: '', enabled: true }] }))}><Plus size={14} aria-hidden />New rule</button>
+            <button type="button" className="desk-btn" aria-label="New rule" onClick={() => setDraft(current => ({ ...current, rules: [...current.rules, { id: `rule-${current.rules.length + 1}`, text: '', enabled: true }] }))}><Plus size={14} aria-hidden />New rule</button>
           </div>
           {draft.rules.length === 0 && <p className="desk-empty">No rules. Suggestions from bots and strangers are set aside.</p>}
           {draft.rules.map((rule, index) => (

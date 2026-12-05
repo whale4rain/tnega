@@ -138,8 +138,9 @@ describe('feishu kind', () => {
     return kind
   }
 
-  it('answers the URL check only with the Verification Token', async () => {
+  it('answers the URL check only with the Verification Token, which the API never shows', async () => {
     const kind = await mount()
+    expect(kind.privateConfig).toEqual(['verificationToken'])
     expect(await kind.webhook?.(source, request({ type: 'url_verification', token: TOKEN, challenge: 'c-1' }, { sign: false })))
       .toEqual({ kind: 'answer', status: 200, contentType: 'application/json', body: '{"challenge":"c-1"}' })
     expect(await kind.webhook?.(source, request({ type: 'url_verification', token: 'nope', challenge: 'c-1' }, { sign: false }))).toMatchObject({ kind: 'reject', status: 401 })
