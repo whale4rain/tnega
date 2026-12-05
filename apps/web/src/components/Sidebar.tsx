@@ -7,6 +7,7 @@ import {
   FolderKanban,
   FolderPlus,
   GitBranch,
+  Inbox,
   Link,
   Moon,
   ListChecks,
@@ -24,6 +25,7 @@ import {
 import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { PullRequestMark } from './PullRequestMark'
 import { api } from '../lib/api'
+import { useHost } from '../lib/host'
 import { sessionLink } from '@tnega/client/session-link'
 import { copyToClipboard, folderName, relativeTime, useScrollFade, type ThemePreference } from '../lib/hooks'
 import { projectApi } from '../lib/project-api'
@@ -167,6 +169,7 @@ export function Sidebar({
    */
   open?: boolean
 }) {
+  const host = useHost()
   const [query, setQuery] = useState('')
   const [collapsed, setCollapsed] = useState(readCollapsed)
   const [others, setOthers] = useState<Record<string, WorkspaceLists>>({})
@@ -416,6 +419,11 @@ export function Sidebar({
           <SquarePen size={16} aria-hidden />
           <span>New session</span>
         </button>
+        {host.features.desk && (
+          <a className="sidebar-plus" href="#desk" aria-label="Open the Desk" title="Desk: work tnega heard and took on for you">
+            <Inbox size={16} aria-hidden />
+          </a>
+        )}
         <Menu
           label="More ways to start"
           align="end"

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CliError } from '../src/commands.js'
-import { assertSafeListen, loadGatewaySettings, loadServerSettings, runServerCommand, type ServerIo } from '../src/server-command.js'
+import { assertSafeListen, loadGatewaySettings, loadServerSettings, runServerCommand, stopServer, type ServerIo } from '../src/server-command.js'
 import { assertDomain, caddyfile, composeFile, formatEnvFile, parseEnvFile, SERVER_DOCKERFILE } from '../src/server-deploy.js'
 
 const dirs: string[] = []
@@ -122,5 +122,19 @@ describe('tnega server deploy', () => {
   it('names unknown options and commands', async () => {
     await expect(runServerCommand(['deploy', '--nope'], io(), {})).rejects.toThrow(/unknown option/)
     await expect(runServerCommand(['frobnicate'], io(), {})).rejects.toThrow(/unknown tnega server command/)
+  })
+})
+
+describe('stopping the server', () => {
+  it('exits 0 when it closes, and gives up after the grace period instead of waiting for a turn in flight', async () => {
+    const lines: string[] = []
+    const io = { err: (text: string) => { lines.push(text) } }
+    expect(await stopServer(async () => undefined, io, 1_000)).toBe(0)
+    const started = Date.now()
+    expect(await stopServer(() => new Promise<void>(() => undefined), io, 50)).toBe(1)
+    expect(Date.now() - started).toBeLessThan(1_000)
+    expect(lines.at(-1)).toMatch(/still stopping after/)
+    expect(await stopServer(async () => { throw new Error('pool gone') }, io, 1_000)).toBe(1)
+    expect(lines.at(-1)).toMatch(/pool gone/)
   })
 })

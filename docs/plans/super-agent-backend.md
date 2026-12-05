@@ -670,6 +670,18 @@ whose turn). Where it differs:
   person asked; the coordinator sees that it was reassessed.
 - No SSE yet: the client polls `GET /api/desk/works`.
 
+**Status (2026-12-04): the Desk screen is built** (`apps/web/src/components/desk/`,
+from the super-agent designs in the project's `reports/super-agent/app-design/`,
+with its own `--d-*` tokens in `apps/web/src/styles/desk.css`, apart from the
+main app's look). Routed by hash: `#desk` (Today: greeting, what needs you,
+the ask box that writes to the Desk's conversation), `#desk/work[/<id>]`,
+`#desk/forecast`, `#desk/sources` and `#desk/rules`; a tab bar at phone
+width. The sidebar shows its link only when `GET /api/info` has the `desk`
+feature for the signed-in person. Where it differs: the conversation itself
+stays the Desk project's thread in the main app (the ask box sends there and
+links to it); Work chips and Relay messages inside that conversation are not
+built.
+
 ### SA4 Gate, Policy and Forecast · 1 PR · ~1 week
 
 - Allowed lists, bot lists and admission tables per Source; Policy versions
@@ -710,6 +722,30 @@ count per rule) and `POST /api/desk/forecast/:id/review`. Where it differs:
 Done when: Dana's "can someone renew the staging cert?" in a Slack channel shows
 in your conversation as a Relay with "Do it and reply / Just reply / Ignore",
 and "Do it and reply" ends with a reply in her thread.
+
+**Status (2026-12-04): both kinds built behind `TNEGA_DESK_SOURCES`; not yet
+tried against real Slack or Feishu accounts.** Built: `source-slack` (Events
+API with the app's signing secret and a five-minute replay window,
+`url_verification`, channel and DM messages as Signals on their thread,
+`chat.postMessage` into the thread with `SLACK_BOT_TOKEN`) and `source-feishu`
+(encrypted, signed event callbacks with the Verification Token,
+`im.message.receive_v1`, thread replies with a tenant token from
+`FEISHU_APP_SECRET`; `lark` uses Lark's API). A kind may say its hook secret
+is `given` (the platform's signing secret, pasted when the Source is added)
+and a webhook may be answered directly (`WebhookResult` `answer`) for the
+URL check. Dana's request reaches the coordinator as a candidate and the
+reply lands in her thread (engine test). Where it differs:
+
+- Webhooks, not listeners: Socket Mode and Feishu's long connection, for a
+  server with no public URL, need a listener holding a websocket under
+  `ctx.leases`; not built.
+- The Relay with its three buttons in your conversation, and Contacts, wait
+  for the conversation mapping (SA3); "who can ask" lists Slack user ids and
+  Feishu open ids for now.
+- Needs real accounts to confirm: Slack's handling of a mention sent as both
+  `app_mention` and `message` (both carry the message's own id, so one is a
+  no-op), Feishu's unsigned URL check with an Encrypt Key, and Feishu's error
+  codes for a withdrawn message or a bot removed from the chat.
 
 ### SA6 Act, slots and budgets · 1 PR · ~4 days
 

@@ -786,6 +786,8 @@ export interface HostFeatures {
   browser?: boolean
   /** People sign in to this host: it is a tnega server. */
   signIn?: boolean
+  /** The signed-in person has a Desk (`/api/desk*`): the server hears GitHub and more for them. */
+  desk?: boolean
 }
 
 /** What a host is and what it offers this client (`GET /api/info`). */

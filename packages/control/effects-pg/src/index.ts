@@ -57,6 +57,15 @@ export interface EffectsPgConfig {
   batch?: number
   /** The clock; tests move it. */
   now?: () => number
+  /** How long closing waits for handlers still running. Default 5 s. */
+  closeGraceMs?: number
+  /**
+   * After closing, how long an effect whose handler was still running stays
+   * held before any process may take it again. It must outlast the handler,
+   * which keeps running until this process exits: the server exits within
+   * about 21 s of a stop signal, so the default is 30 s, not the full lease.
+   */
+  releaseAfterMs?: number
 }
 
 function iso(ms: number): string {
@@ -101,6 +110,8 @@ export class PgEffectService extends EffectService {
   private running: Promise<number> | undefined
   private again = false
   private soonTimer: NodeJS.Immediate | undefined
+  /** Effects a handler is running now, by id: the attempt that took each. */
+  private readonly inFlight = new Map<string, number>()
 
   constructor(ctx: Context, private readonly sql: SqlClient, private readonly config: EffectsPgConfig = {}) {
     super(ctx)
@@ -268,9 +279,11 @@ export class PgEffectService extends EffectService {
   private async runOne(effect: Effect): Promise<void> {
     const handler = this.handlers.get(effect.kind)
     if (!handler) return
+    this.inFlight.set(effect.id, effect.attempts)
     try {
       await handler(effect, this.abort.signal)
     } catch (error) {
+      this.inFlight.delete(effect.id)
       const message = (error instanceof Error ? error.message : String(error)).slice(0, 2_000)
       // Only the attempt that took it may write it back: a later round may have taken it again.
       await this.sql.query(
@@ -279,15 +292,37 @@ export class PgEffectService extends EffectService {
       ).catch(() => undefined)
       return
     }
+    this.inFlight.delete(effect.id)
     await this.sql.query(`delete from effect where id = $1::bigint and attempts = $2`, [effect.id, effect.attempts]).catch(() => undefined)
   }
 
-  /** Stop the loop and every handler's signal; waits for the round under way. */
+  /**
+   * Stop the loop and every handler's signal; waits for the round under way,
+   * but no longer than `closeGraceMs`. A handler that ignores its signal (a
+   * box that has not connected back yet) cannot hold the server's stop: its
+   * effect is still stored, and runs again after `releaseAfterMs`, once this
+   * process is gone, so it never runs twice at the same time.
+   */
   async close(): Promise<void> {
     this.abort.abort()
     if (this.soonTimer) clearImmediate(this.soonTimer)
     this.soonTimer = undefined
-    await this.running?.catch(() => undefined)
+    const round = this.running
+    if (!round) return
+    let timer: NodeJS.Timeout | undefined
+    await Promise.race([
+      round.catch(() => undefined),
+      new Promise<void>(done => { timer = setTimeout(done, this.config.closeGraceMs ?? 5_000) }),
+    ])
+    if (timer) clearTimeout(timer)
+    // Left running: their handlers go on until this process exits, so they are held a little
+    // longer than that, then due again without waiting out the whole lease.
+    const left = [...this.inFlight]
+    this.inFlight.clear()
+    const due = iso(this.now() + (this.config.releaseAfterMs ?? 30_000))
+    for (const [id, attempts] of left) {
+      await this.sql.query(`update effect set due_at = least(due_at, $3::timestamptz) where id = $1::bigint and attempts = $2`, [id, attempts, due]).catch(() => undefined)
+    }
   }
 }
 
@@ -299,6 +334,8 @@ export const effectsPg = {
   name: 'effects-pg',
   async apply(ctx: Context, config: EffectsPgConfig): Promise<void> {
     const pool = config.sql ? undefined : new pg.Pool({ connectionString: config.url, max: 4 })
+    // An idle connection that Postgres closes must not crash the server; the pool reconnects on the next query.
+    pool?.on('error', error => console.warn(`[effects-pg] lost an idle Postgres connection: ${error.message}`))
     const sql = config.sql ?? (pool ? poolClient(pool) : undefined)
     if (!sql) throw new TypeError('effects-pg needs a url or a sql client')
     try {
