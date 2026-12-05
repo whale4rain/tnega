@@ -59,6 +59,13 @@ export interface EffectsPgConfig {
   now?: () => number
   /** How long closing waits for handlers still running. Default 5 s. */
   closeGraceMs?: number
+  /**
+   * After closing, how long an effect whose handler was still running stays
+   * held before any process may take it again. It must outlast the handler,
+   * which keeps running until this process exits: the server exits within
+   * about 21 s of a stop signal, so the default is 30 s, not the full lease.
+   */
+  releaseAfterMs?: number
 }
 
 function iso(ms: number): string {
@@ -293,7 +300,8 @@ export class PgEffectService extends EffectService {
    * Stop the loop and every handler's signal; waits for the round under way,
    * but no longer than `closeGraceMs`. A handler that ignores its signal (a
    * box that has not connected back yet) cannot hold the server's stop: its
-   * effect is still stored, and runs again on the next start.
+   * effect is still stored, and runs again after `releaseAfterMs`, once this
+   * process is gone, so it never runs twice at the same time.
    */
   async close(): Promise<void> {
     this.abort.abort()
@@ -307,11 +315,13 @@ export class PgEffectService extends EffectService {
       new Promise<void>(done => { timer = setTimeout(done, this.config.closeGraceMs ?? 5_000) }),
     ])
     if (timer) clearTimeout(timer)
-    // Left running: due again now, so the next start takes them without waiting out their lease.
+    // Left running: their handlers go on until this process exits, so they are held a little
+    // longer than that, then due again without waiting out the whole lease.
     const left = [...this.inFlight]
     this.inFlight.clear()
+    const due = iso(this.now() + (this.config.releaseAfterMs ?? 30_000))
     for (const [id, attempts] of left) {
-      await this.sql.query(`update effect set due_at = $3::timestamptz where id = $1::bigint and attempts = $2`, [id, attempts, iso(this.now())]).catch(() => undefined)
+      await this.sql.query(`update effect set due_at = least(due_at, $3::timestamptz) where id = $1::bigint and attempts = $2`, [id, attempts, due]).catch(() => undefined)
     }
   }
 }
