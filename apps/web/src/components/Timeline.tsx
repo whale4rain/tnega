@@ -1,19 +1,4 @@
-import {
-  AlertTriangle,
-  Check,
-  ChevronRight,
-  Copy,
-  FileText,
-  GitBranch,
-  Info,
-  Layers,
-  Lightbulb,
-  SlidersHorizontal,
-  Pencil,
-  RotateCcw,
-  SquareMousePointer,
-  MousePointerClick,
-} from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Choice, type ChoiceOption } from './Menu'
 import { turnWeather } from '../lib/weather'
@@ -25,7 +10,6 @@ import { officeFiles } from '../lib/office'
 import { settleMarkdown, useSmoothText } from '../lib/streaming'
 import { codeModeOutput, needsAttention, presentTool, readableOutput, summarizeSteps } from '../lib/tools'
 import { AgentAvatar } from './AgentAvatar'
-import { PenMark, type PenKind } from './PenMark'
 import { ImageStrip } from './ImageStrip'
 import { splitPickedContext } from '../lib/browser-live'
 import { fileName, splitAttachedFiles } from '../lib/attached-files'
@@ -196,7 +180,6 @@ const UserMessage = memo(function UserMessage({
         <div className="user-contexts">
           {picked.contexts.map((context, index) => (
             <span key={index} className="composer-context" title={context.text}>
-              <SquareMousePointer size={12} aria-hidden />
               <span className="composer-context-label">{context.label}</span>
             </span>
           ))}
@@ -213,18 +196,18 @@ const UserMessage = memo(function UserMessage({
         ? <UiActionBubble action={action} />
         : attached.rest && <div className="user-bubble"><Markdown text={attached.rest} breaks /></div>}
       <div className="row-actions">
-        <IconAction label={copied ? 'Copied' : 'Copy'} onClick={() => copy(entry.text)}>
-          {copied ? <Check size={14} /> : <Copy size={14} />}
-        </IconAction>
+        <TextAction label={copied ? 'Copied' : 'Copy'} onClick={() => copy(entry.text)}>
+          {copied ? 'Copied' : 'Copy'}
+        </TextAction>
         {editable && !action && (
-          <IconAction label="Edit and resend" onClick={() => { setDraft(entry.text); setEditing(true) }}>
-            <Pencil size={14} />
-          </IconAction>
+          <TextAction label="Edit and resend" onClick={() => { setDraft(entry.text); setEditing(true) }}>
+            Edit
+          </TextAction>
         )}
         {editable && isLast && actions.onRetry && (
-          <IconAction label="Retry" onClick={() => actions.onRetry?.(entry.id, entry.text)}>
-            <RotateCcw size={14} />
-          </IconAction>
+          <TextAction label="Retry" onClick={() => actions.onRetry?.(entry.id, entry.text)}>
+            Retry
+          </TextAction>
         )}
       </div>
     </div>
@@ -239,7 +222,7 @@ function UiActionBubble({ action }: { action: A2uiAction }) {
   })
   return (
     <div className="user-bubble ui-action-bubble">
-      <div className="ui-action-label"><MousePointerClick size={12} aria-hidden />{action.label}</div>
+      <div className="ui-action-label">{action.label}</div>
       {values.length > 0 && (
         <dl className="ui-action-values">
           {values.map(([key, text]) => (
@@ -256,7 +239,6 @@ function AttachedFileChip({ path, onOpen }: { path: string; onOpen?: (path: stri
   const name = fileName(path)
   const content = (
     <>
-      <FileText size={12} aria-hidden />
       <span className="composer-context-label">{name}</span>
     </>
   )
@@ -269,9 +251,10 @@ function AttachedFileChip({ path, onOpen }: { path: string; onOpen?: (path: stri
 }
 
 /** A turn action: a round 32 button under the turn, shown on hover or keyboard focus (Umbrella conversation.md). */
-function IconAction({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+/** A small word button under a message (plain.md): "Copy", "Edit", "Retry". The label is its full name. */
+function TextAction({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" className="turn-action" aria-label={label} title={label} onClick={onClick}>
+    <button type="button" className="turn-action" aria-label={label} onClick={onClick}>
       {children}
     </button>
   )
@@ -464,7 +447,6 @@ const AgentTurn = memo(function AgentTurn({
               value={processView}
               options={PROCESS_VIEW_OPTIONS}
               onChange={onProcessViewChange}
-              icon={<Layers size={12} />}
               side="top"
             />
           </div>
@@ -472,9 +454,9 @@ const AgentTurn = memo(function AgentTurn({
         {!live && (text || entry.forkId) && (
           <div className="turn-actions">
             {text && (
-              <IconAction label={copied ? 'Copied' : 'Copy response'} onClick={() => copy(text)}>
-                {copied ? <Check size={14} /> : <Copy size={14} />}
-              </IconAction>
+              <TextAction label={copied ? 'Copied' : 'Copy response'} onClick={() => copy(text)}>
+                {copied ? 'Copied' : 'Copy'}
+              </TextAction>
             )}
             {entry.forkId && actions.onFork && (
               <button
@@ -483,7 +465,7 @@ const AgentTurn = memo(function AgentTurn({
                 title="Start a new session that continues from this reply"
                 onClick={() => actions.onFork?.(entry.forkId!)}
               >
-                <GitBranch size={14} aria-hidden />Fork from here
+                Fork from here
               </button>
             )}
           </div>
@@ -528,7 +510,6 @@ function ProcessHead({ blocks, live, open, onToggle }: { blocks: readonly Block[
       aria-expanded={open}
       aria-label={live ? `Working: ${title}${tools.length ? `, ${tools.length} ${tools.length === 1 ? 'step' : 'steps'} so far` : ''}` : `${title}${failed ? `, ${failed} of ${tools.length} failed` : ''}`}
     >
-      <PenMark kind={live ? 'working' : failed ? 'failed' : 'done'} size={16} />
       <span className={`tool-group-title${live ? ' shimmer' : ''}`}>{title}</span>
       {live && tools.length > 1 && <span className="tool-group-summary">· {tools.length} steps</span>}
       <StepTail failed={failed} total={tools.length} duration={duration} />
@@ -590,7 +571,6 @@ function Thought({ text, streaming, durationMs }: { text: string; streaming: boo
   return (
     <div className={`thought${open ? ' open' : ''}${streaming ? ' is-live' : ''}`}>
       <button type="button" className="thought-head step-line" aria-expanded={open} onClick={() => setChosen(!open)}>
-        <span className="step-mark" aria-hidden><Lightbulb size={14} /></span>
         <span className={`thought-title${streaming ? ' shimmer' : ''}`}>{title}</span>
         <ChevronRight size={14} className="chevron" aria-hidden />
       </button>
@@ -615,24 +595,22 @@ function StreamingText({ text }: { text: string }) {
 function ThinkingLine({ hasContent }: { hasContent: boolean }) {
   return (
     <div className="thinking step-line" role="status">
-      <PenMark kind="working" size={16} />
       <span className="shimmer">{hasContent ? 'Working' : 'Thinking'}</span>
     </div>
   )
 }
 
+/** The word that leads a notice: what kind of thing it is, said rather than drawn (plain.md). */
+const NOTICE_WORD = { info: 'Note', warn: 'Warning', error: 'Failed' } as const
+
 /**
- * Something the agent's run wants you to know (Umbrella asks.md, Notices): one white card, a sunken disc
- * with the subject's icon and a sentence. A failure carries the failed mark instead of the disc; the
- * mark's label says the severity in words.
+ * Something the agent's run wants you to know: one white card, the kind in one word ("Note",
+ * "Warning", "Failed") and a sentence.
  */
 function Notice({ tone, text }: { tone: 'info' | 'warn' | 'error'; text: string }) {
-  const Icon = tone === 'info' ? Info : AlertTriangle
   return (
     <div className={`notice-card is-${tone}`}>
-      {tone === 'error'
-        ? <span className="notice-lead"><PenMark kind="failed" size={20} label="Failed" /></span>
-        : <span className="notice-disc" role="img" aria-label={tone === 'warn' ? 'Warning' : 'Note'}><Icon size={16} aria-hidden /></span>}
+      <span className="notice-word">{NOTICE_WORD[tone]}</span>
       <span className="notice-text">{text}</span>
     </div>
   )
@@ -642,7 +620,6 @@ function Notice({ tone, text }: { tone: 'info' | 'warn' | 'error'; text: string 
 function SettingLine({ text }: { text: string }) {
   return (
     <div className="setting-line" role="note">
-      <SlidersHorizontal size={12} aria-hidden />
       <span>{text}</span>
     </div>
   )
@@ -653,7 +630,6 @@ function SettingChange({ text }: { text: string }) {
   return (
     <div className="setting-change" role="note">
       <span className="setting-change-label">
-        <SlidersHorizontal size={12} aria-hidden />
         {text}
       </span>
     </div>
@@ -687,13 +663,11 @@ function StepGroup({ steps, live }: { steps: Step[]; live: boolean }) {
   const label = step
     ? `${step.verb}${step.target ? ` ${step.target}` : ''}${tools.length > 1 ? `, ${count}` : ''}, Running`
     : `${title}${failed ? `, ${failed} failed` : ''}${running ? ', Running' : ''}`
-  const mark = running ? 'working' : failed ? 'failed' : 'done'
 
   return (
     <div className={`tool-group${open ? ' open' : ''}${current ? ' is-live' : ''}`}>
       <button type="button" className="tool-group-head step-line" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={label}
         title={step?.target ? `${step.verb} ${step.fullTarget ?? step.target}` : undefined}>
-        <PenMark kind={mark} size={16} />
         <span className={`tool-group-title${current ? ' shimmer' : ''}`}>{title}</span>
         {/* A long command shrinks to an ellipsis instead of pushing the line wider. */}
         {step?.target && <span className="tool-target">{step.target}</span>}
@@ -733,13 +707,11 @@ function ToolRow({ tool }: { tool: ToolView }) {
   const attention = needsAttention(tool)
   // A model-facing error looks like any finished call; its detail still shows the message.
   const status = tool.status === 'error' && !attention ? 'note' : tool.status
-  const mark = tool.status === 'running' ? 'working' : attention ? 'failed' : 'done'
   return (
     <div className={`tool-row status-${status}${expanded ? ' open' : ''}`}>
       <button type="button" className="tool-row-head" onClick={() => setOpen(!expanded)} aria-expanded={expanded}
         title={target ? `${verb} ${fullTarget ?? target}` : undefined} aria-label={`${verb}${target ? ` ${target}` : ''}${children.length ? `, ${children.length} tool calls, ${completed} done, ${running} running, ${failed} failed` : ''}${tool.status === 'running' ? ', Running' : attention ? ', Failed' : status === 'note' ? ', Returned an error to the agent' : ''}`}>
-        <PenMark kind={mark} size={14} />
-        <span className="tool-verb">{verb}</span>
+        <span className={`tool-verb${tool.status === 'running' ? ' shimmer' : ''}`}>{verb}</span>
         {target && <span className="tool-target">{target}</span>}
         {children.length ? <span className="tool-group-summary">{children.length} tool {children.length === 1 ? 'call' : 'calls'} · {completed} done{running ? ` · ${running} running` : ''}{failed ? ` · ${failed} failed` : ''}</span> : null}
         <span className="tool-meta">
@@ -818,14 +790,14 @@ function ToolDetail({ tool }: { tool: ToolView }) {
 
 // ---------------------------------------------------------------------------
 
-const SUBAGENT_STATUS: Record<SubagentView['status'], { label: string; mark: PenKind }> = {
-  starting: { label: 'Starting', mark: 'working' },
-  running: { label: 'Running', mark: 'working' },
-  ready: { label: 'Finished', mark: 'done' },
-  failed: { label: 'Failed', mark: 'failed' },
+const SUBAGENT_STATUS: Record<SubagentView['status'], { label: string; tone?: 'working' | 'failed' }> = {
+  starting: { label: 'Starting', tone: 'working' },
+  running: { label: 'Running', tone: 'working' },
+  ready: { label: 'Finished' },
+  failed: { label: 'Failed', tone: 'failed' },
 }
 
-/** A subagent's report: a result card led by its own avatar, its state as a mark and a word, and its last reply. */
+/** A subagent's report: a result card led by its own avatar, its state as a word, and its last reply. */
 function SubagentCard({ agent, onOpen }: { agent: SubagentView; onOpen?: ((id: string, label: string) => void) | undefined }) {
   const status = SUBAGENT_STATUS[agent.status]
   const latest = agent.replies.at(-1)
@@ -840,13 +812,12 @@ function SubagentCard({ agent, onOpen }: { agent: SubagentView; onOpen?: ((id: s
         <div className="result-titles">
           <div className="result-title subagent-label">{agent.label}</div>
           <div className="result-meta">
-            <PenMark kind={status.mark} size={14} />
-            <span>{agent.mode === 'fork' ? 'Forked subagent' : 'Subagent'} · {status.label}</span>
+            <span>{agent.mode === 'fork' ? 'Forked subagent' : 'Subagent'} · <span className={status.tone ? `status-word status-${status.tone}` : undefined}>{status.label}</span></span>
           </div>
         </div>
         {agent.id && onOpen && (
           <button type="button" className="result-action" aria-label={`Open transcript of ${agent.label}`} onClick={() => onOpen(agent.id!, agent.label)}>
-            Open <ChevronRight size={14} aria-hidden />
+            Open
           </button>
         )}
       </div>
@@ -861,7 +832,7 @@ function SubagentCard({ agent, onOpen }: { agent: SubagentView; onOpen?: ((id: s
   )
 }
 
-/** Files this turn changed: a result card (done mark, a title, the line counts) over a sunken list of paths. */
+/** Files this turn changed: a result card (a title and the line counts) over a sunken list of paths. */
 function EditedFiles({ files, onOpen }: { files: Array<{ path: string; additions?: number; deletions?: number }>; onOpen?: ((path: string) => void) | undefined }) {
   const { show, menu } = useFileMenu()
   const additions = files.reduce((sum, file) => sum + (file.additions ?? 0), 0)
@@ -872,14 +843,13 @@ function EditedFiles({ files, onOpen }: { files: Array<{ path: string; additions
     <div className="result-card files-card">
       {menu}
       <div className="result-head">
-        <PenMark kind="done" size={24} />
         <div className="result-titles">
           <div className="result-title">{files.length === 1 ? '1 file changed' : `${files.length} files changed`}</div>
           {counted && <div className="result-meta"><span className="diff-add">+{additions}</span> <span className="diff-del">−{deletions}</span></div>}
         </div>
         {onOpen && first && (
           <button type="button" className="result-action" aria-label="Review changes" onClick={() => onOpen(first.path)}>
-            Review <ChevronRight size={14} aria-hidden />
+            Review
           </button>
         )}
       </div>

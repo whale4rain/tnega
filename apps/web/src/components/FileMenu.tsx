@@ -1,4 +1,3 @@
-import { Copy, ExternalLink, FileCode, FolderOpen, Globe, Eye } from 'lucide-react'
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { desktopFiles, fileManagerName } from '../lib/desktop-files'
@@ -37,22 +36,22 @@ export function fileMenuItems(path: string, actions: FileActions, copy: (text: s
   const items: Array<MenuItem | 'separator'> = []
   if (open) {
     const label = openLabel(path, actions.browser === true)
-    items.push({ key: 'open', label, icon: label === 'Open in browser' ? <Globe size={14} /> : label === 'Open preview' ? <Eye size={14} /> : <FileCode size={14} />, onSelect: () => open(path) })
+    items.push({ key: 'open', label, onSelect: () => open(path) })
   }
   // HTML and Markdown open as a page; their source is one step away.
   if (edit && (kind === 'markdown' || (kind === 'page' && actions.browser === true))) {
-    items.push({ key: 'edit', label: 'Edit in Files', icon: <FileCode size={14} />, onSelect: () => edit(path) })
+    items.push({ key: 'edit', label: 'Edit in Files', onSelect: () => edit(path) })
   }
   if (desktop && workspace) {
     if (items.length) items.push('separator')
     items.push(
-      { key: 'external', label: 'Open with default app', icon: <ExternalLink size={14} />, onSelect: () => void desktop.open(workspace, path) },
-      { key: 'reveal', label: `Show in ${fileManagerName()}`, icon: <FolderOpen size={14} />, onSelect: () => void desktop.reveal(workspace, path) },
+      { key: 'external', label: 'Open with default app', onSelect: () => void desktop.open(workspace, path) },
+      { key: 'reveal', label: `Show in ${fileManagerName()}`, onSelect: () => void desktop.reveal(workspace, path) },
     )
   }
   if (items.length) items.push('separator')
-  if (workspace) items.push({ key: 'copy', label: 'Copy path', icon: <Copy size={14} />, onSelect: () => copy(absolutePath(workspace, path)) })
-  items.push({ key: 'copy-relative', label: 'Copy relative path', icon: <Copy size={14} />, onSelect: () => copy(path) })
+  if (workspace) items.push({ key: 'copy', label: 'Copy path', onSelect: () => copy(absolutePath(workspace, path)) })
+  items.push({ key: 'copy-relative', label: 'Copy relative path', onSelect: () => copy(path) })
   return items
 }
 
@@ -153,7 +152,6 @@ function PointMenu({ label, x, y, items, onClose }: {
               item.onSelect()
             }}
           >
-            {item.icon && <span className="menu-item-icon">{item.icon}</span>}
             <span className="menu-item-label">{item.label}</span>
           </button>
         ))}

@@ -1,4 +1,4 @@
-import { CheckCheck, ChevronRight, RotateCcw, Square } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { relativeTime } from '../../lib/hooks'
 import { projectApi } from '../../lib/project-api'
@@ -12,7 +12,6 @@ import {
 } from '../../lib/project-model'
 import type { ThreadRecord } from '../../lib/project-types'
 import { EmptyState } from '../EmptyState'
-import { PenMark } from '../PenMark'
 import { WorkRow, type WorkRowTone } from '../WorkRow'
 import { threadMark } from './ThreadCard'
 
@@ -142,7 +141,6 @@ function BoardRow({ thread, state, seen, tone, actions }: {
     <WorkRow
       mark={mark.kind}
       markLabel={mark.label}
-      progress={mark.progress}
       title={thread.label}
       line={threadActivity(state, thread)}
       failed={current === 'failed'}
@@ -153,19 +151,15 @@ function BoardRow({ thread, state, seen, tone, actions }: {
       actions={(
         <>
           {column === 'working' && (
-            <button type="button" className="icon-button round" aria-label={`Stop ${thread.label}`} title="Stop this thread" onClick={() => actions.stop(thread.id)}>
-              <Square size={12} fill="currentColor" />
+            <button type="button" className="text-button" aria-label={`Stop ${thread.label}`} title="Stop this thread" onClick={() => actions.stop(thread.id)}>
+              Stop
             </button>
           )}
           {column === 'resolved' && (
-            <button type="button" className="icon-button round" aria-label={`Reopen ${thread.label}`} title="Reopen" onClick={() => actions.resolve(thread.id, false)}>
-              <RotateCcw size={14} />
-            </button>
+            <button type="button" className="text-button" aria-label={`Reopen ${thread.label}`} title="Reopen" onClick={() => actions.resolve(thread.id, false)}>Reopen</button>
           )}
           {column !== 'working' && column !== 'resolved' && (
-            <button type="button" className="icon-button round" aria-label={`Resolve ${thread.label}`} title="Mark resolved: you took the result" onClick={() => actions.resolve(thread.id, true)}>
-              <CheckCheck size={14} />
-            </button>
+            <button type="button" className="text-button" aria-label={`Resolve ${thread.label}`} title="Mark resolved: you took the result" onClick={() => actions.resolve(thread.id, true)}>Resolve</button>
           )}
         </>
       )}
@@ -192,7 +186,6 @@ function DoneLine({ threads, state, seen, actions }: {
   return (
     <section className={`board-done${open ? ' open' : ''}`} aria-label="Done">
       <button type="button" className="board-done-line" onClick={() => setOpen(value => !value)} aria-expanded={open}>
-        <PenMark kind="done" size={16} />
         <span>{doneToday > 0 ? `${doneToday} done today` : `${threads.length} done`}</span>
         <ChevronRight size={14} className="chevron" aria-hidden />
       </button>
