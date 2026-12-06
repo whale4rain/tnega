@@ -3,7 +3,7 @@ import { Conversation } from './components/Conversation'
 import type { RunSettings } from './components/Composer'
 import { NewProjectDialog } from './components/project/NewProjectDialog'
 import { ProjectView } from './components/project/ProjectView'
-import { SettingsDialog } from './components/SettingsDialog'
+import { SettingsDialog, type SettingsSection } from './components/SettingsDialog'
 import { Sidebar, type PickedSession } from './components/Sidebar'
 import { Workbench, WORKBENCH_MIN_WIDTH, type WorkbenchProject } from './components/workbench/Workbench'
 import { enterProject, openDoc, openSideChat, openTool, persisted, restore, toggle, type WorkbenchState } from './lib/workbench'
@@ -13,8 +13,9 @@ import { browserAvailable, navigateBrowser } from './lib/browser-live'
 import { fileOpenKind, fileUrl } from './lib/file-open'
 import { FileActionsContext, type FileActions } from './components/FileMenu'
 import { WorkspaceDialog } from './components/WorkspaceDialog'
-import { api } from './lib/api'
-import { useHost } from './lib/host'
+import { api, serverApi } from './lib/api'
+import { HostContext, useHost, type Host } from './lib/host'
+import { isRemoteWorkspace, loadServerHost, loadSources, sourceOf, type ServerSource } from './lib/servers'
 import { errorText, folderName, useStoredState, useTheme } from './lib/hooks'
 import { useDisplay } from './lib/display'
 import { isDesktopChrome, useDesktopChrome, windowControlsSide } from './lib/desktop-chrome'
@@ -61,7 +62,11 @@ export function App() {
   const [savedWorkspaces, setWorkspaces] = useState<string[] | undefined>()
   // Sessions without a chosen folder start here; it is listed after the folders you added.
   const [defaultWorkspace, setDefaultWorkspace] = useState<string | undefined>()
-  const workspaces = savedWorkspaces && (defaultWorkspace && !savedWorkspaces.includes(defaultWorkspace) ? [...savedWorkspaces, defaultWorkspace] : savedWorkspaces)
+  const localWorkspaces = savedWorkspaces && (defaultWorkspace && !savedWorkspaces.includes(defaultWorkspace) ? [...savedWorkspaces, defaultWorkspace] : savedWorkspaces)
+  // Linked servers' workspaces list after this computer's, so their sessions sit in the same list.
+  const [sources, setSources] = useState<ServerSource[]>([])
+  const [sourcesLoaded, setSourcesLoaded] = useState(false)
+  const workspaces = useMemo(() => localWorkspaces && [...localWorkspaces, ...sources.flatMap(source => source.workspaces.filter(path => !localWorkspaces.includes(path)))], [localWorkspaces, sources])
   const [workspace, setWorkspace] = useStoredState<string>('tnega.workspace', '')
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [sessionsLoading, setSessionsLoading] = useState(false)
@@ -73,6 +78,7 @@ export function App() {
   // Bumped by Ctrl+K to put the focus in the sidebar's search.
   const [searchFocus, setSearchFocus] = useState(0)
   const [dialog, setDialog] = useState<'settings' | 'workspace' | undefined>()
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>()
   // The Workbench: files, changes, terminal and browser, plus documents opened from the conversation.
   const [workbench, setWorkbenchState] = useState<WorkbenchState>(() => {
     try {
@@ -115,7 +121,7 @@ export function App() {
   // files and images preview, the rest (Markdown rendered) opens in Files.
   const openPath = useCallback((path: string) => {
     const kind = fileOpenKind(path)
-    if (kind === 'page' && browserReady && workspace) {
+    if (kind === 'page' && browserReady && workspace && !isRemoteWorkspace(workspace)) {
       setWorkbench(current => openTool(current, 'browser'))
       void navigateBrowser(fileUrl(workspace, path)).catch(() => undefined)
       return
@@ -126,12 +132,13 @@ export function App() {
     ...(workspace ? { workspace } : {}),
     open: openPath,
     edit: editPath,
-    browser: browserReady,
+    browser: browserReady && !isRemoteWorkspace(workspace),
   }), [workspace, openPath, editPath, browserReady])
   const showBrowser = useCallback(() => setWorkbench(current => current.open && current.active === 'browser' ? current : openTool(current, 'browser')), [setWorkbench])
   useEffect(() => desktopBrowser()?.onReveal(showBrowser), [showBrowser])
   // Ctrl+J shows or hides the Workbench; Ctrl+` opens the terminal, where the host offers one.
-  const terminalOffered = useHost().features.terminal !== false
+  // A linked server's terminal is not forwarded to this computer.
+  const terminalOffered = useHost().features.terminal !== false && !isRemoteWorkspace(workspace)
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return
@@ -181,10 +188,49 @@ export function App() {
     api.workspaces().then(result => {
       setDefaultWorkspace(result.defaultWorkspace)
       setWorkspaces(result.workspaces)
-      if (!result.workspaces.includes(workspace) && workspace !== result.defaultWorkspace) setWorkspace(result.defaultWorkspace ?? result.workspaces[0] ?? '')
+      // A workspace on a linked server is checked once its server answers, below.
+      if (!isRemoteWorkspace(workspace) && !result.workspaces.includes(workspace) && workspace !== result.defaultWorkspace) setWorkspace(result.defaultWorkspace ?? result.workspaces[0] ?? '')
     }, reason => setFatal(errorText(reason)))
     // `workspace` is only consulted once, to validate the stored choice.
   }, [])
+
+  const reloadSources = useCallback(() => {
+    void loadSources().then(next => {
+      setSources(next)
+      setSourcesLoaded(true)
+    })
+  }, [])
+  useEffect(reloadSources, [reloadSources])
+
+  // The open workspace's server: its settings (models) and what it offers (no terminal or browser here).
+  const source = sourceOf(sources, workspace)
+  const sourceId = isRemoteWorkspace(workspace) ? source?.server.id : undefined
+  const sourceReady = source?.state === 'ready'
+  const [remote, setRemote] = useState<{ id: string; config?: ConfigSnapshot; host?: Host }>()
+  useEffect(() => {
+    if (!sourceId || !sourceReady) return
+    let live = true
+    setRemote(current => current?.id === sourceId ? current : { id: sourceId })
+    serverApi(sourceId).config().then(next => { if (live) setRemote(current => ({ ...current, id: sourceId, config: next })) }, () => {})
+    loadServerHost(sourceId).then(next => { if (live) setRemote(current => ({ ...current, id: sourceId, host: next })) }, () => {})
+    return () => { live = false }
+  }, [sourceId, sourceReady])
+  // A server's workspace whose server was removed, or that dropped it from its list, gives way to this computer's default.
+  useEffect(() => {
+    if (!isRemoteWorkspace(workspace) || !sourcesLoaded || !localWorkspaces) return
+    if (source && (source.state !== 'ready' || source.workspaces.includes(workspace))) return
+    setWorkspace(defaultWorkspace ?? localWorkspaces[0] ?? '')
+  }, [workspace, source, sourcesLoaded, defaultWorkspace, localWorkspaces, setWorkspace])
+  const onServer = isRemoteWorkspace(workspace)
+  const remoteHere = sourceId !== undefined && remote?.id === sourceId ? remote : undefined
+  // Never this computer's settings or features for a server's workspace, even before its server answers.
+  const viewConfig = onServer ? remoteHere?.config : config
+  const setViewConfig = useCallback((next: ConfigSnapshot) => {
+    if (sourceId) setRemote(current => current?.id === sourceId ? { ...current, config: next } : current)
+    else if (!isRemoteWorkspace(workspace)) setConfig(next)
+  }, [sourceId, workspace])
+  const pageHost = useHost()
+  const viewHost: Host = onServer ? remoteHere?.host ?? { server: true, features: { folderPicker: false, folderList: false, terminal: false, browser: false, signIn: true } } : pageHost
 
   // When the desktop app fell back to this computer because the saved remote server could not be reached, say why once.
   useEffect(() => {
@@ -545,12 +591,14 @@ export function App() {
         onForkSession={(path, id) => void forkSession(path, id)}
         onDeleteSession={deleteSession}
         onDeleteSessions={deleteSessions}
-        onRefresh={() => { refreshSessions(); refreshProjects() }}
+        onRefresh={() => { refreshSessions(); refreshProjects(); reloadSources() }}
         focusSearch={searchFocus}
         onOpenSettings={() => setDialog('settings')}
         theme={theme}
         onThemeChange={setTheme}
         onCollapse={() => setSidebarOpen(false)}
+        sources={sources}
+        onOpenServers={() => { setSettingsSection('servers'); setDialog('settings') }}
         mode={mode}
         projects={projects}
         projectsLoading={projectsLoading}
@@ -563,6 +611,7 @@ export function App() {
         {...(workspace ? { onTemporaryChat: () => setWorkbench(current => openSideChat(current)) } : {})}
       />
 
+      <HostContext.Provider value={viewHost}>
       {workspace && mode === 'projects' && (projectRoute.id
         ? (
           <ProjectView
@@ -570,8 +619,8 @@ export function App() {
             workspace={workspace}
             projectId={projectRoute.id}
             threadId={projectRoute.threadId}
-            config={config}
-            onConfigChanged={setConfig}
+            config={viewConfig}
+            onConfigChanged={setViewConfig}
             onOpenThread={threadId => openProject(projectRoute.id, threadId)}
             onDeleted={() => {
               setProjects(list => list.filter(p => p.id !== projectRoute.id))
@@ -600,10 +649,10 @@ export function App() {
       {mode === 'projects' && workspace ? null : workspace
         ? (
           <Conversation
-            onConfigSaved={setConfig}
+            onConfigSaved={setViewConfig}
             workspace={workspace}
             sessionId={selectedId}
-            config={config}
+            config={viewConfig}
             draftSettings={draftSettings}
             onDraftSettingsChange={updateDraft}
             onSessionCreated={session => {
@@ -676,8 +725,9 @@ export function App() {
           }}
         />
       )}
+      </HostContext.Provider>
       <UpdatingOverlay updates={updates} />
-      {dialog === 'settings' &&<SettingsDialog config={config} workspace={workspace} sessionId={mode === 'sessions' ? selectedId : undefined} updates={updates} theme={theme} onThemeChange={setTheme} display={display} onDisplayChange={setDisplay} onClose={() => setDialog(undefined)} onSaved={setConfig} onOpenSession={session => {
+      {dialog === 'settings' &&<SettingsDialog config={config} workspace={workspace} sessionId={mode === 'sessions' ? selectedId : undefined} updates={updates} theme={theme} onThemeChange={setTheme} display={display} onDisplayChange={setDisplay} onClose={() => { setDialog(undefined); setSettingsSection(undefined) }} onSaved={setConfig} initialSection={settingsSection} onServersChanged={reloadSources} {...(source && onServer ? { serverName: source.server.label } : {})} onOpenSession={session => {
         setDialog(undefined)
         if (session.kind === 'thread' && session.projectId) openProject(session.projectId, session.threadId)
         else select(session.id)

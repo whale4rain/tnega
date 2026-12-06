@@ -1,4 +1,5 @@
 /** Client for the Workbench's Changes and Terminal endpoints (see packages/workspace-files/src/index.ts, packages/terminal/terminal/src/index.ts). */
+import { routedFetch } from './api'
 
 export type ChangeStatus = 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked'
 
@@ -41,7 +42,7 @@ export type TerminalEvent = { type: 'data'; data: string } | { type: 'exit'; cod
 const HEADERS = { 'x-tnega-client': '1' }
 
 async function call<T>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
-  const response = await fetch(path, {
+  const response = await routedFetch(path, {
     method: init.method ?? 'GET',
     headers: init.body === undefined ? HEADERS : { ...HEADERS, 'content-type': 'application/json' },
     ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
