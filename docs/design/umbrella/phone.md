@@ -1,5 +1,7 @@
 # Phones and narrow windows
 
+> Still current for the phone mechanics under Plain (`../plain.md`, "Phones"); words and icons follow Plain.
+
 Below 860 px the layout changes; the components do not.
 
 ## Layout
@@ -7,7 +9,7 @@ Below 860 px the layout changes; the components do not.
 - **Chat is the whole screen.** The conversation panel loses its side gaps and fills the width under a 52 header; its top corners stay rounded (26) against the ground, its bottom runs to the screen edge.
 - **Sidebar** becomes a sheet from the left (86% wide, max 300), over a scrim, with `--shadow-lg`.
 - **Workbench** becomes a sheet from the bottom: radius 28 on top (concentric with the phone's corners), a 40×5 grab handle, and the same tabs. It opens from the header's Workbench pill, and starts folded after a reload: a phone opens on the conversation.
-- **Projects** open on the room. Their header trades the panel button for the word **Board** with what needs you (`Board · 2`); the Board, Library, Routines and threads are the Workbench sheet's tabs.
+- **Projects** open on the room. Their header trades the Workbench word for the word **Board** with what needs you (`Board · 2`); the Board, Library, Routines and threads are the Workbench sheet's tabs.
 - The header keeps the sidebar button, the title, one **Session settings** button (agent, access and approvals as option lists in a sheet; in `--danger` while access is full), the Workbench pill as a round icon (its busiest mark on the icon's corner), and the round **…**. Background tasks appear only while there are some; the context ring and the folder chip give way.
 - **Menus and choices** open as sheets from the bottom (see [controls.md](controls.md)), **dialogs** too (see [dialogs.md](dialogs.md)).
 - **Notices**: the sentence keeps its row beside the disc and close; the action drops under it.
