@@ -1,5 +1,4 @@
-import { ArrowUp, ImageIcon, Pencil, X } from 'lucide-react'
-import { PenMark } from './PenMark'
+import { StatusWord } from './StatusWord'
 import type { ImageAttachment } from '../lib/types'
 
 /** A message typed while the agent runs, held until the run ends or steered in now. */
@@ -34,27 +33,25 @@ export function QueuedMessages({
       <ul className="queued-items">
         {items.map(item => (
           <li key={item.id} className="queued-item">
-            <PenMark kind="waiting" size={16} label={when} />
+            <StatusWord kind="waiting" title={when} />
             <span className="queued-text" title={item.text}>{item.text || 'Images'}</span>
             {item.images.length > 0 && (
-              <span className="queued-images" aria-label={`${item.images.length} image${item.images.length === 1 ? '' : 's'}`}>
-                <ImageIcon size={12} />{item.images.length}
-              </span>
+              <span className="queued-images">{item.images.length} image{item.images.length === 1 ? '' : 's'}</span>
             )}
-            <button type="button" className="queued-action" aria-label="Edit queued message" title="Edit" onClick={() => onEdit(item)}>
-              <Pencil size={14} />
+            <button type="button" className="text-button queued-action" aria-label="Edit queued message" onClick={() => onEdit(item)}>
+              Edit
             </button>
-            <button type="button" className="queued-action" aria-label="Remove queued message" title="Remove" onClick={() => onRemove(item)}>
-              <X size={14} />
+            <button type="button" className="text-button queued-action" aria-label="Remove queued message" onClick={() => onRemove(item)}>
+              Remove
             </button>
             <button
               type="button"
-              className="queued-action queued-send"
+              className="text-button queued-action queued-send"
               aria-label={live ? 'Steer now' : 'Send now'}
               onClick={() => onSend(item)}
               title={live ? 'Steer now: the agent reads it at its next step' : 'Send it as the next message'}
             >
-              <ArrowUp size={14} strokeWidth={2.2} />
+              {live ? 'Steer now' : 'Send now'}
             </button>
           </li>
         ))}

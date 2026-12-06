@@ -1,4 +1,4 @@
-import { ArrowUp, AtSign, ClipboardPaste, FileText, ImagePlus, Paperclip, Plus, Slash, SquareMousePointer, Square, X } from 'lucide-react'
+import { ArrowUp, Plus, Square, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { attachedFileLine, droppedFiles, MAX_FILES_PER_MESSAGE, sortDropped } from '../lib/attached-files'
 import { imageFromFile, imageSrc, MAX_IMAGES_PER_MESSAGE } from '../lib/attachments'
@@ -8,7 +8,6 @@ import { errorText } from '../lib/hooks'
 import { continueList, indentList, markdownTokens, type InputEdit } from '../lib/markdown-input'
 import type { ImageAttachment } from '../lib/types'
 import { Menu } from './Menu'
-import { PenMark } from './PenMark'
 
 /** One argument suggestion for a command, e.g. a model id or a skill name. */
 export interface ArgumentSuggestion {
@@ -21,7 +20,6 @@ interface CompletionItem {
   key: string
   label: string
   detail?: string
-  icon: ReactNode
   insert: string
 }
 
@@ -280,14 +278,12 @@ export function PromptBox({
         ? searchFiles?.(asyncText).then(files => files.map((path): CompletionItem => ({
           key: path,
           label: path,
-          icon: <FileText size={14} />,
           insert: `@${path} `,
         })))
         : completeArgument?.(asyncCommand, asyncText).then(suggestions => suggestions.map((suggestion): CompletionItem => ({
           key: suggestion.value,
           label: suggestion.label,
           ...(suggestion.detail ? { detail: suggestion.detail } : {}),
-          icon: <Slash size={14} />,
           insert: `${suggestion.value} `,
         })))
       load?.then(items => !cancelled && setAsyncItems({ key: asyncQuery, items: items.slice(0, MAX_ITEMS) }), () => {
@@ -308,7 +304,6 @@ export function PromptBox({
         key: each.name,
         label: each.usage ? `${each.name} ${each.usage}` : each.name,
         detail: each.description,
-        icon: <Slash size={14} />,
         insert: `${each.name} `,
       }))
       return { title: 'Commands', items, loading: false, empty: 'No matching commands' }
@@ -448,9 +443,9 @@ export function PromptBox({
                 side="top"
                 trigger={<Plus size={18} strokeWidth={2} />}
                 items={[
-                  ...(attachFile ? [{ key: 'files', label: 'Files', icon: <Paperclip size={15} />, disabled: files.length >= MAX_FILES_PER_MESSAGE, onSelect: () => filePicker.current?.click() }] : []),
-                  ...(acceptImages ? [{ key: 'images', label: 'Images', icon: <ImagePlus size={15} />, disabled: images.length >= MAX_IMAGES_PER_MESSAGE, onSelect: () => picker.current?.click() }] : []),
-                  { key: 'paste', label: 'Paste from clipboard', icon: <ClipboardPaste size={15} />, disabled: !canReadClipboard, onSelect: () => void pasteClipboard() },
+                  ...(attachFile ? [{ key: 'files', label: 'Files', disabled: files.length >= MAX_FILES_PER_MESSAGE, onSelect: () => filePicker.current?.click() }] : []),
+                  ...(acceptImages ? [{ key: 'images', label: 'Images', disabled: images.length >= MAX_IMAGES_PER_MESSAGE, onSelect: () => picker.current?.click() }] : []),
+                  { key: 'paste', label: 'Paste from clipboard', disabled: !canReadClipboard, onSelect: () => void pasteClipboard() },
                 ]}
               />
               <input
@@ -588,7 +583,6 @@ export function PromptBox({
       {completion && (
         <div className="slash-menu" role="listbox" aria-label={completion.title} ref={menu}>
           <div className="slash-menu-title">
-            {trigger?.kind === 'mention' ? <AtSign size={12} /> : <Slash size={12} />}
             <span>{completion.title}</span>
             <span className="slash-menu-keys">↑↓ to choose · Tab to insert · Esc to close</span>
           </div>
@@ -603,7 +597,6 @@ export function PromptBox({
               onMouseDown={event => event.preventDefault()}
               onClick={() => accept(item)}
             >
-              <span className="slash-icon">{item.icon}</span>
               <span className="slash-name">{item.label}</span>
               {item.detail && <span className="slash-desc">{item.detail}</span>}
             </button>
@@ -636,7 +629,6 @@ export function PromptBox({
           <div className="composer-attachments" onClick={event => event.stopPropagation()}>
             {contexts.map((context, index) => (
               <span className="composer-context" key={`${index}-${context.label}`} title={context.text}>
-                <SquareMousePointer size={12} aria-hidden />
                 <span className="composer-context-label">{context.label}</span>
                 <button type="button" aria-label={`Remove ${context.label}`} onClick={() => setContexts(current => current.filter((_, at) => at !== index))}>
                   <X size={12} strokeWidth={2.6} />
@@ -662,9 +654,7 @@ export function PromptBox({
                 key={file.key}
                 title={file.error ? `Couldn't attach ${file.name}: ${file.error}` : file.path ?? `Attaching ${file.name}…`}
               >
-                {file.path || file.error
-                  ? <FileText size={12} aria-hidden />
-                  : <span className="composer-file-mark" role="status" aria-label={`Attaching ${file.name}`}><PenMark kind="working" size={12} /></span>}
+                {!file.path && !file.error && <span className="composer-file-mark" role="status" aria-label={`Attaching ${file.name}`}>Attaching<span className="status-dots" aria-hidden /></span>}
                 <span className="composer-context-label">{file.error ? `${file.name} · not attached` : file.name}</span>
                 <button type="button" aria-label={`Remove ${file.name}`} onClick={() => setFiles(current => current.filter(each => each.key !== file.key))}>
                   <X size={12} strokeWidth={2.6} />

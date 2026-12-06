@@ -1,4 +1,3 @@
-import { Columns2, FileCode2, GitBranch, RefreshCw, Rows2 } from 'lucide-react'
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { errorText } from '../../lib/hooks'
 import type { Focus } from '../../lib/workbench'
@@ -100,7 +99,7 @@ export function ChangesView({
     <div className="wb-view">
       <div className="wb-toolbar">
         <span className="wb-toolbar-title">
-          {summary?.branch && <span className="wb-chip"><GitBranch size={12} />{summary.branch}</span>}
+          {summary?.branch && <span className="wb-chip">{summary.branch}</span>}
           {files && (
             <span className="muted small">
               {files.length === 1 ? '1 file' : `${files.length} files`}
@@ -109,17 +108,13 @@ export function ChangesView({
           )}
         </span>
         <div className="segmented small" role="group" aria-label="Diff layout">
-          <button type="button" className={layout === 'unified' ? 'active' : ''} aria-pressed={layout === 'unified'} title="Unified" aria-label="Unified diff" onClick={() => changeLayout('unified')}><Rows2 size={14} /></button>
-          <button type="button" className={layout === 'split' ? 'active' : ''} aria-pressed={layout === 'split'} title="Side by side" aria-label="Side-by-side diff" onClick={() => changeLayout('split')}><Columns2 size={14} /></button>
+          <button type="button" className={layout === 'unified' ? 'active' : ''} aria-pressed={layout === 'unified'} aria-label="Unified diff" onClick={() => changeLayout('unified')}>Unified</button>
+          <button type="button" className={layout === 'split' ? 'active' : ''} aria-pressed={layout === 'split'} aria-label="Split diff (side by side)" onClick={() => changeLayout('split')}>Split</button>
         </div>
         {current && current.status !== 'deleted' && (
-          <button type="button" className="icon-button small" title="Open in Files" aria-label="Open in Files" onClick={() => onOpenInFiles(current.path)}>
-            <FileCode2 size={14} />
-          </button>
+          <button type="button" className="text-button" aria-label="Open in Files" onClick={() => onOpenInFiles(current.path)}>Open in Files</button>
         )}
-        <button type="button" className="icon-button small" title="Refresh" aria-label="Refresh changes" onClick={() => void refresh()}>
-          <RefreshCw size={14} />
-        </button>
+        <button type="button" className="text-button" aria-label="Refresh changes" onClick={() => void refresh()}>Refresh</button>
       </div>
       <div className="wb-card wb-split">
         {error && <div className="notice notice-error wb-notice" role="alert"><span>{error}</span></div>}

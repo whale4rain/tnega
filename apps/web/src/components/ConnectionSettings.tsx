@@ -1,4 +1,3 @@
-import { Cloud, Laptop } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { confirmDialog } from '../lib/dialogs'
 import { errorText } from '../lib/hooks'
@@ -140,7 +139,7 @@ export function ConnectionSettings({ connections }: { connections: ConnectionsBr
   )
 }
 
-function ConnectionRow({ id, label, detail, local, active, connecting, disabled, onUse, onRemove }: {
+function ConnectionRow({ id, label, detail, active, connecting, disabled, onUse, onRemove }: {
   id: string
   label: string
   detail: string
@@ -151,7 +150,6 @@ function ConnectionRow({ id, label, detail, local, active, connecting, disabled,
   onUse: () => void
   onRemove?: () => void
 }) {
-  const Icon = local ? Laptop : Cloud
   return (
     <div className={`connection-row${active ? ' active' : ''}`} data-connection={id}>
       <button
@@ -163,7 +161,6 @@ function ConnectionRow({ id, label, detail, local, active, connecting, disabled,
         disabled={disabled}
         onClick={onUse}
       >
-        <Icon size={15} aria-hidden />
         <span className="connection-text">
           <span className="connection-name">{label}</span>
           <span className="connection-detail">{detail}</span>

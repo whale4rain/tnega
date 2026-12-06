@@ -1,4 +1,3 @@
-import { Box, Copy, Laptop, RefreshCw, Server, UserRound } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { confirmDialog } from '../lib/dialogs'
@@ -100,9 +99,7 @@ export function ServerAdmin({ me }: { me: AccountInfo }) {
         <div className="effective-row"><span className="muted">Connected daemons</span><span>{overview ? connected : '…'}</span></div>
         <div className="effective-row"><span className="muted">Boxes</span><span>{overview ? boxes ? boxSummary(running, boxes) : 'Off' : '…'}</span></div>
       </div>
-      <button type="button" className="icon-button small" aria-label="Refresh" title="Refresh" disabled={busy !== undefined} onClick={() => void load()}>
-        <RefreshCw size={14} aria-hidden />
-      </button>
+      <button type="button" className="text-button" aria-label="Refresh" disabled={busy !== undefined} onClick={() => void load()}>Refresh</button>
     </div>
 
     <People me={me} />
@@ -112,7 +109,7 @@ export function ServerAdmin({ me }: { me: AccountInfo }) {
       {overview && !devices.length && <p className="muted small">Nobody is signed in yet.</p>}
       {devices.length > 0 && <ul className="people-list" aria-label="Devices">
         {devices.map(device => <li key={device.id} className="people-row">
-          {device.kind === 'daemon' ? <Server size={14} aria-hidden /> : <Laptop size={14} aria-hidden />}
+          <span className="people-kind">{device.kind === 'daemon' ? 'Daemon' : 'Device'}</span>
           <span className="people-name">{device.name}</span>
           <span className="server-admin-owner">{nameOf(device.accountId)}</span>
           <span className="muted small">{device.connected
@@ -134,7 +131,7 @@ export function ServerAdmin({ me }: { me: AccountInfo }) {
       {!boxes.list.length && <p className="muted small">No boxes yet. A box starts the first time someone runs an agent here.</p>}
       {boxes.list.length > 0 && <ul className="people-list" aria-label="Boxes">
         {boxes.list.map(box => <li key={box.id} className="people-row">
-          <Box size={14} aria-hidden />
+          
           <span className="people-name">{nameOf(box.accountId)}</span>
           <span className="server-admin-owner" title={box.workspace}>{folderName(box.workspace)}</span>
           <span className={box.state === 'running' ? 'pill' : 'muted small'}>{BOX_STATE[box.state]}</span>
@@ -213,7 +210,7 @@ export function People({ me }: { me: AccountInfo }) {
     {error && <div className="notice notice-error" role="alert">{error}</div>}
     {people && <ul className="people-list" aria-label="People">
       {people.map(person => <li key={person.id} className="people-row">
-        <UserRound size={14} aria-hidden="true" />
+        
         <span className="people-name">{person.name}</span>
         <span className="people-login">{person.login}</span>
         {editable(person)
@@ -250,9 +247,9 @@ export function People({ me }: { me: AccountInfo }) {
         {invite && <>
           <div className="people-invite">
             <input readOnly value={link} aria-label="Invite link" onFocus={event => event.target.select()} />
-            <button type="button" className="icon-button small" aria-label="Copy invite link" onClick={() => {
+            <button type="button" className="text-button" aria-label="Copy invite link" onClick={() => {
               void navigator.clipboard.writeText(link).then(() => setCopied(true), () => undefined)
-            }}><Copy size={14} aria-hidden /></button>
+            }}>Copy</button>
           </div>
           <span className="muted small">{copied ? 'Copied. ' : ''}Works once, until {new Date(invite.expiresAt).toLocaleString()}.</span>
         </>}

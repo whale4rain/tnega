@@ -1,4 +1,3 @@
-import { Check, Copy } from 'lucide-react'
 import { useCallback, useContext, useEffect, useId, useRef, useState, type MouseEvent } from 'react'
 import type { Mounted, MountOptions } from 'pele/lazy'
 import { useCopy } from '../lib/hooks'
@@ -102,8 +101,8 @@ export function MermaidDiagram({ code }: { code: string }) {
         <button type="button" className="code-tool-word" onClick={() => setShowSource((value) => !value)} aria-pressed={showSource}>
           {showSource ? 'Diagram' : 'Source'}
         </button>
-        <button type="button" className="code-copy" onClick={() => copy(code)} aria-label={copied ? 'Copied' : 'Copy diagram source'} title={copied ? 'Copied' : 'Copy diagram source'}>
-          {copied ? <Check size={14} /> : <Copy size={14} />}
+        <button type="button" className="code-copy" onClick={() => copy(code)} aria-label={copied ? 'Copied' : 'Copy diagram source'}>
+          {copied ? 'Copied' : 'Copy'}
         </button>
         <span className="code-block-lang">mermaid</span>
       </div>

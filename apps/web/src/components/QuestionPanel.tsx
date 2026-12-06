@@ -1,5 +1,4 @@
-import { Eye, EyeOff, KeyRound } from 'lucide-react'
-import { PenMark } from './PenMark'
+import { Check } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { notifyDesktopWaiting } from '../lib/desktop-completion'
@@ -97,7 +96,7 @@ export function QuestionCard({ request, onAnswer }: {
   return (
     <form className="question-card" aria-label="会话问题" onSubmit={event => { event.preventDefault(); void submit() }}>
       <div className="question-layout">
-      <PenMark kind="you" size={28} label="需要你的意见" className="question-mark" />
+      <span className="question-mark"><span className="status-word status-you">需要你的意见</span></span>
       <div className="question-body">
         {request.questions.map(question => {
           const answer = draft[question.id]
@@ -116,8 +115,8 @@ export function QuestionCard({ request, onAnswer }: {
               {question.options?.length ? (
                 <div className="question-options">
                   {question.options.map(option => (
-                    <label key={option.label} className={`question-option${selected.includes(option.label) ? ' selected' : ''}`}>
-                      <PenMark kind={selected.includes(option.label) ? 'done' : 'idle'} size={16} />
+                    <label key={option.label} className={`question-option${question.multiple ? ' multiple' : ''}${selected.includes(option.label) ? ' selected' : ''}`}>
+                      <span className="question-tick" aria-hidden>{selected.includes(option.label) && <Check size={14} strokeWidth={2.2} />}</span>
                       <input
                         type={question.multiple ? 'checkbox' : 'radio'}
                         name={`${request.requestId}-${question.id}`}
@@ -176,7 +175,7 @@ function SecretField({ name, label, answer, onChange }: {
   return (
     <div className="question-secret">
       <span className="input-with-icon">
-        <KeyRound size={14} aria-hidden="true" />
+        
         <input
           type={shown ? 'text' : 'password'}
           aria-label={`${label}：${name} 的值`}
@@ -186,8 +185,8 @@ function SecretField({ name, label, answer, onChange }: {
           value={answer?.text ?? ''}
           onChange={event => onChange({ text: event.target.value })}
         />
-        <button type="button" className="icon-button tiny" aria-label={shown ? '隐藏内容' : '显示内容'} aria-pressed={shown} onClick={() => setShown(value => !value)}>
-          {shown ? <EyeOff size={14} /> : <Eye size={14} />}
+        <button type="button" className="text-button tiny" aria-label={shown ? '隐藏内容' : '显示内容'} aria-pressed={shown} onClick={() => setShown(value => !value)}>
+          {shown ? '隐藏' : '显示'}
         </button>
       </span>
       <div className="question-secret-foot">

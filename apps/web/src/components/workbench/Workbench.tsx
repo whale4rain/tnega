@@ -1,10 +1,9 @@
-import { BookOpen, Bot, CalendarClock, FileText, FolderTree, Gauge, GitCompareArrows, Globe, KanbanSquare, MessageCircleDashed, MessagesSquare, Settings2, SquareTerminal, X, type LucideIcon } from 'lucide-react'
+import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useHost } from '../../lib/host'
 import { fileName } from '../../lib/office'
 import { revealInRail } from '../../lib/rail'
 import { BOARD_KEY, closeDoc, isProjectKey, isTool, openDoc, openTool, projectTabKey, select, type DocTab, type ProjectTabId, type ToolId, type WorkbenchState } from '../../lib/workbench'
-import { PenMark } from '../PenMark'
 import { PreviewView } from '../preview/FilePreview'
 import { SideChatView, type SideSession } from './SideChatView'
 import { BrowserView } from './BrowserView'
@@ -14,10 +13,10 @@ import { FilesView } from './FilesView'
 import { SubagentView } from './SubagentView'
 import { TerminalView } from './TerminalView'
 
-const PROJECT_META: Record<ProjectTabId, { label: string; icon: LucideIcon; hint: string }> = {
-  board: { label: 'Board', icon: KanbanSquare, hint: 'Every thread at a glance' },
-  library: { label: 'Library', icon: BookOpen, hint: 'Files you added and outputs threads made' },
-  routines: { label: 'Routines', icon: CalendarClock, hint: 'Recurring work on a schedule' },
+const PROJECT_META: Record<ProjectTabId, { label: string; hint: string }> = {
+  board: { label: 'Board', hint: 'Every thread at a glance' },
+  library: { label: 'Library', hint: 'Files you added and outputs threads made' },
+  routines: { label: 'Routines', hint: 'Recurring work on a schedule' },
 }
 
 /** What a project contributes to the panel: its tabs, and where it renders them. */
@@ -31,12 +30,12 @@ export interface WorkbenchProject {
 export const WORKBENCH_MIN_WIDTH = 320
 export const WORKBENCH_MAX_SHARE = 0.5
 
-const TOOL_META: Record<ToolId, { label: string; icon: LucideIcon; hint: string }> = {
-  files: { label: 'Files', icon: FolderTree, hint: 'Browse and edit workspace files' },
-  changes: { label: 'Changes', icon: GitCompareArrows, hint: 'What changed since the last commit' },
-  terminal: { label: 'Terminal', icon: SquareTerminal, hint: 'Your shell in this workspace (Ctrl+`)' },
-  browser: { label: 'Browser', icon: Globe, hint: 'The agent’s browser' },
-  context: { label: 'Context', icon: Gauge, hint: 'What this session’s context is made of' },
+const TOOL_META: Record<ToolId, { label: string; hint: string }> = {
+  files: { label: 'Files', hint: 'Browse and edit workspace files' },
+  changes: { label: 'Changes', hint: 'What changed since the last commit' },
+  terminal: { label: 'Terminal', hint: 'Your shell in this workspace (Ctrl+`)' },
+  browser: { label: 'Browser', hint: 'The agent’s browser' },
+  context: { label: 'Context', hint: 'What this session’s context is made of' },
 }
 
 /**
@@ -135,8 +134,6 @@ export function Workbench({
               key={key}
               label={meta.label}
               hint={meta.hint}
-              icon={meta.icon}
-              shape={PILL_TABS.has(tab) ? 'pill' : 'round'}
               active={active === key}
               count={badge}
               attention={attention}
@@ -153,8 +150,6 @@ export function Workbench({
               key={tool}
               label={meta.label}
               hint={meta.hint}
-              icon={meta.icon}
-              shape={PILL_TABS.has(tool) ? 'pill' : 'round'}
               active={active === tool}
               count={tool === 'changes' ? changeCount : undefined}
               onSelect={() => onChange(current => select(current, tool))}
@@ -195,20 +190,13 @@ export function Workbench({
 }
 
 /**
- * Tools you use often are pills with a word; the rest are round icon buttons with the name in the
- * tooltip and accessible label (umbrella/work.md, Tabs).
+ * A tool tab is its word (plain.md, "Tabs"): no icon. The open tab is a white pill in 600; the
+ * others are plain --text-2. A count is a plain number beside the word, never a coloured badge;
+ * something waiting on you puts the word and its count in full ink.
  */
-const PILL_TABS: ReadonlySet<ToolId | ProjectTabId> = new Set<ToolId | ProjectTabId>(['board', 'files', 'changes'])
-
-/**
- * A tool tab. The open tab is a white pill in 600; the others are plain --text-2. A count is a
- * plain number beside the word, never a coloured badge; something waiting on you adds the `you` mark.
- */
-function ToolTab({ label, hint, icon: Icon, shape, active, count, attention, onSelect }: {
+function ToolTab({ label, hint, active, count, attention, onSelect }: {
   label: string
   hint: string
-  icon: LucideIcon
-  shape: 'pill' | 'round'
   active: boolean
   count?: number | undefined
   attention?: boolean | undefined
@@ -219,37 +207,24 @@ function ToolTab({ label, hint, icon: Icon, shape, active, count, attention, onS
     <button
       type="button"
       role="tab"
-      aria-label={label}
+      aria-label={attention ? `${label}, your turn` : label}
       aria-selected={active}
-      className={`wb-tab ${shape}${shown !== undefined ? ' has-count' : ''}${active ? ' active' : ''}`}
+      className={`wb-tab pill${shown !== undefined ? ' has-count' : ''}${active ? ' active' : ''}${attention ? ' needs-you' : ''}`}
       title={attention ? `${hint}: something waits on you` : hint}
       onClick={onSelect}
     >
-      {attention ? <PenMark kind="you" size={16} /> : <Icon size={shape === 'round' ? 16 : 14} aria-hidden />}
-      {shape === 'pill' && <span className="wb-tab-label">{label}</span>}
+      <span className="wb-tab-label">{label}</span>
       {shown !== undefined && <span className="wb-count">{shown}</span>}
     </button>
   )
 }
 
-const DOC_ICON: Record<DocTab['kind'], LucideIcon> = {
-  artifact: FileText,
-  preview: FileText,
-  subagent: Bot,
-  thread: MessagesSquare,
-  exchange: MessagesSquare,
-  settings: Settings2,
-  sidechat: MessageCircleDashed,
-}
-
 function DocTabButton({ doc, active, onSelect, onClose }: { doc: DocTab; active: boolean; onSelect: () => void; onClose: () => void }) {
   const label = doc.kind === 'preview' ? fileName(doc.path) : doc.label
-  const Icon = DOC_ICON[doc.kind]
   const title = doc.kind === 'preview' ? doc.path : doc.kind === 'subagent' ? `Subagent ${doc.label}` : doc.kind === 'thread' ? `Thread ${doc.label}` : doc.label
   return (
     <div className={`wb-tab doc${active ? ' active' : ''}`} role="tab" aria-selected={active} title={title}>
       <button type="button" className="wb-tab-main" onClick={onSelect}>
-        <Icon size={14} aria-hidden />
         <span className="wb-tab-label">{label}</span>
       </button>
       <button type="button" className="wb-tab-close" aria-label={`Close ${label}`} onClick={onClose}>

@@ -1,11 +1,9 @@
-import { ChevronRight, ListTodo, Network, Square, SquareTerminal, Wrench } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, type BackgroundJob, type BackgroundProcess } from '../lib/api'
 import { errorText, useDismiss } from '../lib/hooks'
 import { navigateBrowser } from '../lib/browser-live'
 import { isLive, mergeTasks, shortUrl, taskMeta, type BackgroundTask } from '../lib/background-tasks'
-
-const KIND_ICON = { process: SquareTerminal, subagent: Network, tool: Wrench } as const
 
 /**
  * The session's background work behind one header button: live tasks first,
@@ -138,14 +136,14 @@ export function BackgroundJobs({ workspace, sessionId, onOpenBrowser }: { worksp
     <div className={`background-jobs menu-root${tasks.length ? '' : ' is-empty'}`} ref={root}>
       <button
         type="button"
-        className="icon-button small header-icon"
+        className="text-button header-tasks"
         aria-label={`Background tasks (${live.length} running)`}
         aria-expanded={open}
         title={tasks.length ? `Background tasks · ${live.length} running of ${tasks.length}` : 'Background tasks'}
         onClick={() => setOpen(value => !value)}
       >
-        <ListTodo size={14} />
-        {tasks.length > 0 && <span className={`count-badge${live.length ? ' live' : ''}`} aria-hidden>{live.length || tasks.length}</span>}
+        Tasks
+        {tasks.length > 0 && <span className={`header-count${live.length ? ' live' : ''}`} aria-hidden>{live.length || tasks.length}</span>}
       </button>
       {open && <section className="menu-popover side-bottom align-end background-jobs-popover" aria-label="Background tasks">
         <header className="bg-tasks-head">
@@ -179,7 +177,6 @@ function TaskRow({ task, now, busy, output, onToggle, onStop, onOpenUrl }: {
   onStop: () => void
   onOpenUrl?: (url: string) => void
 }) {
-  const Icon = KIND_ICON[task.kind]
   const pre = useRef<HTMLPreElement>(null)
   // Keep a followed output scrolled to its newest line.
   useLayoutEffect(() => {
@@ -190,15 +187,14 @@ function TaskRow({ task, now, busy, output, onToggle, onStop, onOpenUrl }: {
     <div className={`bg-task status-${task.status}${output !== undefined ? ' open' : ''}`}>
       <div className="bg-task-row">
         <button type="button" className="bg-task-main" aria-label={`Output ${task.label}`} aria-expanded={output !== undefined} disabled={busy} onClick={onToggle}>
-          <span className="bg-task-icon" aria-hidden><Icon size={14} /></span>
           <span className="bg-task-text">
             <span className="bg-task-label" title={task.cwd ? `${task.label}\n${task.cwd}` : task.label}>{task.label}</span>
             <span className="bg-task-meta"><i className="bg-task-dot" aria-hidden />{taskMeta(task, now)}</span>
           </span>
         </button>
         {task.status === 'running' && (
-          <button type="button" className="icon-button small bg-task-stop" aria-label={`Stop ${task.label}`} title="Stop" disabled={busy} onClick={onStop}>
-            <Square size={12} />
+          <button type="button" className="text-button bg-task-stop" aria-label={`Stop ${task.label}`} disabled={busy} onClick={onStop}>
+            Stop
           </button>
         )}
       </div>

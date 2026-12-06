@@ -1,4 +1,3 @@
-import { MessageSquareText, RotateCcw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { streamSideChat } from '../../lib/api'
 import { errorText, useStableCallback } from '../../lib/hooks'
@@ -117,14 +116,12 @@ export function SideChatView({ workspace, ask, current, visible }: {
             title={about ? 'The chat reads this session. Click to stop.' : 'Let the chat read the open session'}
             onClick={() => setAbout(about ? undefined : current)}
           >
-            <MessageSquareText size={12} aria-hidden />
+            
             <span className="side-chat-about-label">{subject ? subject.title : 'Ask about this session'}</span>
           </button>
         )}
         {turns.length > 0 && (
-          <button type="button" className="icon-button small" onClick={startOver} aria-label="Start over" title="Start over">
-            <RotateCcw size={14} />
-          </button>
+          <button type="button" className="text-button" onClick={startOver} aria-label="Start over">Start over</button>
         )}
       </div>
       <div className="wb-card wb-flow side-chat-body">

@@ -1,4 +1,3 @@
-import { SmilePlus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useDismiss } from '../../lib/hooks'
 import { projectApi } from '../../lib/project-api'
@@ -88,15 +87,12 @@ function ReactionPicker({ align, onPick }: { align: 'start' | 'end'; onPick: (em
     <div className={`reaction-picker align-${align}${open ? ' open' : ''}`} ref={root}>
       <button
         type="button"
-        className="icon-button tiny"
+        className="text-button tiny"
         aria-label="Add reaction"
-        title="Add reaction"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen(value => !value)}
-      >
-        <SmilePlus size={14} />
-      </button>
+      >React</button>
       {open && (
         <div className="reaction-menu" role="menu" aria-label="Reactions">
           {EMOJI.map(emoji => (

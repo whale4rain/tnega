@@ -1,10 +1,9 @@
-import { Briefcase, Code2, MessageSquare, ShieldAlert, ShieldCheck, ShieldHalf, SlidersHorizontal, Sparkles, Target, ListChecks, Zap } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { memo, useState, type ReactNode } from 'react'
 import type { CommandSpec } from '../lib/completion'
 import type { AgentType, ApprovalMode, ConfigSnapshot, ImageAttachment, ModelOption, Permission, SessionEffort, SessionMode } from '../lib/types'
 import { Choice, type ChoiceOption } from './Menu'
 import { Dialog } from './Dialog'
-import { PenMark } from './PenMark'
 import { PromptBox, type ArgumentSuggestion } from './PromptBox'
 import { EffortChoice, ModelPicker } from './ModelPicker'
 export { modelOptions } from './ModelPicker'
@@ -21,26 +20,26 @@ export interface RunSettings {
 }
 
 export const AGENT_OPTIONS: ReadonlyArray<ChoiceOption<AgentType>> = [
-  { value: 'coding', label: 'Coding', description: 'Workspace-aware engineer with skills, plans and slash commands', icon: <Code2 size={14} /> },
-  { value: 'work', label: 'Work', description: 'Turns your files into spreadsheets, documents and slide decks', icon: <Briefcase size={14} /> },
-  { value: 'general', label: 'General', description: 'A plain assistant with the standard tool set', icon: <MessageSquare size={14} /> },
+  { value: 'coding', label: 'Coding', description: 'Workspace-aware engineer with skills, plans and slash commands' },
+  { value: 'work', label: 'Work', description: 'Turns your files into spreadsheets, documents and slide decks' },
+  { value: 'general', label: 'General', description: 'A plain assistant with the standard tool set' },
 ]
 
 export const MODE_OPTIONS: ReadonlyArray<ChoiceOption<SessionMode>> = [
-  { value: 'auto', label: 'Auto', description: 'Work on the request directly', icon: <Zap size={14} /> },
-  { value: 'plan', label: 'Plan', description: 'Draft a step-by-step plan first', icon: <ListChecks size={14} /> },
-  { value: 'goal', label: 'Goal', description: 'Keep going across rounds until the goal is met', icon: <Target size={14} /> },
+  { value: 'auto', label: 'Auto', description: 'Work on the request directly' },
+  { value: 'plan', label: 'Plan', description: 'Draft a step-by-step plan first' },
+  { value: 'goal', label: 'Goal', description: 'Keep going across rounds until the goal is met' },
 ]
 
 export const PERMISSION_OPTIONS: ReadonlyArray<ChoiceOption<Permission>> = [
-  { value: 'read-only', label: 'Read only', description: 'Ask before any write, shell or private network access', icon: <ShieldCheck size={14} /> },
-  { value: 'workspace-write', label: 'Workspace write', description: 'Edit files inside this workspace without asking', icon: <ShieldHalf size={14} /> },
-  { value: 'bypass', label: 'Full access', description: 'No sandbox; can touch files outside the workspace', icon: <ShieldAlert size={14} />, tone: 'danger' },
+  { value: 'read-only', label: 'Read only', description: 'Ask before any write, shell or private network access' },
+  { value: 'workspace-write', label: 'Workspace write', description: 'Edit files inside this workspace without asking' },
+  { value: 'bypass', label: 'Full access', description: 'No sandbox; can touch files outside the workspace', tone: 'danger' },
 ]
 
 export const APPROVAL_OPTIONS: ReadonlyArray<ChoiceOption<ApprovalMode>> = [
-  { value: 'manual', label: 'Ask me', description: 'Review permission requests yourself', icon: <ShieldCheck size={14} /> },
-  { value: 'auto', label: 'Auto review', description: 'Let the reviewer approve permitted actions; ask when uncertain', icon: <Sparkles size={14} /> },
+  { value: 'manual', label: 'Ask me', description: 'Review permission requests yourself' },
+  { value: 'auto', label: 'Auto review', description: 'Let the reviewer approve permitted actions; ask when uncertain' },
 ]
 
 const APPROVAL_SHORT: Record<ApprovalMode, string> = { manual: 'Asks you', auto: 'Auto review' }
@@ -192,13 +191,13 @@ export function SessionControls({
       <>
         <button
           type="button"
-          className={`icon-button header-settings${permission?.tone === 'danger' ? ' danger' : ''}`}
+          className={`text-button header-settings${permission?.tone === 'danger' ? ' danger' : ''}`}
           aria-label={`Session settings: ${AGENT_OPTIONS.find(option => option.value === settings.agentType)?.label ?? ''}, ${permission?.label ?? ''}`}
           title="Agent, access and approvals"
           aria-haspopup="dialog"
           onClick={() => setOpen(true)}
         >
-          <SlidersHorizontal size={16} />
+          Session
         </button>
         {open && (
           <Dialog title="Session settings" description="Who the agent is and what it may do here." onClose={() => setOpen(false)} className="session-settings-dialog" width={440}>
@@ -273,12 +272,11 @@ export function OptionList<T extends string>({ label, value, options, onChange, 
             className={`option-row${option.tone === 'danger' ? ' danger' : ''}`}
             onClick={() => { if (!chosen) onChange(option.value) }}
           >
-            {option.icon && <span className="option-row-icon" aria-hidden>{option.icon}</span>}
             <span className="option-row-text">
               <span className="option-row-label">{option.label}</span>
               {option.description && <span className="option-row-desc">{option.description}</span>}
             </span>
-            <span className="option-row-check" aria-hidden>{chosen && <PenMark kind="done" size={16} />}</span>
+            <span className="option-row-check" aria-hidden>{chosen && <Check size={15} strokeWidth={2} />}</span>
           </button>
         )
       })}

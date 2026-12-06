@@ -1,4 +1,3 @@
-import { RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { errorText } from '../../lib/hooks'
@@ -55,7 +54,7 @@ export function ContextView({ workspace, sessionId, visible }: { workspace: stri
     <div className="wb-view" aria-label="Context">
       <div className="wb-toolbar">
         <span className="wb-toolbar-title">{current?.title ?? 'Context'}</span>
-        <button type="button" className="icon-button small" onClick={() => load()} aria-label="Refresh context" title="Refresh"><RefreshCw size={14} /></button>
+        <button type="button" className="text-button" onClick={() => load()} aria-label="Refresh context">Refresh</button>
       </div>
       <div className="wb-card wb-scroll ctx-view">
         {error && <div className="notice notice-error" role="alert">{error}</div>}
