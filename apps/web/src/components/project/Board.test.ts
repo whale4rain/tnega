@@ -59,9 +59,13 @@ it('answers what needs you first, as work rows, and keeps the dashboard out', ()
   const yours = view.getByRole('region', { name: 'Your turn' })
   expect(yours.querySelectorAll('.work-row.tone-you')).toHaveLength(2)
   expect(within(yours).getByText('Which colour for the button?')).toBeTruthy()
-  // A failure reason takes the danger tone; one mark per row.
+  // A failure reason takes the danger tone; the state is said once per row, as a word, never a mark.
   expect(within(yours).getByText('The build broke').className).toContain('failed')
-  for (const row of view.container.querySelectorAll('.work-row')) expect(row.querySelectorAll('.pen-mark')).toHaveLength(1)
+  for (const row of view.container.querySelectorAll('.work-row')) {
+    expect(row.querySelectorAll('.status-word').length).toBeLessThanOrEqual(1)
+    expect(row.querySelector('svg')).toBeNull()
+  }
+  expect(within(yours).getAllByText('Your turn').length).toBeGreaterThan(0)
   // The step the thread is on, not a segment bar or token count.
   expect(within(view.getByRole('region', { name: 'On it' })).getByText('Write tests')).toBeTruthy()
   expect(view.container.querySelector('.board-steps, .board-progress, .board-chip')).toBeNull()
@@ -82,20 +86,20 @@ it('folds finished work into one line that opens the history by day', () => {
   expect(view.getByText('Thread old')).toBeTruthy()
 })
 
-it('shows an empty Board as a drawn arrow and one sentence', () => {
+it('shows an empty Board as one sentence, with no drawing', () => {
   const view = render(createElement(BoardPanel, { workspace: '/w', state: state([]), seen: {}, onOpenThread: vi.fn() }))
   const empty = view.container.querySelector('.wb-empty')!
-  expect(empty.querySelector('.pen-arrow')).toBeTruthy()
+  expect(empty.querySelector('svg')).toBeNull()
   expect(empty.querySelectorAll('p')).toHaveLength(1)
 })
 
-it('draws a thread card as one work row with a single mark, and tints the open one', () => {
+it('draws a thread card as one work row with a single status word, and tints the open one', () => {
   const onOpen = vi.fn()
   const onReply = vi.fn()
   const view = render(createElement(ThreadCard, { state: state(threads), threadId: 'ask', active: true, onOpen, onReply }))
   const card = view.container.querySelector('.thread-card')!
   expect(card.className).toContain('active')
-  expect(card.querySelectorAll('.pen-mark')).toHaveLength(1)
+  expect([...card.querySelectorAll('.status-word')].map(node => node.textContent)).toEqual(['Your turn'])
   const open = view.getByRole('button', { name: 'Open thread Thread ask: Waiting on you' })
   expect(open.getAttribute('aria-pressed')).toBe('true')
   fireEvent.click(open)

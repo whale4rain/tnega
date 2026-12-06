@@ -1,4 +1,10 @@
-import { ArrowLeft, ArrowRight, Globe, Plus, RotateCw, SquareMousePointer, X } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  Plus,
+  RotateCw,
+  X,
+} from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import {
   browserCommand,
@@ -186,7 +192,7 @@ function TabStrip({ tabs, onSelect, onClose, onNew }: {
         {tabs.map(tab => (
           <div key={tab.id} className={`wb-subtab${tab.active ? ' active' : ''}`} role="tab" aria-selected={tab.active} title={tab.url}>
             <button type="button" className="wb-subtab-main" onClick={() => onSelect(tab.id)}>
-              <Globe size={12} aria-hidden />
+              
               <span>{tab.title || displayUrl(tab.url) || 'New tab'}</span>
             </button>
             <button type="button" className="wb-subtab-close" aria-label={`Close ${tab.title || 'tab'}`} onClick={() => onClose(tab.id)}>
@@ -256,14 +262,12 @@ function Toolbar({ state, pending, loading, picking, onNavigate, onCommand, onPi
       </form>
       <button
         type="button"
-        className={`icon-button small${picking ? ' active' : ''}`}
+        className={`text-button${picking ? ' active' : ''}`}
         aria-label={picking ? 'Cancel picking' : 'Pick an element to chat about'}
         aria-pressed={picking}
         title="Pick an element to chat about"
         onClick={onPick}
-      >
-        <SquareMousePointer size={14} />
-      </button>
+      >Pick</button>
       {loading && <span className="browser-progress" role="progressbar" aria-label="Loading" />}
     </div>
   )
@@ -272,7 +276,7 @@ function Toolbar({ state, pending, loading, picking, onNavigate, onCommand, onPi
 function EmptyPage({ children }: { children?: ReactNode }) {
   return (
     <div className="browser-empty">
-      <Globe size={18} />
+      
       <p>{children ?? 'The agent opens pages here when it checks your frontend. You can browse too.'}</p>
     </div>
   )

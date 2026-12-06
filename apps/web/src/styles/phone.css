@@ -93,12 +93,13 @@ label,
      Workbench and the rest. Nothing else; the folder chip gives way. */
   .conv-header {
     height: 52px;
-    gap: 4px;
-    padding: 0 6px 0 8px;
+    gap: 2px;
+    padding: 0 4px 0 6px;
   }
 
   .app.sidebar-open .header-sidebar-toggle {
-    width: auto;
+    max-width: 120px;
+    padding-inline: 6px;
     margin-right: 0;
     opacity: 1;
     visibility: visible;
@@ -126,29 +127,24 @@ label,
     display: none;
   }
 
+  /* On a phone the Workbench pill keeps its word and drops the count and status (plain.md). */
   .work-pill {
-    width: var(--control-lg);
     height: var(--control-lg);
-    padding: 0;
+    padding: 0 10px;
     justify-content: center;
-    position: relative;
+    font-size: var(--text-sm);
+    font-weight: 500;
   }
 
-  .work-pill:not(.board-pill) > span {
+  /* The header's word buttons sit close so the title keeps room to read. */
+  .conv-header .text-button {
+    padding: 0 6px;
+    font-size: var(--text-sm);
+  }
+
+  .work-pill .work-pill-count,
+  .work-pill > .status-word {
     display: none;
-  }
-
-  /* A project's header names its Board in a word, with what needs you. */
-  .work-pill.board-pill {
-    width: auto;
-    padding: 0 14px;
-  }
-
-  /* The busiest mark rides on the icon's corner instead of beside a word. */
-  .work-pill > .pen-mark {
-    position: absolute;
-    top: -2px;
-    right: -2px;
   }
 
   .header-more {
@@ -367,11 +363,6 @@ label,
   /* Background tasks earn a place in the header only while there are some. */
   .background-jobs.is-empty {
     display: none;
-  }
-
-  .conv-header .header-icon {
-    width: var(--control-lg);
-    height: var(--control-lg);
   }
 
   /* The title is a button (rename): tall enough to tap, still one line. */

@@ -1,4 +1,3 @@
-import { Cpu, Gauge } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { ConfigSnapshot, ModelOption, SessionEffort } from '../lib/types'
 import { Choice, SectionChoice, choiceSection, type ChoiceOption, type ChoiceSection } from './Menu'
@@ -6,9 +5,9 @@ import { ModelManager } from './ModelManager'
 
 export function modelOptions(models: ModelOption[], defaultModelId: string | undefined): Array<ChoiceOption<string>> {
   return [
-    { value: '', label: 'Default model', description: defaultModelId ? `Currently ${defaultModelId}` : 'Use the configured default', icon: <Cpu size={14} /> },
+    { value: '', label: 'Default model', description: defaultModelId ? `Currently ${defaultModelId}` : 'Use the configured default' },
     ...models.map(model => ({ value: model.id, label: model.name || model.id,
-      description: `${model.protocol}${model.contextWindow ? ` · ${Math.round(model.contextWindow / 1000)}k context` : ''}${model.apiKeySet ? '' : ' · no API key'}`, icon: <Cpu size={14} /> })),
+      description: `${model.protocol}${model.contextWindow ? ` · ${Math.round(model.contextWindow / 1000)}k context` : ''}${model.apiKeySet ? '' : ' · no API key'}` })),
   ]
 }
 
@@ -59,7 +58,7 @@ export function ModelPicker({ model, onChange, models, defaultModelId, config, o
     }),
   ]
   return <>
-    <SectionChoice label={label} summary={current?.label ?? 'Default model'} icon={<Cpu size={14} />} sections={sections} disabled={disabled} side={side} align={align} plain={plain} action={{ label: 'Add model…', onSelect: () => setAdding(true) }} />
+    <SectionChoice label={label} summary={current?.label ?? 'Default model'} sections={sections} disabled={disabled} side={side} align={align} plain={plain} action={{ label: 'Add model…', onSelect: () => setAdding(true) }} />
     {adding && <ModelManager config={local ?? config} onClose={() => setAdding(false)} onChanged={next => { setLocal(next); onConfigChanged?.(next) }} onAdded={id => onChange({ model: id })} />}
   </>
 }
@@ -82,5 +81,5 @@ export function EffortChoice({ model, value, onChange, models, defaultModelId, d
   if (!levels.length) return null
   const options = levels.map(level => EFFORT_OPTIONS[level])
   const current = levels.includes(value) ? value : 'default'
-  return <Choice label="Reasoning effort" value={current} options={options} onChange={onChange} disabled={disabled} side={side} align={align} plain icon={<Gauge size={14} />} />
+  return <Choice label="Reasoning effort" value={current} options={options} onChange={onChange} disabled={disabled} side={side} align={align} plain />
 }

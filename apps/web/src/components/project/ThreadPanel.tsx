@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowLeftRight, Check, CheckCheck, ChevronRight, RotateCcw, Square } from 'lucide-react'
+import { Check, ChevronRight } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { errorText } from '../../lib/hooks'
 import { isUnsupported, projectApi } from '../../lib/project-api'
@@ -98,7 +98,7 @@ export function ThreadPanel({
   if (!thread) {
     return (
       <div className="wb-view">
-        <div className="wb-toolbar"><button type="button" className="icon-button small" onClick={onBack} aria-label="Back to the Board"><ArrowLeft size={14} /></button><span className="muted">Thread not found</span></div>
+        <div className="wb-toolbar"><button type="button" className="text-button" onClick={onBack} aria-label="Board (back)">Board</button><span className="muted">Thread not found</span></div>
       </div>
     )
   }
@@ -134,23 +134,21 @@ export function ThreadPanel({
   return (
     <div className="wb-view thread-panel" aria-label={`Thread ${thread.label}`}>
       <div className="wb-toolbar">
-        {onBack && <button type="button" className="icon-button small" onClick={onBack} aria-label="Back to the Board" title="Back to the Board"><ArrowLeft size={14} /></button>}
+        {onBack && <button type="button" className="text-button" onClick={onBack} aria-label="Board (back)">Board</button>}
         <span className="wb-toolbar-title" title={thread.goal}>{thread.label}</span>
         <ThreadStatus state={state} thread={thread} />
         {parentId && onOpenExchange && (
-          <button type="button" className="icon-button small" onClick={() => onOpenExchange(parentId, threadId)}
-            aria-label={`Messages with ${agentLabel(state, parentId)}`} title={`Messages with ${agentLabel(state, parentId)}`}>
-            <ArrowLeftRight size={14} />
-          </button>
+          <button type="button" className="text-button" onClick={() => onOpenExchange(parentId, threadId)}
+            aria-label={`Messages with ${agentLabel(state, parentId)}`} title={`Messages with ${agentLabel(state, parentId)}`}>Messages</button>
         )}
         {working && (
           <button type="button" className="button ghost small" onClick={() => void stop()} title="Stop this thread">
-            <Square size={12} fill="currentColor" /> Stop
+            Stop
           </button>
         )}
         {!working && (current === 'resolved'
-          ? <button type="button" className="button ghost small" onClick={() => void resolve(false)} title="Reopen this thread"><RotateCcw size={12} /> Reopen</button>
-          : <button type="button" className="button ghost small" onClick={() => void resolve(true)} title="You took the result: move it to Resolved"><CheckCheck size={12} /> Resolve</button>)}
+          ? <button type="button" className="button ghost small" onClick={() => void resolve(false)} title="Reopen this thread">Reopen</button>
+          : <button type="button" className="button ghost small" onClick={() => void resolve(true)} title="You took the result: move it to Resolved">Resolve</button>)}
       </div>
       <div className="wb-card wb-flow thread-body">
       <div className="side-scroll" ref={scroller}>

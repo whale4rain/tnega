@@ -1,4 +1,3 @@
-import { MonitorX } from 'lucide-react'
 import { useComputerHint } from '../lib/computer-hint'
 import { InstallNotice } from './InstallNotice'
 
@@ -13,7 +12,6 @@ export function ComputerHint({ enabled }: { enabled: boolean }) {
   if (!visible || !setup) return null
   return (
     <InstallNotice
-      icon={<MonitorX size={16} />}
       command={setup.install.command}
       after={enabled ? 'Run it, then restart tnega.' : 'Run it, then restart tnega, and turn Computer use on under Settings.'}
       about={{ url: setup.install.url, label: 'About cua-driver' }}

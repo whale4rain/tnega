@@ -1,21 +1,5 @@
 import { completionObserver, notifyDesktopWaiting } from '../lib/desktop-completion'
-import {
-  ArrowDown,
-  Copy,
-  Link,
-  ChevronDown,
-  CircleDashed,
-  GitBranch,
-  MoreHorizontal,
-  Pencil,
-  Shrink,
-  Target,
-  Trash2,
-  X,
-  PanelLeft,
-  PanelRightClose,
-  PanelRightOpen,
-} from 'lucide-react'
+import { Check, ChevronDown, MoreHorizontal, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError, streamRun } from '../lib/api'
 import { sessionLink } from '@tnega/client/session-link'
@@ -56,7 +40,7 @@ import { Menu, SHEET_QUERY } from './Menu'
 import { useMediaQuery } from '../lib/panels'
 import { Timeline, type TimelineActions, type TimelineAgent, type TimelineSky } from './Timeline'
 import { QuestionPanel } from './QuestionPanel'
-import { PenMark } from './PenMark'
+import { StatusWord } from './StatusWord'
 import { QueuedMessages, type QueuedMessage } from './QueuedMessages'
 import { BackgroundJobs } from './BackgroundJobs'
 import { LinkContext, type LinkHandlers } from '../lib/links'
@@ -992,9 +976,9 @@ export function Conversation({
     <main className={empty ? 'conversation is-welcome' : 'conversation'}>
       <header className="conv-header">
         {/* Always rendered: it folds away while the sidebar is open, so the title glides instead of jumping. */}
-        <button type="button" className="icon-button header-sidebar-toggle" onClick={onToggleSidebar} aria-label="Show sidebar" title="Show sidebar (Ctrl+B)"
+        <button type="button" className="text-button header-sidebar-toggle" onClick={onToggleSidebar} aria-label="Show sidebar" title="Show sidebar (Ctrl+B)"
           aria-hidden={sidebarOpen || undefined} tabIndex={sidebarOpen ? -1 : undefined}>
-          <PanelLeft size={14} />
+          Sidebar
         </button>
         <div className="conv-title-wrap">
           <div className="conv-title-row">
@@ -1002,7 +986,7 @@ export function Conversation({
           </div>
           <div className="conv-subtitle">
             <span className="conv-folder" title={workspace}>{folderName(workspace)}</span>
-            {summary?.parentSessionId && <span className="conv-tag"><GitBranch size={12} /> fork</span>}
+            {summary?.parentSessionId && <span className="conv-tag">Forked</span>}
             {goal && <GoalPill goal={goal} />}
           </div>
         </div>
@@ -1028,12 +1012,12 @@ export function Conversation({
               className="header-more"
               trigger={<MoreHorizontal size={16} />}
               items={[
-                { key: 'fork', label: 'Fork entire session', icon: <GitBranch size={14} />, onSelect: () => void fork(), disabled: live },
-                { key: 'copy-link', label: 'Copy session link', icon: <Link size={14} />, onSelect: () => copyToClipboard(sessionLink(workspace, summary.id)) },
-                { key: 'copy-id', label: 'Copy session ID', icon: <Copy size={14} />, onSelect: () => copyToClipboard(summary.id) },
-                { key: 'compact', label: 'Compact context', icon: <Shrink size={14} />, onSelect: () => void compact(), disabled: live || entries.length === 0 },
+                { key: 'fork', label: 'Fork entire session', onSelect: () => void fork(), disabled: live },
+                { key: 'copy-link', label: 'Copy session link', onSelect: () => copyToClipboard(sessionLink(workspace, summary.id)) },
+                { key: 'copy-id', label: 'Copy session ID', onSelect: () => copyToClipboard(summary.id) },
+                { key: 'compact', label: 'Compact context', onSelect: () => void compact(), disabled: live || entries.length === 0 },
                 'separator',
-                { key: 'delete', label: 'Delete session', icon: <Trash2 size={14} />, danger: true, onSelect: () => void remove(), disabled: live },
+                { key: 'delete', label: 'Delete session', danger: true, onSelect: () => void remove(), disabled: live },
               ]}
             />
           )}
@@ -1066,8 +1050,7 @@ export function Conversation({
           </LinkContext.Provider>
           {remoteRunning && !streamingHere && (
             <div className="notice notice-info remote-run">
-              <CircleDashed size={14} className="spin-slow" />
-              <span>This session is running elsewhere. Updates appear automatically.</span>
+              <span>This session is running elsewhere<span className="status-dots" aria-hidden /> Updates appear automatically.</span>
             </div>
           )}
         </div>
@@ -1077,7 +1060,7 @@ export function Conversation({
         <div className="conv-column">
           {showJump && (
             <button type="button" className="jump-button" onClick={jump} aria-label="Jump to latest">
-              <ArrowDown size={14} />
+              Latest
             </button>
           )}
           {error && (
@@ -1196,7 +1179,6 @@ function EditableTitle({ value, onSave }: { value: string; onSave: (value: strin
     return (
       <button type="button" className="conv-title editable" onClick={() => { setDraft(value); setEditing(true) }} title="Rename">
         <span>{value}</span>
-        <Pencil size={12} className="edit-hint" />
       </button>
     )
   }
@@ -1223,18 +1205,13 @@ function EditableTitle({ value, onSave }: { value: string; onSave: (value: strin
 function ContextMeter({ context, metrics, usage }: { context: ContextUsage; metrics: SessionMetrics | undefined; usage: UsageTotals | undefined }) {
   const ratio = Math.min(1, Math.max(0, context.ratio))
   const tone = ratio > 0.85 ? 'danger' : ratio > 0.65 ? 'warn' : 'ok'
-  const r = 6
-  const c = 2 * Math.PI * r
   const percent = Math.round(ratio * 100)
   const tokens = usage ?? metrics
   const cost = formatCost(usage?.cost)
   const hitRate = formatRate(usage?.cacheHitRate ?? metrics?.cacheHitRate)
   return (
     <div className={`context-meter tone-${tone}`} tabIndex={0} aria-label={`Context ${percent}% used${cost ? `, ${cost} spent` : ''}`}>
-      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
-        <circle cx="8" cy="8" r={r} className="ring-track" />
-        <circle cx="8" cy="8" r={r} className={`ring-fill tone-${tone}`} strokeDasharray={`${c * ratio} ${c}`} transform="rotate(-90 8 8)" />
-      </svg>
+      <span className="context-percent" aria-hidden>{percent}%</span>
       <div className="context-pop" role="tooltip">
         <div className="context-pop-row"><span>Context</span><strong>{percent}% · {formatTokens(context.tokens)} / {formatTokens(context.limit)}</strong></div>
         {tokens && tokens.responses > 0 && (
@@ -1260,9 +1237,8 @@ function ContextMeter({ context, metrics, usage }: { context: ContextUsage; metr
 }
 
 /**
- * The Workbench toggle (Umbrella conversation header): a pill with the side-panel icon and the
- * word "Workbench", so it reads as "open the panel on the right", then the count of files changed
- * since the last commit and the mark of the busiest state inside. Sunken while the panel is
+ * The Workbench toggle (plain.md): the word "Workbench", then the count of files changed since the
+ * last commit and the status word of the busiest state inside ("Your turn", "Working"). Sunken while the panel is
  * closed, ink while it is open. Ctrl+J does the same from anywhere.
  */
 function WorkPill({ open, count, busiest, onToggle }: {
@@ -1281,9 +1257,8 @@ function WorkPill({ open, count, busiest, onToggle }: {
       aria-pressed={open}
       title={changed ? `${open ? 'Hide' : 'Open'} the Workbench · ${changed} changed ${changed === 1 ? 'file' : 'files'} · Ctrl J` : `${open ? 'Hide' : 'Open'} the Workbench · Ctrl J`}
     >
-      {open ? <PanelRightClose size={15} aria-hidden /> : <PanelRightOpen size={15} aria-hidden />}
       <span>Workbench{changed ? <span className="work-pill-count"> · {changed > 99 ? '99+' : changed}</span> : null}</span>
-      {busiest && <PenMark kind={busiest} size={14} />}
+      {busiest && <StatusWord kind={busiest} />}
     </button>
   )
 }
@@ -1291,7 +1266,7 @@ function WorkPill({ open, count, busiest, onToggle }: {
 function GoalPill({ goal }: { goal: GoalState }) {
   return (
     <span className={`conv-tag goal-${goal.status}`} title={goal.objective}>
-      <Target size={12} /> Goal {goal.status} · round {goal.rounds}/{goal.maxRounds}
+      Goal {goal.status} · round {goal.rounds}/{goal.maxRounds}
     </span>
   )
 }
@@ -1312,14 +1287,14 @@ export function ApprovalCard({ approval, onAnswer }: { approval: Approval; onAns
       }}
     >
       <div className="approval-head">
-        <PenMark kind="you" size={28} />
+        <StatusWord kind="you" />
         <span className="approval-what">{toolName(approval.tool)}{where ? ` · ${where}` : ''}</span>
       </div>
       <p className="approval-ask">
         {approval.grant
-          ? <>The agent wants to <span className="pen-underline">{approval.grant.label}</span></>
+          ? <>The agent wants to <strong>{approval.grant.label}</strong></>
           : <>The agent wants to use <strong>{approval.tool}</strong>{approval.via === 'run_code' ? ' from a CodeMode script' : ''}</>}
-        {outside && <>; it <span className="pen-underline">runs outside the sandbox</span>, with your full access{outside.justification ? `: ${outside.justification}` : '.'}</>}
+        {outside && <>; it <strong>runs outside the sandbox</strong>, with your full access{outside.justification ? `: ${outside.justification}` : '.'}</>}
       </p>
       {approval.reason && (
         <p className="approval-escalation"><strong>The agent flagged a risk</strong>: {approval.reason}</p>
@@ -1389,7 +1364,7 @@ function approvalText(input: string): string {
   return input
 }
 
-/** The plan as a white card: its title and count, one hatched bar, then each step with its mark. */
+/** The plan as a white card: its title and count, one thin bar, then each numbered step. */
 function PlanPanel({ plan, running }: { plan: PlanPayload; running: boolean }) {
   const [open, setOpen] = useState(true)
   const total = plan.items.length
@@ -1406,12 +1381,12 @@ function PlanPanel({ plan, running }: { plan: PlanPayload; running: boolean }) {
       {plan.summary && open && <p className="plan-summary">{plan.summary}</p>}
       {total > 0 && (
         <div className="plan-progress" role="progressbar" aria-label="Plan progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
-          <span className="pen-hatch" style={{ width: `${(done / total) * 100}%` }} />
+          <span className="plan-progress-fill" style={{ width: `${(done / total) * 100}%` }} />
         </div>
       )}
       {open && total > 0 && (
         <ol className="plan-items">
-          {plan.items.map(item => <PlanRow key={item.id} item={item} current={item.id === current} />)}
+          {plan.items.map((item, index) => <PlanRow key={item.id} item={item} index={index} current={item.id === current} />)}
         </ol>
       )}
     </section>
@@ -1424,18 +1399,19 @@ const PLACEHOLDERS: Record<AgentType, string> = {
   general: 'Ask anything…',
 }
 
-function PlanRow({ item, current }: { item: PlanItem; current: boolean }) {
-  const kind = item.status === 'done' ? 'done' : item.status === 'failed' ? 'failed' : current ? 'working' : 'idle'
-  const label = item.status === 'done' ? 'Done' : item.status === 'failed' ? 'Failed' : current ? 'In hand' : undefined
+/** A plan step (plain.md): its number, or a check once done; "Working" or "Failed" as a word at the end. */
+function PlanRow({ item, index, current }: { item: PlanItem; index: number; current: boolean }) {
+  const done = item.status === 'done'
   return (
     <li className={`plan-item status-${current ? 'running' : item.status}`}>
-      <span className="plan-check">
-        <PenMark kind={kind} size={16} label={label} />
+      <span className="plan-check" role="img" aria-label={done ? 'Done' : `Step ${index + 1}`}>
+        {done ? <Check size={14} strokeWidth={2} aria-hidden /> : <span aria-hidden>{index + 1}</span>}
       </span>
-      <span>
+      <span className="plan-item-text">
         {item.title}
         {item.detail && <span className="plan-detail">{item.detail}</span>}
       </span>
+      <StatusWord kind={item.status === 'failed' ? 'failed' : current ? 'working' : 'idle'} />
     </li>
   )
 }

@@ -1,4 +1,3 @@
-import { FolderKanban, FolderPlus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Conversation } from './components/Conversation'
 import type { RunSettings } from './components/Composer'
@@ -606,11 +605,10 @@ export function App() {
         )
         : (
           <main className="welcome">
-            <span className="welcome-icon"><FolderKanban size={26} /></span>
             <h1>Projects</h1>
             <p>Describe an outcome once. A coordinator splits it into parallel threads that share memory and a library, and reports back in one conversation.</p>
             <button type="button" className="button primary large" onClick={() => setNewProject(true)}>
-              <FolderPlus size={14} /> New project
+              New project
             </button>
           </main>
         ))}
@@ -656,7 +654,7 @@ export function App() {
             <h1>Welcome to tnega</h1>
             <p>Pick a folder for the agent to work in. You can switch between workspaces at any time.</p>
             <button type="button" className="button primary large" onClick={() => setDialog('workspace')}>
-              <FolderPlus size={14} /> Open a folder
+              Open a folder
             </button>
           </main>
         )}

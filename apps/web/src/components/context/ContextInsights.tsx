@@ -1,4 +1,4 @@
-import { Search, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { CONTEXT_SERIES, RANGES, filterSessions, parseLocalDate, scaled, seriesColor, share, type SessionSort } from '../../lib/context'
@@ -177,7 +177,7 @@ function Sessions({ sessions, day, onClearDay, onOpen }: {
     <Section title="Sessions" aside={<Toggle label="Sort sessions by" value={sort} options={SORTS} onChange={setSort} />}>
       <div className="ctx-session-filters">
         <label className="ctx-search">
-          <Search size={14} aria-hidden />
+          
           <input type="search" value={query} placeholder="Search titles and last messages" aria-label="Search sessions" onChange={event => setQuery(event.target.value)} />
         </label>
         {threads > 0 && (
