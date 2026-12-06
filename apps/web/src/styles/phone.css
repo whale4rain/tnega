@@ -385,10 +385,26 @@ label,
     opacity: 1;
   }
 
-  /* They sit where the time is; the time gives way, as it does under a pointer. */
-  .session-item:has(.session-more) .session-waited,
-  .work-row.has-actions .work-row-time {
-    visibility: hidden;
+  /* They take their own room at the row's end instead of covering the status word: on a phone
+     the status is what a glance is for. */
+  .session-item .session-button {
+    padding-right: 40px;
+  }
+
+  .session-item:hover .session-button > .status-word,
+  .session-item:focus-within .session-button > .status-word,
+  .session-item:hover .project-marks,
+  .session-item:focus-within .project-marks,
+  .work-row.has-actions .work-row-time,
+  .work-row.has-actions .work-row-status {
+    visibility: visible;
+  }
+
+  .work-row-actions {
+    position: static;
+    flex: none;
+    margin-right: 8px;
+    transform: none;
   }
 
   /* The close of every Workbench tab, not only the active one. */
@@ -432,10 +448,10 @@ label,
     --nav-pill-h: 40px;
   }
 
-  /* Copy, edit, retry under a turn: 40 instead of 32. */
+  /* Copy, Edit, Retry under a turn: 40 tall for a thumb, as wide as their word. */
   .turn-action {
-    width: 40px;
-    height: 40px;
+    min-height: 40px;
+    white-space: nowrap;
   }
 
   /* A project reply's own Reply button floats beside the message on a desk; on a phone that is
@@ -446,9 +462,10 @@ label,
     transform: none;
   }
 
-  .main-message .turn-actions .icon-button.tiny {
-    width: 40px;
-    height: 40px;
+  .main-message .turn-actions .text-button {
+    min-height: 40px;
+    padding: 0 8px;
+    white-space: nowrap;
   }
 
   /* The close on a Workbench tab: 32 to hit, still a small cross. */
