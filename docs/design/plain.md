@@ -101,6 +101,10 @@ Workbench and Settings tabs are words. A count sits after the word in `--text-3`
 
 A tool step reads as a sentence: "Read 2 files, ran a command · 0.9s ›". No tick or tool icon before it; a failed step says "failed" in `--danger` inside the sentence.
 
+## Phones
+
+Plain changes words, not the phone mechanics: below 860 px the layout follows `docs/design/umbrella/phone.md` (sheets, 44 targets, keyboard, Back and swipe, no hover-only controls), which stays current for those rules. A project's header on a phone shows the word "Board" (with what needs you, "Board · 2") in place of "Workbench", because a project opens on its room and the Workbench sheet would cover it.
+
 ## Checklist before a PR
 
 - Every new icon is on the allowed list above; otherwise use a word.

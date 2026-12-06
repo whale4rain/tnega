@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { createPortal } from 'react-dom'
 import { useDismiss } from '../lib/hooks'
 import { useMediaQuery } from '../lib/panels'
+import { useBackLayer } from '../lib/back-layers'
 
 /** At or below this width every menu opens as a sheet from the bottom edge (phone.md). */
 export const SHEET_QUERY = '(max-width: 860px)'
@@ -58,6 +59,7 @@ function Popover({ open, popover, side, align, className, role, label, onKeyDown
 }) {
   const sheet = useMediaQuery(SHEET_QUERY)
   const placed = usePlacement(open, popover, side, sheet)
+  useBackLayer(open, onClose, sheet)
   if (!open) return null
   const list = (
     <div

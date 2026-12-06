@@ -12,6 +12,7 @@ import { desktopBrowser } from './lib/desktop-browser'
 import { browserAvailable, navigateBrowser } from './lib/browser-live'
 import { fileOpenKind, fileUrl } from './lib/file-open'
 import { FileActionsContext, type FileActions } from './components/FileMenu'
+import { SHEET_QUERY } from './components/Menu'
 import { WorkspaceDialog } from './components/WorkspaceDialog'
 import { api, serverApi } from './lib/api'
 import { HostContext, useHost, type Host } from './lib/host'
@@ -20,6 +21,7 @@ import { errorText, folderName, useStoredState, useTheme } from './lib/hooks'
 import { useDisplay } from './lib/display'
 import { isDesktopChrome, useDesktopChrome, windowControlsSide } from './lib/desktop-chrome'
 import { desktopConnections } from './lib/desktop-connections'
+import { noteAppUrl, useBackLayer } from './lib/back-layers'
 import { useHeldWhileClosing, useMediaQuery, usePanelMotion, WORKBENCH_OVERLAY_QUERY } from './lib/panels'
 import { useDesktopUpdates } from './lib/desktop-updates'
 import { UpdatingOverlay } from './components/UpdateButton'
@@ -48,9 +50,16 @@ function projectFromHash(): ProjectRoute | undefined {
   return { id: match[1]!, ...(match[2] ? { threadId: match[2] } : {}) }
 }
 
+/** A phone-width window, where the Workbench is a sheet over everything (SHEET_QUERY). */
+function startsFolded(): boolean {
+  return typeof matchMedia === 'function' && matchMedia(SHEET_QUERY).matches
+}
+
 function setHash(hash: string): void {
   if (location.hash !== hash && !(hash === '' && location.hash === '')) {
-    history.replaceState(null, '', `${location.pathname}${location.search}${hash}`)
+    // Keep the entry's state: an open sheet's Back guard (lib/back-layers.ts) lives there.
+    history.replaceState(history.state, '', `${location.pathname}${location.search}${hash}`)
+    noteAppUrl(location.href)
   }
 }
 
@@ -82,7 +91,9 @@ export function App() {
   // The Workbench: files, changes, terminal and browser, plus documents opened from the conversation.
   const [workbench, setWorkbenchState] = useState<WorkbenchState>(() => {
     try {
-      return restore(JSON.parse(localStorage.getItem('tnega.workbench') ?? 'null'))
+      const saved = restore(JSON.parse(localStorage.getItem('tnega.workbench') ?? 'null'))
+      // On a phone the Workbench covers the screen: a reload opens on the conversation.
+      return startsFolded() ? { ...saved, open: false } : saved
     } catch {
       return restore(null)
     }
@@ -267,7 +278,8 @@ export function App() {
         const linked = sessionFromHash()
         if (linked && !result.sessions.some(s => s.id === linked)) {
           setSelectedId(undefined)
-          history.replaceState(null, '', `${location.pathname}${location.search}`)
+          history.replaceState(history.state, '', `${location.pathname}${location.search}`)
+          noteAppUrl(location.href)
           void noticeDialog(
             'Session not in this folder',
             `${folderName(workspace)} has no session ${linked}. It may belong to another workspace: switch to that folder in the sidebar to open it.`,
@@ -332,6 +344,10 @@ export function App() {
   const openSessionSummary = mode === 'sessions' && selectedId ? sessions.find(session => session.id === selectedId) : undefined
   const openSessionTitle = openSessionSummary?.title
   const openSession = useMemo(() => (selectedId && openSessionTitle !== undefined ? { id: selectedId, title: openSessionTitle } : undefined), [selectedId, openSessionTitle])
+  // On a phone the sidebar and the Workbench are sheets: Back folds them (lib/back-layers.ts).
+  const sheets = useMediaQuery(SHEET_QUERY)
+  useBackLayer(sidebarOpen, () => setSidebarOpen(false), sheets)
+  useBackLayer(workbenchOpen, () => setWorkbench(current => ({ ...current, open: false })), sheets)
   const [workbenchShown, setWorkbenchShown] = useState(workbenchOpen)
   if (workbenchOpen && !workbenchShown) setWorkbenchShown(true)
   const panelsMoving = usePanelMotion(`${sidebarOpen}/${workbenchOpen}`)
@@ -342,7 +358,7 @@ export function App() {
   const [enteredProject, setEnteredProject] = useState<string | undefined>(undefined)
   if (enteredProject !== activeProject) {
     setEnteredProject(activeProject)
-    setWorkbench(current => enterProject(current, activeProject, enteredProject))
+    setWorkbench(current => enterProject(current, activeProject, enteredProject, startsFolded()))
   }
 
   // --- selection mirrors the URL hash so sessions and projects are linkable --

@@ -1,5 +1,8 @@
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useMediaQuery } from '../../lib/panels'
+import { useSwipeClose } from '../../lib/swipe'
+import { SHEET_QUERY } from '../Menu'
 import { useHost } from '../../lib/host'
 import { fileName } from '../../lib/office'
 import { revealInRail } from '../../lib/rail'
@@ -113,8 +116,12 @@ export function Workbench({
     if (strip && tab) revealInRail(strip, tab)
   }, [active, state.docs.length])
 
+  // On a phone the Workbench is a sheet from the bottom: drag it down by its handle or tabs to close.
+  const panel = useRef<HTMLElement>(null)
+  const sheet = useMediaQuery(SHEET_QUERY)
+  useSwipeClose(panel, { direction: 'down', zone: 64, enabled: open && sheet, onClose })
   return (
-    <aside className={`workbench${open ? '' : ' is-closed'}`} aria-label="Workbench" aria-hidden={!open || undefined} inert={!open}>
+    <aside ref={panel} className={`workbench${open ? '' : ' is-closed'}`} aria-label="Workbench" aria-hidden={!open || undefined} inert={!open}>
       <ResizeHandle onResize={onResize} />
       {/* Desktop only (CSS): the title-bar row beside the native window controls. The view on the left
           portals its header actions here, so they sit next to – ☐ ✕ and the tabs get the row below.
