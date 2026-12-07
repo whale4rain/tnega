@@ -48,3 +48,40 @@ it('has no browser button without the Workbench browser', async () => {
   await view.findByText('site/index.html')
   expect(view.queryByRole('button', { name: 'Open in browser' })).toBeNull()
 })
+
+it('marks split as no-file until a file opens, and collapses tree on phones when a file is picked', async () => {
+  vi.spyOn(api, 'fileTree').mockResolvedValue({
+    path: '',
+    entries: [{ name: 'notes.md', path: 'notes.md', type: 'file', size: 30 }],
+  })
+  const originalMatchMedia = window.matchMedia
+  window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+    matches: query === '(max-width: 860px)',
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  }))
+  try {
+    const view = render(createElement(FileActionsContext.Provider, { value: {} },
+      createElement(FilesView, { workspace: '/repo', focus: undefined, onPreview: vi.fn() })))
+    const split = view.container.querySelector('.wb-card.wb-split')
+    expect(split?.classList.contains('no-file')).toBe(true)
+    expect(split?.classList.contains('tree-hidden')).toBe(false)
+
+    fireEvent.click(await view.findByRole('treeitem', { name: 'notes.md' }))
+    expect((await view.findByRole('heading', { name: 'Release notes' })).tagName).toBe('H1')
+    expect(split?.classList.contains('no-file')).toBe(false)
+    expect(split?.classList.contains('tree-hidden')).toBe(true)
+    // Desktop preference in localStorage is untouched.
+    expect(localStorage.getItem('tnega.filesTree')).toBeNull()
+
+    fireEvent.click(view.getByRole('button', { name: 'Show file tree' }))
+    expect(split?.classList.contains('tree-hidden')).toBe(false)
+  } finally {
+    window.matchMedia = originalMatchMedia
+  }
+})

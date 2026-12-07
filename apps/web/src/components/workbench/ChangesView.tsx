@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { errorText } from '../../lib/hooks'
+import { isPhoneViewport } from '../../lib/viewport'
 import type { Focus } from '../../lib/workbench'
 import { workbenchApi, type ChangedFile, type ChangeStatus, type ChangeSummary, type FileDiff } from '../../lib/workbench-api'
 import { EmptyState, Loading } from '../EmptyState'
@@ -42,6 +43,7 @@ export function ChangesView({
   const [error, setError] = useState<string>()
   const [selected, setSelected] = useState<string>()
   const [diff, setDiff] = useState<FileDiff>()
+  const [listHidden, setListHidden] = useState(false)
   const [layout, setLayout] = useState<'unified' | 'split'>(() => localStorage.getItem('tnega.diffLayout') === 'split' ? 'split' : 'unified')
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
@@ -98,6 +100,17 @@ export function ChangesView({
   return (
     <div className="wb-view">
       <div className="wb-toolbar">
+        {files && files.length > 0 && (
+          <button
+            type="button"
+            className="text-button"
+            aria-label={listHidden ? 'Show changed files' : 'Hide changed files'}
+            aria-pressed={!listHidden}
+            onClick={() => setListHidden(hidden => !hidden)}
+          >
+            Files
+          </button>
+        )}
         <span className="wb-toolbar-title">
           {summary?.branch && <span className="wb-chip">{summary.branch}</span>}
           {files && (
@@ -116,7 +129,7 @@ export function ChangesView({
         )}
         <button type="button" className="text-button" aria-label="Refresh changes" onClick={() => void refresh()}>Refresh</button>
       </div>
-      <div className="wb-card wb-split">
+      <div className={`wb-card wb-split${listHidden && files && files.length > 0 ? ' tree-hidden' : ''}`}>
         {error && <div className="notice notice-error wb-notice" role="alert"><span>{error}</span></div>}
         {summary && !summary.git && (
           <EmptyState arrow="left">This folder is not a git repository. Each turn still lists the files it changed in the conversation.</EmptyState>
@@ -127,8 +140,18 @@ export function ChangesView({
         {!summary && !error && <Loading>Reading changes…</Loading>}
         {files && files.length > 0 && (
           <>
-            <nav className="wb-list" aria-label="Changed files">
-              {files.map(file => <ChangeRow key={file.path} file={file} selected={file.path === selected} onSelect={() => setSelected(file.path)} />)}
+            <nav className="wb-list" aria-label="Changed files" hidden={listHidden}>
+              {files.map(file => (
+                <ChangeRow
+                  key={file.path}
+                  file={file}
+                  selected={file.path === selected}
+                  onSelect={() => {
+                    setSelected(file.path)
+                    if (isPhoneViewport()) setListHidden(true)
+                  }}
+                />
+              ))}
               {summary?.truncated && <p className="muted small wb-list-note">Showing the first {files.length} files.</p>}
             </nav>
             <section className="wb-detail">
