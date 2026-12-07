@@ -481,6 +481,30 @@ export function createClient(options: ClientOptions = {}) {
   }
 
   /**
+   * Follow the rest of a session's run after its stream was cut (the server
+   * restarted, a gateway went away): the run's frames from now on if it is
+   * still going, the turn picked up again if its node stopped, or `done` at
+   * once when nothing is left. Frames from before the cut are not repeated.
+   */
+  async function attachRun(
+    workspace: string,
+    id: string,
+    onEvent: (event: StreamEvent) => void,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const response = await doFetch(scoped(`/api/sessions/${id}/attach`, workspace), {
+      method: 'POST',
+      // The server takes API writes only as JSON.
+      headers: { 'x-tnega-client': '1', 'content-type': 'application/json', accept: 'text/event-stream' },
+      body: '{}',
+      signal,
+    })
+    if (!response.ok) throw await errorFrom(response)
+    if (!response.body) throw new ApiError(0, 'stream response has no body')
+    await readSse(response.body, onEvent)
+  }
+
+  /**
    * Ask a side question (`/btw`, the temporary chat) and feed the answer's
    * frames to `onEvent`. Nothing is saved and no run is touched; aborting
    * `signal` stops the answer.
@@ -505,7 +529,7 @@ export function createClient(options: ClientOptions = {}) {
     })
   }
 
-  return { api, call, fetchWorkspaceFile, streamRun, streamSideChat }
+  return { api, call, fetchWorkspaceFile, streamRun, attachRun, streamSideChat }
 }
 
 /** A side question: the turns so far (the question last), and the session it is about. */
