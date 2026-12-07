@@ -102,3 +102,8 @@ export function fixedOrigin(): { x: number; y: number } {
   const box = document.body.getBoundingClientRect()
   return { x: box.left, y: box.top }
 }
+
+/** Matches `SHEET_QUERY` in `components/Menu.tsx` and `@media (max-width: 860px)` in `phone.css`. */
+export function isPhoneViewport(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 860px)').matches
+}

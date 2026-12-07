@@ -180,7 +180,7 @@ try {
       await waitFor(async () => (await page.getByRole('dialog').count()) === 0, 'session settings close')
     })
 
-    await check(`${theme}: the Workbench slides up from the bottom and stacks the tree over the file`, async () => {
+    await check(`${theme}: the Workbench slides up from the bottom, fills with the tree when empty, and separates stacked panes`, async () => {
       await page.getByRole('button', { name: /^Show workbench/ }).tap()
       const workbench = page.getByRole('complementary', { name: 'Workbench' })
       await waitFor(async () => {
@@ -190,6 +190,23 @@ try {
       const box = await onScreen(workbench, 'Workbench')
       assert(Math.round(box.width) === 390 && box.y > 20, `A bottom sheet across the screen: ${JSON.stringify(box)}`)
       await noOverflow(page)
+      // Before any file is open, the tree fills the Workbench card without leaving an empty half.
+      const card = workbench.locator('.wb-card.wb-split')
+      const treePane = workbench.locator('.files-tree-pane')
+      const cardBox = await card.boundingBox()
+      const treeBox = await treePane.boundingBox()
+      assert(cardBox && treeBox && treeBox.height >= cardBox.height - 2, `Empty Files should give full height to tree: ${JSON.stringify({ cardBox, treeBox })}`)
+      // Expand docs/ and open brief.md -> tree collapses on phone so the file gets full height.
+      await workbench.getByRole('treeitem', { name: 'docs' }).tap().catch(() => workbench.locator('.file-tree-row', { hasText: 'docs' }).tap())
+      await workbench.locator('.file-tree-row', { hasText: 'brief.md' }).waitFor()
+      await workbench.locator('.file-tree-row', { hasText: 'brief.md' }).tap()
+      await workbench.getByRole('heading', { name: 'Short writing brief' }).waitFor()
+      assert(await card.evaluate(el => el.classList.contains('tree-hidden')), 'Opening a file on phone collapses tree')
+      // Tapping Tree brings it back with a visible border separating tree and file.
+      await workbench.getByRole('button', { name: 'Show file tree' }).tap()
+      await waitFor(async () => !(await card.evaluate(el => el.classList.contains('tree-hidden'))), 'Tree button expands tree')
+      const divider = await treePane.evaluate(el => getComputedStyle(el).borderBottomWidth)
+      assert(parseFloat(divider) >= 1, `Stacked split should separate panes with a border, got ${divider}`)
       await page.screenshot({ path: resolve(artifacts, `workbench-${theme}.png`) })
       await workbench.getByRole('button', { name: 'Close workbench' }).tap()
     })
@@ -215,6 +232,40 @@ try {
         root.style.removeProperty('--vv-top')
         delete root.dataset.keyboard
       })
+    })
+
+    await check(`${theme}: an empty session wraps starters and keeps hero + composer on screen with keyboard open`, async () => {
+      await page.getByRole('button', { name: 'Show sidebar' }).tap()
+      await page.getByRole('button', { name: 'New session', exact: true }).tap()
+      await page.locator('.welcome-hero').waitFor()
+      await noOverflow(page)
+      const starterClip = await page.locator('.welcome-starters').evaluate(el => el.scrollWidth > el.clientWidth + 1)
+      assert.equal(starterClip, false, 'Welcome starters should wrap cleanly without horizontal clipping')
+      await page.screenshot({ path: resolve(artifacts, `welcome-${theme}.png`) })
+      // Simulate iOS Safari keyboard (420px visible height above keyboard, panned 100px).
+      await page.evaluate(() => {
+        const root = document.documentElement
+        root.style.setProperty('--app-height', '420px')
+        root.style.setProperty('--vv-top', '100px')
+        root.dataset.keyboard = 'open'
+      })
+      await delay(100)
+      const header = await page.locator('.conv-header').boundingBox()
+      const hero = await page.locator('.welcome-hero').boundingBox()
+      const composer = await page.locator('.composer-box').boundingBox()
+      assert(header && hero && composer, 'Header, hero, and composer should all be visible')
+      assert(hero.height > 60 && hero.y >= header.y + header.height - 1, `Hero should stay visible under header: ${JSON.stringify({ header, hero })}`)
+      assert(composer.y >= hero.y + hero.height - 1, `Composer should stay below hero, not pushed into header: ${JSON.stringify({ hero, composer })}`)
+      assert(composer.y + composer.height <= 100 + 420 + 1, `Composer stays above keyboard: ${JSON.stringify(composer)}`)
+      await page.screenshot({ path: resolve(artifacts, `welcome-keyboard-${theme}.png`) })
+      await page.evaluate(() => {
+        const root = document.documentElement
+        root.style.removeProperty('--app-height')
+        root.style.removeProperty('--vv-top')
+        delete root.dataset.keyboard
+      })
+      await page.goto(`${origin}/#session-fixture`)
+      await page.locator('.agent-body').getByText('Done. See', { exact: false }).waitFor()
     })
 
     await check(`${theme}: Back closes the sheet on top instead of leaving the app`, async () => {

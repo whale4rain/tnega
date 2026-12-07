@@ -85,6 +85,7 @@ export async function installFixtures(context) {
       if (path === '/api/sandbox/setup') return json({ mxc: 'unsupported', install: { command: '', url: '' } })
       if (path === '/api/computer/setup') return json({ driver: 'installed', install: { command: '', url: '' } })
       if (path === '/api/workspaces') return json({ workspaces: [workspace] })
+      if (path === '/api/servers') return json({ servers: [] })
       if (path === '/api/sessions') return json({ sessions: [session] })
       if (path === '/api/sessions/session-fixture') return json({ summary: session, events: sessionEvents, surface: sessionEvents,
         context: { tokens: 40, limit: 10000, ratio: 0.004 }, metrics: totals, usage: totals, running: false })

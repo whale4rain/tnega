@@ -430,7 +430,8 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-.wb-split > .files-tree-pane[hidden] {
+.wb-split > .files-tree-pane[hidden],
+.wb-split > .wb-list[hidden] {
   display: none;
 }
 

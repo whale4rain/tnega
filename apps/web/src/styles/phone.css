@@ -106,7 +106,9 @@ label,
   }
 
   .conv-title-wrap {
-    gap: 6px;
+    min-width: 0;
+    flex: 1;
+    gap: 4px;
   }
 
   .conv-title-row {
@@ -119,6 +121,7 @@ label,
 
   .conv-header-actions,
   .header-group {
+    flex: none;
     gap: 0;
     height: auto;
   }
@@ -130,7 +133,7 @@ label,
   /* On a phone the Workbench pill keeps its word and drops the count and status (plain.md). */
   .work-pill {
     height: var(--control-lg);
-    padding: 0 10px;
+    padding: 0 8px;
     justify-content: center;
     font-size: var(--text-sm);
     font-weight: 500;
@@ -138,7 +141,7 @@ label,
 
   /* The header's word buttons sit close so the title keeps room to read. */
   .conv-header .text-button {
-    padding: 0 6px;
+    padding: 0 5px;
     font-size: var(--text-sm);
   }
 
@@ -166,10 +169,32 @@ label,
     padding-bottom: max(10px, env(safe-area-inset-bottom));
   }
 
-  /* With the keyboard up, the home indicator is under it: the composer sits right on the keys. */
+  /* With the keyboard up, the home indicator is under it: the composer sits right on the keys,
+     and an empty session gives its height to the hero and composer instead of starters/recent. */
+  [data-keyboard="open"] .app > main,
+  [data-keyboard="open"] .app.sidebar-closed > main {
+    margin-top: env(safe-area-inset-top);
+  }
+
   [data-keyboard="open"] .conv-dock,
   [data-keyboard="open"] .workbench {
     padding-bottom: 8px;
+  }
+
+  [data-keyboard="open"] .conversation.is-welcome .conv-scroll {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  [data-keyboard="open"] .conversation.is-welcome .conv-dock {
+    flex: 0 0 auto;
+    min-height: 0;
+  }
+
+  [data-keyboard="open"] .conversation.is-welcome .welcome-starters,
+  [data-keyboard="open"] .conversation.is-welcome .welcome-recent {
+    display: none;
   }
 
   [data-keyboard="open"] .menu-popover.is-sheet {
@@ -202,28 +227,43 @@ label,
     max-width: 88%;
   }
 
-  /* Welcome: the greeting a size down so it stays two lines; starters scroll sideways in one row
-     instead of stacking four pills under the composer. */
+  /* Welcome: tighter hero and recent spacing so the composition fits a phone without pushing the
+     hero off-screen, and starters wrap cleanly instead of clipping at the right edge. */
+  .conversation.is-welcome .conv-scroll > .conv-column {
+    padding-bottom: 16px;
+  }
+
+  .welcome-umbrella {
+    width: 52px;
+    height: 52px;
+    border-radius: 15px;
+  }
+
+  .welcome-umbrella svg {
+    width: 40px;
+    height: 40px;
+  }
+
   .welcome-greeting {
+    margin-top: 14px;
     font-size: var(--text-2xl);
   }
 
   .welcome-starters {
-    flex-wrap: nowrap;
-    justify-content: flex-start;
-    overflow-x: auto;
-    margin: 16px -16px 0;
-    padding: 0 16px 4px;
-    scrollbar-width: none;
-  }
-
-  .welcome-starters::-webkit-scrollbar {
-    display: none;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin: 14px 0 0;
+    padding: 0;
   }
 
   .welcome-starter {
     flex: none;
     height: 40px;
+  }
+
+  .welcome-recent {
+    margin-top: 24px;
   }
 
   /* Notices: the sentence takes the row beside its disc and close; the action drops under it
@@ -350,14 +390,47 @@ label,
     flex-basis: 100%;
   }
 
-  /* Files in the Workbench: the tree above the file instead of a column beside it. */
+  .wb-toolbar {
+    flex-wrap: nowrap;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .wb-toolbar > button,
+  .wb-toolbar > .segmented {
+    flex: none;
+  }
+
+  /* Files and Changes in the Workbench: stacked with a hairline divider when both panes are shown. */
   .wb-card.wb-split {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 36%) minmax(0, 1fr);
+    grid-template-rows: minmax(120px, 38%) minmax(0, 1fr);
+  }
+
+  .wb-card.wb-split > .wb-list {
+    padding: 8px;
+    border-bottom: 1px solid var(--border);
   }
 
   .wb-card.wb-split.tree-hidden {
     grid-template-rows: minmax(0, 1fr);
+  }
+
+  .wb-card.wb-split.no-file:not(.tree-hidden) {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .wb-card.wb-split.no-file:not(.tree-hidden) > .wb-detail {
+    display: none;
+  }
+
+  .wb-card.wb-split.no-file:not(.tree-hidden) > .wb-list {
+    border-bottom: none;
+  }
+
+  .files-tree-pane .file-tree-row,
+  .wb-list .change-row {
+    min-height: 40px;
   }
 
   /* Background tasks earn a place in the header only while there are some. */
@@ -368,6 +441,10 @@ label,
   /* The title is a button (rename): tall enough to tap, still one line. */
   .conv-header .conv-title {
     min-height: var(--control-lg);
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 
@@ -432,10 +509,13 @@ label,
     --nav-pill-h: 40px;
   }
 
-  /* Copy, edit, retry under a turn: 40 instead of 32. */
+  /* Copy, edit, retry, fork under a turn: 40 tall, wide enough for words. */
   .turn-action {
-    width: 40px;
+    width: auto;
+    min-width: 40px;
     height: 40px;
+    justify-content: center;
+    white-space: nowrap;
   }
 
   /* A project reply's own Reply button floats beside the message on a desk; on a phone that is

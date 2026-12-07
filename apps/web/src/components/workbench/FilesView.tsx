@@ -5,6 +5,7 @@ import type { Focus } from '../../lib/workbench'
 import { officeKind } from '../../lib/office'
 import { confirmDialog } from '../../lib/dialogs'
 import { fileOpenKind } from '../../lib/file-open'
+import { isPhoneViewport } from '../../lib/viewport'
 import { FileTree, type FileTreeHandle } from '../files/FileTree'
 import { FileActionsContext } from '../FileMenu'
 import { Markdown } from '../Markdown'
@@ -43,7 +44,13 @@ export function FilesView({
   const tree = useRef<FileTreeHandle>(null)
   // The tree stays mounted while hidden so its expanded folders survive.
   const [treeMode, setTreeMode] = useStoredState<'shown' | 'hidden'>('tnega.filesTree', 'shown', ['shown', 'hidden'])
-  const treeHidden = treeMode === 'hidden'
+  const [phoneTreeHidden, setPhoneTreeHidden] = useState(false)
+  const phone = isPhoneViewport()
+  const treeHidden = phone ? phoneTreeHidden : treeMode === 'hidden'
+  const toggleTree = () => {
+    if (isPhoneViewport()) setPhoneTreeHidden(hidden => !hidden)
+    else setTreeMode(treeMode === 'hidden' ? 'shown' : 'hidden')
+  }
   // Rendered or source, remembered on this device for every Markdown file.
   const [markdownView, setMarkdownView] = useStoredState<'preview' | 'source'>('tnega.markdownView', 'preview', ['preview', 'source'])
   const actions = useContext(FileActionsContext)
@@ -64,6 +71,7 @@ export function FilesView({
     }
     setLoading(path)
     setError(undefined)
+    if (isPhoneViewport()) setPhoneTreeHidden(true)
     try {
       const file = await api.readText(workspace, path)
       setOpen({ file, draft: file.content ?? '' })
@@ -113,6 +121,7 @@ export function FilesView({
   useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
 
   const file = open?.file
+  const noFile = !file && !loading && !error
   const kind = file ? fileOpenKind(file.path) : undefined
   const rendered = kind === 'markdown' && markdownView === 'preview'
   const openPage = kind === 'page' && actions.browser && actions.open
@@ -124,7 +133,7 @@ export function FilesView({
           className="text-button"
           aria-label={treeHidden ? 'Show file tree' : 'Hide file tree'}
           aria-pressed={!treeHidden}
-          onClick={() => setTreeMode(treeHidden ? 'shown' : 'hidden')}
+          onClick={toggleTree}
         >
           Tree
         </button>
@@ -148,7 +157,7 @@ export function FilesView({
           </button>
         )}
       </div>
-      <div className={`wb-card wb-split${treeHidden ? ' tree-hidden' : ''}`}>
+      <div className={`wb-card wb-split${treeHidden ? ' tree-hidden' : ''}${noFile ? ' no-file' : ''}`}>
         <nav className="wb-list files-tree-pane" aria-label="Workspace tree" hidden={treeHidden}>
           <FileTree ref={tree} workspace={workspace} selected={file?.path} onOpen={path => void openFile(path)} />
         </nav>

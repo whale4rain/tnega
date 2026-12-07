@@ -13,7 +13,7 @@ Below 860 px the layout changes; the components do not.
 - The header keeps the sidebar button, the title, one **Session settings** button (agent, access and approvals as option lists in a sheet; in `--danger` while access is full), the Workbench pill as a round icon (its busiest mark on the icon's corner), and the round **…**. Background tasks appear only while there are some; the context ring and the folder chip give way.
 - **Menus and choices** open as sheets from the bottom (see [controls.md](controls.md)), **dialogs** too (see [dialogs.md](dialogs.md)).
 - **Notices**: the sentence keeps its row beside the disc and close; the action drops under it.
-- **Files** in the Workbench stack the tree above the file.
+- **Files** in the Workbench stack the tree above the file, separated by a hairline rule when both are visible. When no file is open on a phone, the tree fills the card; picking a file collapses the tree so the file gets the card (tapping **Tree** brings it back). **Changes** stacks the file list over the diff with the same hairline rule and a **Files** toggle.
 - **Settings**: a model row puts its name on its own line; the footer's note sits above its buttons.
 - All of this lives in `styles/phone.css`, loaded last; the 860 is `SHEET_QUERY` in `components/Menu.tsx`.
 
@@ -23,11 +23,11 @@ Every target is at least 44. Buttons become 44 tall (34 on desktop); work rows s
 
 ## Composer
 
-The same two rows above the keyboard, with safe-area padding. Attach and send are 40; the model word shortens first.
+The same two rows above the keyboard, with safe-area padding. Attach and send are 40; the model word shortens first. On an empty session, starter pills wrap cleanly onto rows instead of clipping sideways.
 
 ## Keyboard and the visible screen
 
-The page is the part of the screen a person can see, not the window. iOS keeps the page's height when the keyboard opens and pans it up; Android web views differ. `lib/viewport.ts` reads the visual viewport into `--app-height` (the visible height), `--vv-top` (how far the browser panned) and `data-keyboard="open"`; `phone.css` sizes the body to the first and moves it by the second, so the composer sits right on the keys and the header stays on screen. The body is the containing block of every fixed layer, so sheets and dialogs fit the same part. With the keyboard up, the safe-area padding under the composer goes (the home indicator is under the keys). Pinch zoom leaves everything where it is. The viewport meta asks Android for `interactive-widget=resizes-content`.
+The page is the part of the screen a person can see, not the window. iOS keeps the page's height when the keyboard opens and pans it up; Android web views differ. `lib/viewport.ts` reads the visual viewport into `--app-height` (the visible height), `--vv-top` (how far the browser panned) and `data-keyboard="open"`; `phone.css` sizes the body to the first and moves it by the second, so the composer sits right on the keys and the header stays on screen. The body is the containing block of every fixed layer, so sheets and dialogs fit the same part. With the keyboard up, the safe-area padding under the composer goes (the home indicator is under the keys), and an empty session hides its starters and recent list and shrinks its dock to the composer so the hero is not crushed into the header. Pinch zoom leaves everything where it is. The viewport meta asks Android for `interactive-widget=resizes-content`.
 
 The page itself never scrolls, bounces or pulls to refresh (`overscroll-behavior: none`); only the panels inside it do. Taps show no grey flash and wait for no double-tap zoom.
 
