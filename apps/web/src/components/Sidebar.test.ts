@@ -56,10 +56,11 @@ it('pins every project above workspace groups ordered by their latest session', 
   const pinned = view.getByRole('region', { name: 'Pinned' })
   expect([...pinned.querySelectorAll('.session-title > span:last-child')].map(node => node.textContent)).toEqual(['Project pb', 'Project p1'])
 
-  // Rows carry only a mark and a title; the time is in the tooltip. Projects have an icon, not a dot.
+  // Rows are a title and nothing else when nothing is happening (plain.md): no time, no icon, no dot.
   expect(view.container.querySelector('.session-time')).toBeNull()
   expect(pinned.querySelector('.session-dot')).toBeNull()
-  expect(pinned.querySelectorAll('.project-icon')).toHaveLength(2)
+  expect(pinned.querySelector('.project-icon')).toBeNull()
+  expect(pinned.querySelectorAll('.status-word')).toHaveLength(0)
   // The workspace with the newest session comes first; groups hold sessions only.
   const groups = view.container.querySelectorAll('.workspace-group')
   expect([...groups].map(group => group.querySelector('.workspace-name')?.textContent)).toEqual(['b', 'a'])
@@ -82,7 +83,9 @@ it('starts a new session in the default folder and names it plainly', () => {
   expect(props.onNewSession).toHaveBeenCalledWith('/home/.tnega/scratch')
   expect(view.getByText('No folder')).toBeTruthy()
   // The default folder can't be removed from the list.
-  expect(view.queryByRole('button', { name: 'No folder options' })).toBeNull()
+  fireEvent.click(view.getByRole('button', { name: 'No folder options' }))
+  expect(view.getByRole('menuitem', { name: 'New project' })).toBeTruthy()
+  expect(view.queryByRole('menuitem', { name: 'Remove from list' })).toBeNull()
 })
 
 it('remembers collapsed workspaces and keeps archived projects behind "archived"', async () => {
@@ -130,7 +133,7 @@ it('collapses Pinned, shows a few projects before "more", and archives or delete
   expect(JSON.parse(localStorage.getItem('tnega.sidebar.collapsed') ?? '[]')).toEqual(['\0pinned'])
 })
 
-it('turns a session row\'s dot into a light that says what needs you', async () => {
+it('ends a session row with a word that says what needs you', async () => {
   vi.spyOn(api, 'sessions').mockResolvedValue({ sessions: [] })
   vi.spyOn(projectApi, 'list').mockResolvedValue({ projects: [] })
   const sessions: SessionSummary[] = [
@@ -139,14 +142,14 @@ it('turns a session row\'s dot into a light that says what needs you', async () 
     { ...session('rest', '/a', 1) },
   ]
   const { view } = renderSidebar({ sessions })
-  const mark = (title: string) => view.getByText(title).closest('.session-item')!.querySelector('.session-mark .status-light')!
+  const word = (title: string) => view.getByText(title).closest('.session-item')!.querySelector('.status-word')
 
-  expect(mark('Session busy').className).toContain('light-working')
+  expect(word('Session busy')?.textContent).toBe('Working')
   // An approval card outranks the run it pauses.
-  expect(mark('Session ask').className).toContain('light-waiting')
-  expect(mark('Session ask').getAttribute('aria-label')).toBe('Waiting on you')
-  expect(mark('Session rest').className).toContain('light-idle')
-  expect(view.container.querySelector('.session-dot')).toBeNull()
+  expect(word('Session ask')?.textContent).toBe('Your turn')
+  // Nothing happening: no word, no mark.
+  expect(word('Session rest')).toBeNull()
+  expect(view.container.querySelector('.session-dot, .status-light, .pen-mark')).toBeNull()
 })
 
 it('marks where a project\'s pull requests stand', () => {
@@ -195,7 +198,7 @@ it('starts with one New session pill; the + holds New project, Temporary chat an
   expect(props.onNewSession).toHaveBeenCalledWith('/scratch')
 })
 
-it('puts sessions that wait on you first, in Your turn, with how long they have waited', async () => {
+it('puts sessions that wait on you first, in Your turn, with how long they have waited in the tooltip', async () => {
   vi.spyOn(api, 'sessions').mockResolvedValue({ sessions: [] })
   vi.spyOn(projectApi, 'list').mockResolvedValue({ projects: [] })
   const now = Date.now()
@@ -207,7 +210,8 @@ it('puts sessions that wait on you first, in Your turn, with how long they have 
   const list = view.container.querySelector('.session-list')!
   expect(list.firstElementChild).toBe(yours)
   expect(yours.textContent).toContain('Session ask')
-  expect(yours.querySelector('.session-waited')?.textContent).toBe('2h')
+  expect(yours.querySelector('.status-word')?.textContent).toBe('Your turn')
+  expect(yours.querySelector('.status-word')?.getAttribute('title')).toBe('Waiting on you for 2h')
   // It moves out of its folder's group: one row per session.
   expect(view.getAllByText('Session ask')).toHaveLength(1)
   fireEvent.click(view.getByText('Session ask'))
@@ -376,4 +380,44 @@ it('copies a session link the agent can read, or the bare id, from the session m
   } finally {
     vi.unstubAllGlobals()
   }
+})
+
+it('lists a linked server\'s workspaces with the server\'s name and says when it is away', async () => {
+  const remote = '@s1:/home/ada/app'
+  vi.spyOn(api, 'sessions').mockImplementation(async path => ({ sessions: path === remote ? [session('r1', remote, 7)] : [] }))
+  vi.spyOn(projectApi, 'list').mockResolvedValue({ projects: [] })
+  const onOpenServers = vi.fn()
+  const { props, view } = renderSidebar({
+    workspaces: ['/a', remote],
+    projects: [],
+    onOpenServers,
+    sources: [
+      { server: { id: 's1', label: 'Lab', url: 'https://lab.example', signIn: true, signedIn: true }, state: 'away', workspaces: [remote], error: 'timed out' },
+      { server: { id: 's2', label: 'Office', url: 'https://office.example', signIn: true, signedIn: false }, state: 'signed-out', workspaces: [] },
+    ],
+  })
+  expect(await view.findByText('Session r1')).toBeTruthy()
+  const group = view.getByRole('button', { name: 'app on Lab, offline' })
+  expect(group.textContent).toContain('Lab · offline')
+  expect(group.getAttribute('title')).toBe('Lab: /home/ada/app (timed out)')
+  // A server's folder is not removed from here; this computer's folder still is.
+  expect(view.getByRole('button', { name: 'New session in app on Lab' })).toBeTruthy()
+  fireEvent.click(view.getByText('Session r1'))
+  expect(props.onSelectSession).toHaveBeenCalledWith(remote, 'r1')
+  // A server with nothing to list says why and offers the sign-in.
+  expect(view.getByText('Office')).toBeTruthy()
+  fireEvent.click(view.getByRole('button', { name: 'Sign in to Office' }))
+  expect(onOpenServers).toHaveBeenCalled()
+})
+
+it('says a server is away instead of showing its group as empty', async () => {
+  const remote = '@s1:/home/ada'
+  vi.spyOn(api, 'sessions').mockRejectedValue(new Error('unreachable'))
+  vi.spyOn(projectApi, 'list').mockResolvedValue({ projects: [] })
+  const { view } = renderSidebar({
+    workspaces: ['/a', remote],
+    projects: [],
+    sources: [{ server: { id: 's1', label: 'Lab', url: 'https://lab.example', signIn: true, signedIn: true }, state: 'away', workspaces: [remote] }],
+  })
+  expect(await view.findByText("Can't reach Lab right now.")).toBeTruthy()
 })

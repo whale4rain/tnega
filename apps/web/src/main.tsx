@@ -6,6 +6,8 @@ import { ConfirmHost } from './components/ConfirmHost'
 import { TooltipHost } from './components/TooltipHost'
 import { DeskApp } from './components/desk/DeskApp'
 import { deskRouteFromHash } from './components/desk/model'
+import { trackViewport } from './lib/viewport'
+import { dropStaleGuard } from './lib/back-layers'
 // Faces are bundled so desktop, Web and every OS render the same type (tnega-design §6.1): Geist for Latin,
 // Noto Sans SC for Chinese (its unicode-range files load only when CJK text appears), JetBrains Mono for code.
 // Titles (--font-display) are Geist at 700 too (Umbrella, §6.1): no separate display face.
@@ -32,6 +34,11 @@ function Root() {
   const desk = deskRouteFromHash(hash)
   return desk ? <DeskApp route={desk} /> : <App />
 }
+
+// Phones: the visible height and the keyboard, for styles/phone.css (lib/viewport.ts).
+trackViewport(document.documentElement)
+// A reload with a sheet open: its Back step is stale (lib/back-layers.ts).
+dropStaleGuard()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -1,14 +1,4 @@
-import {
-  MoreHorizontal,
-  PanelLeft,
-  PanelRight,
-  PanelRightClose,
-  Pause,
-  Settings2,
-  WifiOff,
-  CornerUpLeft,
-  X,
-} from 'lucide-react'
+import { MoreHorizontal, X } from 'lucide-react'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { errorText } from '../../lib/hooks'
@@ -44,7 +34,8 @@ import { PromptBox } from '../Composer'
 import { ApprovalCard } from '../Conversation'
 import { BackgroundJobs } from '../BackgroundJobs'
 import { Markdown } from '../Markdown'
-import { Menu } from '../Menu'
+import { Menu, SHEET_QUERY } from '../Menu'
+import { useMediaQuery } from '../../lib/panels'
 import { ArtifactCards, ArtifactContext, ArtifactDialog } from './Artifacts'
 import { BoardPanel } from './Board'
 import { LibraryPanel, SettingsPanel } from './ProjectPanels'
@@ -269,6 +260,7 @@ export function ProjectView({
     if (loadedRef.current) onChanged()
     loadedRef.current = true
   }, [needs, live, onChanged])
+  const narrow = useMediaQuery(SHEET_QUERY)
   const routineCount = state?.routines.filter(routine => routine.data.enabled).length ?? 0
   useEffect(() => {
     onPanelTabs([
@@ -423,46 +415,59 @@ export function ProjectView({
       <main className="conversation project-main">
         <header className="conv-header">
           {/* Always rendered: it folds away while the sidebar is open, so the title glides instead of jumping. */}
-          <button type="button" className="icon-button header-sidebar-toggle" onClick={onToggleSidebar} aria-label="Show sidebar" title="Show sidebar (Ctrl+B)"
+          <button type="button" className="text-button header-sidebar-toggle" onClick={onToggleSidebar} aria-label="Show sidebar" title="Show sidebar (Ctrl+B)"
             aria-hidden={sidebarOpen || undefined} tabIndex={sidebarOpen ? -1 : undefined}>
-            <PanelLeft size={14} />
+            Sidebar
           </button>
           <div className="conv-title-wrap">
             <h1 className="conv-title"><span>{state.project.name}</span></h1>
             <div className="conv-subtitle">
               {state.project.archived && <span className="conv-tag">Archived</span>}
               {working > 0 && <span className="conv-workspace">{working} thread{working === 1 ? '' : 's'} working</span>}
-              {!connected && <span className="conv-workspace"><WifiOff size={12} /> Reconnecting…</span>}
+              {!connected && <span className="conv-workspace">Reconnecting…</span>}
             </div>
           </div>
           {inTitleBar(titleSlot, <div className="conv-header-actions">
             <BackgroundJobs workspace={workspace} onOpenBrowser={() => onWorkbench(current => openTool(current, 'browser'))} />
             <button
               type="button"
-              className="icon-button"
+              className="text-button header-word"
               aria-label="Project settings"
               title="Project settings: instructions, memory, models"
               onClick={() => onWorkbench(current => openDoc(current, { kind: 'settings', label: 'Settings' }))}
             >
-              <Settings2 size={14} />
+              Settings
             </button>
             <Menu
               label="Project actions"
               align="end"
               trigger={<MoreHorizontal size={14} />}
               items={[
-                { key: 'pause', label: state.project.paused ? 'Resume project' : 'Pause all work', icon: <Pause size={14} />, onSelect: () => void pause() },
+                { key: 'pause', label: state.project.paused ? 'Resume project' : 'Pause all work', onSelect: () => void pause() },
               ]}
             />
-            <button
-              type="button"
-              className="icon-button"
-              onClick={() => onWorkbench(toggle)}
-              aria-label={workbench.open ? 'Hide panel' : 'Show panel'}
-              title={workbench.open ? 'Hide panel (Ctrl+J)' : 'Show panel (Ctrl+J)'}
-            >
-              {workbench.open ? <PanelRightClose size={14} /> : <PanelRight size={14} />}
-            </button>
+            {narrow ? (
+              // A phone opens on the room; the Board is one word away, with what needs you.
+              <button
+                type="button"
+                className="text-button header-word board-word"
+                onClick={() => onWorkbench(current => select(current, BOARD_KEY))}
+                aria-label={needs ? `Open the Board, ${needs} need${needs === 1 ? 's' : ''} you` : live ? `Open the Board, ${live} working` : 'Open the Board'}
+              >
+                {needs || live ? `Board · ${needs || live}` : 'Board'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="text-button header-word"
+                onClick={() => onWorkbench(toggle)}
+                aria-label={workbench.open ? 'Hide workbench' : 'Show workbench'}
+                aria-pressed={workbench.open}
+                title={workbench.open ? 'Hide the Workbench (Ctrl+J)' : 'Open the Workbench (Ctrl+J)'}
+              >
+                Workbench
+              </button>
+            )}
           </div>)}
         </header>
 
@@ -497,7 +502,7 @@ export function ProjectView({
             ))}
             {replyTarget && (
               <div className="reply-bar">
-                <CornerUpLeft size={14} />
+                
                 <span className="reply-bar-text">
                   Replying to <strong>{replyTarget.label}</strong>
                   <span className="reply-bar-excerpt">{replyTarget.excerpt}</span>
@@ -626,7 +631,7 @@ function Room({
             day,
             <Run key={entry.id} side="user" at={entry.at}>
               {entry.items.map(item => (
-                <div key={item.id} className="room-bubble reactable">
+                <div key={item.id} className="room-bubble reactable" tabIndex={-1}>
                   <div id={`msg-${item.id}`} className="room-message">
                     {item.replyTo.map(ref => <ReplyChip key={ref.id} reply={ref} onJump={handlers.onJump} />)}
                     <Markdown text={item.text} breaks />
@@ -644,7 +649,7 @@ function Room({
               switch (item.kind) {
                 case 'coordinator':
                   return (
-                    <div key={item.id} id={`msg-${item.id}`} className="room-message main-message reactable">
+                    <div key={item.id} id={`msg-${item.id}`} className="room-message main-message reactable" tabIndex={-1}>
                       {item.replyTo.map(ref => <ReplyChip key={ref.id} reply={ref} onJump={handlers.onJump} />)}
                       {item.text.trim() && <Markdown text={item.text} />}
                       <ArtifactCards workspace={workspace} projectId={state.project.id} artifacts={artifactsFor(state, item.refs)} />
@@ -652,12 +657,12 @@ function Room({
                       <div className="turn-actions">
                         <button
                           type="button"
-                          className="icon-button tiny"
+                          className="text-button tiny"
                           aria-label="Reply to this message"
-                          title="Reply"
+                          title="Reply to this message"
                           onClick={() => handlers.onReply({ id: item.id, who: 'coordinator', label: 'Coordinator', agentId: state.coordinatorId, excerpt: plainPreview(item.text, 110), inMain: true })}
                         >
-                          <CornerUpLeft size={14} />
+                          Reply
                         </button>
                       </div>
                     </div>
@@ -688,7 +693,7 @@ export function ReplyChip({ reply, onJump, align = 'start' }: { reply: ReplyRef;
       onClick={() => onJump(reply)}
       title={reply.inMain ? 'Jump to message' : reply.threadId ? 'Open thread' : undefined}
     >
-      <CornerUpLeft size={12} className="reply-chip-arrow" />
+      
       <span className="reply-chip-label">{reply.label}</span>
       <span className="reply-chip-text">{reply.excerpt}</span>
     </button>

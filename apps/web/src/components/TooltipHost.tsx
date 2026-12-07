@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { fixedOrigin } from '../lib/viewport'
 
 /** How long a pointer rests on a control before its tooltip shows (controls.md). */
 export const TOOLTIP_DELAY_MS = 500
@@ -151,7 +152,8 @@ function TooltipBubble({ tip }: { tip: Tip }) {
     const left = Math.min(Math.max(EDGE, center - box.width / 2), window.innerWidth - EDGE - box.width)
     const below = tip.rect.bottom + GAP
     const top = below + box.height > window.innerHeight - EDGE ? tip.rect.top - GAP - box.height : below
-    setPlace({ left: Math.round(left), top: Math.round(top) })
+    const origin = fixedOrigin()
+    setPlace({ left: Math.round(left - origin.x), top: Math.round(top - origin.y) })
   }, [tip])
   return (
     <div

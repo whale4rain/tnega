@@ -1,4 +1,3 @@
-import { ArrowUp, Folder, FolderPlus, FolderSearch } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { api, desktopFolderDialog } from '../lib/api'
 import { runsServer, useAccount } from '../lib/account'
@@ -88,7 +87,7 @@ export function WorkspaceDialog({ onClose, onAdded }: { onClose: () => void; onA
           />
           {choice === 'dialog' && (
             <button type="button" className="button secondary" aria-label="Browse for a folder" onClick={() => void browse()}>
-              <FolderSearch size={14} aria-hidden /> Browse…
+              Browse…
             </button>
           )}
         </span>
@@ -164,12 +163,12 @@ export function FolderBrowser({ root, maxDepth, onSelect }: {
   return (
     <div className="folder-browser">
       <div className="folder-browser-bar">
-        <button type="button" className="icon-button small" aria-label="Up one folder" title="Up one folder" disabled={!canGoUp} onClick={() => listing?.parent && void show(listing.parent)}>
-          <ArrowUp size={14} aria-hidden />
+        <button type="button" className="text-button" aria-label="Up one folder" disabled={!canGoUp} onClick={() => listing?.parent && void show(listing.parent)}>
+          Up
         </button>
         <span className="folder-browser-path" title={listing?.path}>{listing?.path ?? 'Loading…'}</span>
         <button type="button" className="button ghost small" aria-label="New folder" disabled={!listing || atLimit} onClick={() => setNaming(true)}>
-          <FolderPlus size={14} aria-hidden /> New folder
+          New folder
         </button>
       </div>
       {naming && (
@@ -191,7 +190,7 @@ export function FolderBrowser({ root, maxDepth, onSelect }: {
               aria-label={`Open folder ${folder.name}`}
               onClick={() => void show(folder.path)}
             >
-              <Folder size={15} aria-hidden />
+              
               <span className="folder-name">{folder.name}</span>
             </button>
           </li>

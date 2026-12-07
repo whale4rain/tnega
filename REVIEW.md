@@ -101,7 +101,7 @@ guide:
   density tokens. A colour change covers every palette in both light and dark.
 - Reuse the existing components and classes listed in design guide §8
   (`.button` variants, `Menu`, `Dialog`, `confirmDialog`, `.notice`,
-  `.empty-state`, `StatusLight`, ...) instead of a new visual style.
+  `.empty-state`, `StatusWord`, ...) instead of a new visual style.
   `window.confirm` is a finding.
 - New file, change, terminal, browser or document views go into the
   Workbench as a tool or document tab, not a new drawer.

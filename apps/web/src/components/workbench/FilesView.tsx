@@ -1,4 +1,3 @@
-import { Code, Eye, Globe, PanelLeftClose, PanelLeftOpen, RefreshCw, Save } from 'lucide-react'
 import { Suspense, lazy, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { api, ApiError, type TextFile } from '../../lib/api'
 import { errorText, folderName, useStoredState } from '../../lib/hooks'
@@ -122,13 +121,12 @@ export function FilesView({
       <div className="wb-toolbar">
         <button
           type="button"
-          className="icon-button small"
+          className="text-button"
           aria-label={treeHidden ? 'Show file tree' : 'Hide file tree'}
           aria-pressed={!treeHidden}
-          title={treeHidden ? 'Show file tree' : 'Hide file tree'}
           onClick={() => setTreeMode(treeHidden ? 'shown' : 'hidden')}
         >
-          {treeHidden ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
+          Tree
         </button>
         <span className="wb-toolbar-title mono" title={file?.path ?? workspace}>
           {file ? file.path : folderName(workspace)}
@@ -136,21 +134,17 @@ export function FilesView({
         </span>
         {kind === 'markdown' && file?.content !== undefined && (
           <div className="segmented small" role="radiogroup" aria-label="Markdown view">
-            <button type="button" role="radio" aria-checked={rendered} className={rendered ? 'active' : ''} aria-label="Preview" title="Preview" onClick={() => setMarkdownView('preview')}><Eye size={14} /></button>
-            <button type="button" role="radio" aria-checked={!rendered} className={rendered ? '' : 'active'} aria-label="Source" title="Source" onClick={() => setMarkdownView('source')}><Code size={14} /></button>
+            <button type="button" role="radio" aria-checked={rendered} className={rendered ? 'active' : ''} aria-label="Preview" onClick={() => setMarkdownView('preview')}>Preview</button>
+            <button type="button" role="radio" aria-checked={!rendered} className={rendered ? '' : 'active'} aria-label="Source" onClick={() => setMarkdownView('source')}>Source</button>
           </div>
         )}
         {openPage && file && (
-          <button type="button" className="icon-button small" aria-label="Open in browser" title="Open in browser" onClick={() => actions.open?.(file.path)}>
-            <Globe size={14} />
-          </button>
+          <button type="button" className="text-button" aria-label="Open in browser" onClick={() => actions.open?.(file.path)}>Open</button>
         )}
-        <button type="button" className="icon-button small" aria-label="Reload from disk" title="Reload from disk" onClick={() => file ? void reload() : tree.current?.refresh()}>
-          <RefreshCw size={14} />
-        </button>
+        <button type="button" className="text-button" aria-label="Reload from disk" onClick={() => file ? void reload() : tree.current?.refresh()}>Reload</button>
         {file?.content !== undefined && (
           <button type="button" className="button primary small" disabled={!dirty || saving} onClick={() => void save()} title="Save (Ctrl+S)">
-            <Save size={12} />{saving ? 'Saving…' : 'Save'}
+            {saving ? 'Saving…' : 'Save'}
           </button>
         )}
       </div>

@@ -68,6 +68,7 @@
     "@tnega/server-admin": "workspace:*",
     "@tnega/session": "workspace:*",
     "@tnega/session-store-jsonl": "workspace:*",
+    "@tnega/server-links": "workspace:*",
     "@tnega/session-store-pg": "workspace:*",
     "@tnega/spill-local": "workspace:*",
     "@tnega/tool-browser": "workspace:*",

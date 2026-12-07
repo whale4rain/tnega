@@ -21,6 +21,12 @@ _Avoid_: conversation file, chat log
 一个绝对路径目录；会话归属于它，工具在它的边界内读写项目文件和产物。
 _Avoid_: project, repo
 
+**Linked Server（关联服务器）**:
+本机宿主登录并保存了设备 token 的一台 tnega 服务器（`@tnega/server-links`）。它的
+Workspace 在页面里写作 `@<server id>:<服务器上的路径>`，与本机的 Workspace 同列；请求经本机宿主
+`/api/remote/<id>/` 转发，token 不进页面。
+_Avoid_: remote、connection（Connection 指桌面端整窗切换到某台服务器）
+
 **Fork**:
 复制一个 Session 的事件日志得到的新 Session，二者此后独立演进。
 _Avoid_: duplicate, clone

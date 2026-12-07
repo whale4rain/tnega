@@ -1,41 +1,21 @@
-import {
-  Archive,
-  ArchiveRestore,
-  Check,
-  ChevronRight,
-  Copy,
-  FolderKanban,
-  FolderPlus,
-  GitBranch,
-  Inbox,
-  Link,
-  Moon,
-  ListChecks,
-  MessageCircleDashed,
-  MoreHorizontal,
-  PanelLeftClose,
-  Plus,
-  Search,
-  Settings,
-  SquarePen,
-  Sun,
-  Trash2,
-  X,
-} from 'lucide-react'
+import { Check, ChevronRight, MoreHorizontal, X } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useMediaQuery } from '../lib/panels'
+import { useSwipeClose } from '../lib/swipe'
 import { PullRequestMark } from './PullRequestMark'
 import { api } from '../lib/api'
 import { useHost } from '../lib/host'
 import { sessionLink } from '@tnega/client/session-link'
 import { copyToClipboard, folderName, relativeTime, useScrollFade, type ThemePreference } from '../lib/hooks'
 import { projectApi } from '../lib/project-api'
-import { projectLight, type LightTone } from '../lib/project-model'
-import { StatusLight } from './StatusLight'
+import { projectLight } from '../lib/project-model'
+import { STATUS_WORD, StatusWord, TONE_STATUS, type StatusKind } from './StatusWord'
 import type { ProjectRecord } from '../lib/project-types'
 import type { SessionSearchHit, SessionSummary } from '../lib/types'
-import { Menu } from './Menu'
+import { Menu, SHEET_QUERY } from './Menu'
 import { UpdateButton } from './UpdateButton'
 import type { DesktopUpdates } from '../lib/desktop-updates'
+import { sourceOf, stateText, type ServerSource } from '../lib/servers'
 
 /** Sessions shown per workspace, and projects under Pinned, before "N more". */
 /** The shortcut that focuses search, as this platform writes it. */
@@ -122,6 +102,8 @@ export function Sidebar({
   onCollapse,
   updates,
   open = true,
+  sources = [],
+  onOpenServers,
 }: {
   workspaces: string[]
   /** Where a new session starts when no folder is chosen; listed with the others. */
@@ -168,6 +150,10 @@ export function Sidebar({
    * rebuild: its search, scroll and expanded groups survive, and reopening refreshes in place.
    */
   open?: boolean
+  /** Linked servers; their workspaces are in `workspaces` (`@id:/path`) and their groups name the server. */
+  sources?: readonly ServerSource[]
+  /** Where to sign in to a linked server or link one: Settings → Servers. */
+  onOpenServers?: () => void
 }) {
   const host = useHost()
   const [query, setQuery] = useState('')
@@ -400,46 +386,46 @@ export function Sidebar({
   const sessionList = useRef<HTMLElement>(null)
   useScrollFade(sessionList, 'bottom')
 
+  // On a phone the sidebar is a sheet from the left: swipe it back to close (lib/swipe.ts).
+  const panel = useRef<HTMLElement>(null)
+  const sheet = useMediaQuery(SHEET_QUERY)
+  useSwipeClose(panel, { direction: 'left', enabled: open && sheet, onClose: onCollapse })
   return (
-    <aside className={`sidebar${open ? '' : ' is-closed'}`} aria-label="Workspaces" aria-hidden={!open || undefined} inert={!open}>
+    <aside ref={panel} className={`sidebar${open ? '' : ' is-closed'}`} aria-label="Workspaces" aria-hidden={!open || undefined} inert={!open}>
       <div className="sidebar-top">
         <div className="brand">
           <span className="brand-mark disc" aria-hidden />
           <span className="brand-name">tnega</span>
         </div>
         <span className="sidebar-top-actions">
-          <button type="button" className="icon-button" onClick={onCollapse} aria-label="Hide sidebar" title="Hide sidebar (Ctrl+B)">
-            <PanelLeftClose size={14} />
+          <button type="button" className="text-button" onClick={onCollapse} aria-label="Hide sidebar" title="Hide sidebar (Ctrl+B)">
+            Hide
           </button>
         </span>
       </div>
 
       <div className="sidebar-start">
         <button type="button" className="sidebar-new" onClick={() => { if (newTarget) onNewSession(newSessionTarget ?? newTarget) }} disabled={!newTarget} title="New session (Ctrl+Shift+O)">
-          <SquarePen size={16} aria-hidden />
           <span>New session</span>
         </button>
         {host.features.desk && (
-          <a className="sidebar-plus" href="#desk" aria-label="Open the Desk" title="Desk: work tnega heard and took on for you">
-            <Inbox size={16} aria-hidden />
-          </a>
+          <a className="sidebar-plus text-button" href="#desk" title="Desk: work tnega heard and took on for you">Desk</a>
         )}
         <Menu
           label="More ways to start"
           align="end"
-          className="sidebar-plus"
-          trigger={<Plus size={18} />}
+          className="sidebar-plus text-button"
+          trigger="More"
           items={[
-            { key: 'project', label: 'New project', icon: <FolderKanban size={14} />, disabled: !newTarget, onSelect: () => { if (newTarget) onNewProject(newTarget) } },
-            ...(onTemporaryChat ? [{ key: 'temporary', label: 'Temporary chat', icon: <MessageCircleDashed size={14} />, onSelect: onTemporaryChat }] : []),
+            { key: 'project', label: 'New project', disabled: !newTarget, onSelect: () => { if (newTarget) onNewProject(newTarget) } },
+            ...(onTemporaryChat ? [{ key: 'temporary', label: 'Temporary chat', onSelect: onTemporaryChat }] : []),
             'separator' as const,
-            { key: 'folder', label: 'Open a folder…', icon: <FolderPlus size={14} />, onSelect: onAddWorkspace },
+            { key: 'folder', label: 'Open a folder…', onSelect: onAddWorkspace },
           ]}
         />
       </div>
 
       <label className="sidebar-search">
-        <Search size={16} aria-hidden />
         <input
           ref={searchBox}
           value={query}
@@ -524,7 +510,8 @@ export function Sidebar({
             key={path}
             path={path}
             label={path === defaultWorkspace ? 'No folder' : undefined}
-            removable={path !== defaultWorkspace}
+            server={sourceOf(sources, path)}
+            removable={path !== defaultWorkspace && !sourceOf(sources, path)}
             current={path === workspace}
             open={!collapsed.has(path) || Boolean(q)}
             lists={listsFor(path)}
@@ -547,6 +534,15 @@ export function Sidebar({
             onRemove={() => onRemoveWorkspace(path)}
           />
         ))}
+        {!q && sources.filter(source => source.workspaces.length === 0 && source.state !== 'ready').map(source => (
+          <div key={source.server.id} className="server-note" title={source.error ?? source.server.url}>
+            <span className="server-note-name">{source.server.label}</span>
+            <span className="server-note-state">{stateText(source.state)}</span>
+            {source.state === 'signed-out' && onOpenServers && (
+              <button type="button" className="button ghost small" aria-label={`Sign in to ${source.server.label}`} onClick={onOpenServers}>Sign in</button>
+            )}
+          </div>
+        ))}
         {q && searchingMessages && <p className="sidebar-empty" role="status">Searching messages…</p>}
         {q && !searchingMessages && !anyMatch && <p className="sidebar-empty" role="status">Nothing matches “{query.trim()}”.</p>}
       </nav>
@@ -556,14 +552,14 @@ export function Sidebar({
           <span className="sidebar-select-count" aria-live="polite">{picked.size === 0 ? 'Select sessions' : `${picked.size} selected`}</span>
           <button type="button" className="button ghost small" onClick={stopSelecting}>Cancel</button>
           <button type="button" className="button danger small" onClick={deletePicked} disabled={picked.size === 0 || deleting}>
-            <Trash2 size={12} aria-hidden /> Delete
+            Delete
           </button>
         </div>
       )}
 
       <div className="sidebar-footer">
-        <button type="button" className="sidebar-round" onClick={onOpenSettings} aria-label="Settings" title="Settings">
-          <Settings size={16} />
+        <button type="button" className="text-button sidebar-settings" onClick={onOpenSettings}>
+          Settings
         </button>
         <UpdateButton updates={updates} />
         <ThemeSwitch value={theme} onChange={onThemeChange} />
@@ -631,17 +627,18 @@ function SessionRow({
         {...(selecting
           ? { role: 'checkbox', 'aria-checked': picked }
           : { 'aria-current': active ? 'page' as const : undefined })}
+        aria-label={[title, selecting ? undefined : STATUS_WORD[sessionStatus(session)]].filter(Boolean).join(', ')}
         title={`${title}\n${session.parentSessionId ? 'Forked · ' : ''}${relativeTime(session.updatedAt)}`}
       >
         <span className="session-title">
-          <span className="session-mark">
-            {selecting
-              ? <span className={`session-check${picked ? ' on' : ''}`} aria-hidden>{picked && <Check size={10} strokeWidth={2.5} />}</span>
-              : <StatusLight {...sessionLight(session)} size={16} />}
-          </span>
+          {selecting && (
+            <span className="session-mark">
+              <span className={`session-check${picked ? ' on' : ''}`} aria-hidden>{picked && <Check size={10} strokeWidth={2.5} />}</span>
+            </span>
+          )}
           <span>{highlight(title, query)}</span>
         </span>
-        {waited && !snippet && <span className="session-waited">{waited}</span>}
+        {!selecting && <StatusWord kind={sessionStatus(session)} title={waited ? `Waiting on you for ${waited}` : undefined} />}
         {snippet && <span className="session-snippet">{highlight(snippet, query)}</span>}
       </button>
       {!selecting && (
@@ -651,11 +648,12 @@ function SessionRow({
           className="icon-button tiny session-more"
           trigger={<MoreHorizontal size={12} />}
           items={[
-            { key: 'fork', label: 'Fork', icon: <GitBranch size={14} />, onSelect: onFork },
-            { key: 'copy-link', label: 'Copy link', icon: <Link size={14} />, onSelect: () => copyToClipboard(sessionLink(path, session.id)) },
-            { key: 'copy-id', label: 'Copy ID', icon: <Copy size={14} />, onSelect: () => copyToClipboard(session.id) },
-            ...(onStartSelecting ? [{ key: 'select', label: 'Select', icon: <ListChecks size={14} />, onSelect: onStartSelecting }] : []),
-            { key: 'delete', label: 'Delete', icon: <Trash2 size={14} />, danger: true, onSelect: onDelete },
+            { key: 'fork', label: 'Fork', onSelect: onFork },
+            { key: 'copy-link', label: 'Copy link', onSelect: () => copyToClipboard(sessionLink(path, session.id)) },
+            { key: 'copy-id', label: 'Copy ID', onSelect: () => copyToClipboard(session.id) },
+            ...(onStartSelecting ? [{ key: 'select', label: 'Select', onSelect: onStartSelecting }] : []),
+            'separator' as const,
+            { key: 'delete', label: 'Delete', danger: true, onSelect: onDelete },
           ]}
         />
       )}
@@ -669,6 +667,7 @@ const waitedFor = (at: number) => relativeTime(at).replace(/ ago$/, '')
 function WorkspaceGroup({
   path,
   label,
+  server,
   removable,
   current,
   open,
@@ -692,6 +691,8 @@ function WorkspaceGroup({
   path: string
   /** Shown instead of the folder name. */
   label: string | undefined
+  /** The linked server this workspace is on; absent on this computer. */
+  server?: ServerSource | undefined
   removable: boolean
   current: boolean
   open: boolean
@@ -715,7 +716,10 @@ function WorkspaceGroup({
   onRemove: () => void
 }) {
   const [showAll, setShowAll] = useState(false)
-  const name = label ?? folderName(path)
+  const folder = label ?? folderName(path)
+  const state = server ? stateText(server.state) : undefined
+  // A server's group says where it is, in words; the name stays the folder.
+  const name = server ? `${folder} on ${server.server.label}` : folder
   const sessions = useMemo(() => lists.sessions
     .filter(session => !session.waiting)
     .filter(session => matchesTitle(session, query) || Boolean(snippets?.has(session.id)))
@@ -737,9 +741,17 @@ function WorkspaceGroup({
   return (
     <section className={`workspace-group${open ? ' open' : ''}${current ? ' current' : ''}`}>
       <div className="workspace-head">
-        <button type="button" className="workspace-toggle" onClick={onToggle} aria-expanded={open} title={path}>
+        <button
+          type="button"
+          className="workspace-toggle"
+          onClick={onToggle}
+          aria-expanded={open}
+          title={server ? `${server.server.label}: ${path.slice(path.indexOf(':') + 1)}${server.error ? ` (${server.error})` : ''}` : path}
+          {...(server ? { 'aria-label': state ? `${name}, ${state}` : name } : {})}
+        >
           <ChevronRight size={12} className="workspace-chevron" aria-hidden />
-          <span className="workspace-name">{name}</span>
+          <span className="workspace-name">{folder}</span>
+          {server && <span className="workspace-source">{server.server.label}{state ? ` · ${state}` : ''}</span>}
         </button>
         {selecting
           ? sessions.length > 0 && (
@@ -749,26 +761,23 @@ function WorkspaceGroup({
           )
           : (
             <span className="workspace-actions">
-              <button type="button" className="icon-button tiny" onClick={onNewProject} aria-label={`New project in ${name}`} title="New project">
-                <FolderKanban size={12} />
+              <button type="button" className="text-button tiny" onClick={onNewSession} aria-label={`New session in ${name}`} title="New session in this folder">
+                New
               </button>
-              <button type="button" className="icon-button tiny" onClick={onNewSession} aria-label={`New session in ${name}`} title="New session">
-                <SquarePen size={12} />
-              </button>
-              {(removable || (onStartSelecting && lists.sessions.length > 0)) && (
-                <Menu
-                  label={`${name} options`}
-                  align="end"
-                  className="icon-button tiny"
-                  trigger={<MoreHorizontal size={12} />}
-                  items={[
-                    ...(onStartSelecting && lists.sessions.length > 0
-                      ? [{ key: 'select', label: 'Select sessions', icon: <ListChecks size={14} />, onSelect: () => onStartSelecting() }]
-                      : []),
-                    ...(removable ? [{ key: 'remove', label: 'Remove from list', icon: <X size={14} />, onSelect: onRemove }] : []),
-                  ]}
-                />
-              )}
+              <Menu
+                label={`${name} options`}
+                align="end"
+                className="icon-button tiny"
+                trigger={<MoreHorizontal size={12} />}
+                items={[
+                  { key: 'session', label: 'New session', onSelect: onNewSession },
+                  { key: 'project', label: 'New project', onSelect: onNewProject },
+                  ...(onStartSelecting && lists.sessions.length > 0
+                    ? ['separator' as const, { key: 'select', label: 'Select sessions', onSelect: () => onStartSelecting() }]
+                    : []),
+                  ...(removable ? ['separator' as const, { key: 'remove', label: 'Remove from list', onSelect: onRemove }] : []),
+                ]}
+              />
             </span>
           )}
       </div>
@@ -779,7 +788,11 @@ function WorkspaceGroup({
             <div className="session-skeleton"><i /><i /></div>
           )}
           {!lists.loading && !query && lists.sessions.length === 0 && (
-            <p className="sidebar-empty">No sessions yet.</p>
+            <p className="sidebar-empty">
+              {server?.state === 'away' ? `Can't reach ${server.server.label} right now.`
+                : server?.state === 'signed-out' ? `Sign in to ${server.server.label} in Settings → Servers to see these sessions.`
+                : 'No sessions yet.'}
+            </p>
           )}
           {sessions.slice(0, limit).map(session => {
             const picked = selecting && isPicked(session.id)
@@ -815,8 +828,8 @@ function WorkspaceGroup({
 }
 
 /**
- * A project: its icon, its name, then what needs a look (the status light) and
- * where its pull requests stand. The menu archives or deletes it.
+ * A project: its name, then what needs a look (the status word) and where its
+ * pull requests stand. The menu archives or deletes it.
  */
 function ProjectRow({
   project,
@@ -844,17 +857,13 @@ function ProjectRow({
         className="session-button"
         onClick={onSelect}
         aria-current={active ? 'page' : undefined}
+        aria-label={[project.name, light ? STATUS_WORD[TONE_STATUS[light.tone]] : undefined].filter(Boolean).join(', ')}
         title={[project.name, project.goal, `${folderName(path)} · ${relativeTime(project.updatedAt)}`].filter(Boolean).join('\n')}
       >
         <span className="session-title">
-          <span className="session-mark">
-            {light
-              ? <StatusLight tone={light.tone} label={light.label} size={16} />
-              : <FolderKanban size={14} className="project-icon" aria-hidden />}
-          </span>
           <span>{project.name}</span>
         </span>
-        {waited && <span className="session-waited">{waited}</span>}
+        {light && <StatusWord kind={TONE_STATUS[light.tone]} title={waited ? `${light.label} for ${waited}` : light.label} />}
         {Boolean(project.pullRequests?.length) && (
           <span className="project-marks">
             <PullRequestMark pullRequests={project.pullRequests} />
@@ -868,9 +877,10 @@ function ProjectRow({
         trigger={<MoreHorizontal size={12} />}
         items={[
           project.archived
-            ? { key: 'restore', label: 'Restore', icon: <ArchiveRestore size={14} />, onSelect: onArchive }
-            : { key: 'archive', label: 'Archive', icon: <Archive size={14} />, onSelect: onArchive },
-          { key: 'delete', label: 'Delete', icon: <Trash2 size={14} />, danger: true, onSelect: onDelete },
+            ? { key: 'restore', label: 'Restore', onSelect: onArchive }
+            : { key: 'archive', label: 'Archive', onSelect: onArchive },
+          'separator' as const,
+          { key: 'delete', label: 'Delete', danger: true, onSelect: onDelete },
         ]}
       />
     </div>
@@ -878,25 +888,25 @@ function ProjectRow({
 }
 
 /**
- * A session's light says what needs you: amber while its approval card waits,
- * pulsing accent while a run goes, and plain otherwise. Only this browser
- * knows about a run it started, so the server reports both states.
+ * A session's status word says what needs you: "Your turn" while its approval card waits,
+ * "Working" while a run goes, and nothing otherwise. Only this browser knows about a run it
+ * started, so the server reports both states.
  */
-function sessionLight(session: SessionSummary): { tone: LightTone; label: string } {
-  if (session.waiting) return { tone: 'waiting', label: 'Waiting on you' }
-  if (session.running) return { tone: 'working', label: 'Working' }
-  return { tone: 'idle', label: 'Idle' }
+function sessionStatus(session: SessionSummary): StatusKind {
+  if (session.waiting) return 'you'
+  if (session.running) return 'working'
+  return 'idle'
 }
 
 /**
- * Light or dark, as a two-way pill (umbrella/sidebar.md). "System" lives in Settings › Appearance;
+ * Light or dark, as a two-way pill of words (plain.md). "System" lives in Settings › Appearance;
  * while it is chosen, the segment for the look the system gives is the one marked.
  */
 function ThemeSwitch({ value, onChange }: { value: ThemePreference; onChange: (value: ThemePreference) => void }) {
   const effective = value === 'system' ? systemTheme() : value
-  const options: Array<{ value: 'light' | 'dark'; icon: typeof Sun; label: string }> = [
-    { value: 'light', icon: Sun, label: 'Light' },
-    { value: 'dark', icon: Moon, label: 'Dark' },
+  const options: Array<{ value: 'light' | 'dark'; label: string }> = [
+    { value: 'light', label: 'Light' },
+    { value: 'dark', label: 'Dark' },
   ]
   return (
     <div className="segmented sidebar-theme" role="radiogroup" aria-label="Theme">
@@ -906,12 +916,11 @@ function ThemeSwitch({ value, onChange }: { value: ThemePreference; onChange: (v
           type="button"
           role="radio"
           aria-checked={effective === option.value}
-          aria-label={option.label}
           title={value === 'system' && effective === option.value ? `${option.label} (following the system)` : option.label}
           className={effective === option.value ? 'active' : undefined}
           onClick={() => onChange(option.value)}
         >
-          <option.icon size={14} />
+          {option.label}
         </button>
       ))}
     </div>

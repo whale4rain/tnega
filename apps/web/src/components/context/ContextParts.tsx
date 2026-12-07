@@ -1,4 +1,3 @@
-import { Scissors } from 'lucide-react'
 import { useState } from 'react'
 import { CONTEXT_SERIES, OUTPUT_SERIES, TIMING_SERIES, niceMax, scaled, seriesColor, share, total, trendBars, type TrendBar } from '../../lib/context'
 import { formatDuration, formatTokens } from '../../lib/timeline'
@@ -130,7 +129,7 @@ export function ContextTrend({ steps, window }: { steps: readonly ContextStep[];
                     onBlur={() => setHovered(undefined)}
                     onClick={() => setPinned(current => current === bar.key ? undefined : bar.key)}
                   >
-                    {bar.compacted && <Scissors className="ctx-trend-cut" size={10} aria-hidden />}
+                    {bar.compacted && <span className="ctx-trend-cut" aria-hidden>cut</span>}
                     <span className="ctx-trend-stack" style={{ height: `${bar.promptTokens / max * 100}%` }}>
                       {CONTEXT_SERIES.map(({ key }) => parts[key] > 0 && (
                         <span key={key} style={{ flexGrow: parts[key], background: seriesColor(key) }} />

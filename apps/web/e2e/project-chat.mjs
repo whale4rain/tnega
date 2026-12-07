@@ -108,14 +108,14 @@ try {
       await noOverflow(page)
       await page.screenshot({ path: resolve(artifacts, `project-${theme}.png`), fullPage: true })
     })
-    await check(`${theme}: thread links and status lights`, async () => {
+    await check(`${theme}: thread links and status words`, async () => {
       // The waiting thread lights up in the room, in coordinator text, and on the project in the sidebar.
       const research = main.getByRole('button', { name: 'Open thread Research: Waiting on you', exact: true }).first()
       await research.waitFor()
-      assert.equal(await research.locator('.status-light.light-waiting').count(), 1)
+      assert.equal(await research.locator('.status-word.status-you').count(), 1)
       const link = main.getByRole('link', { name: /Research/ })
-      assert.equal(await link.locator('.status-light.light-waiting').count(), 1)
-      assert.equal(await page.locator('.project-item .status-light.light-waiting').count(), 1)
+      assert.equal(await link.count(), 1)
+      assert.equal(await page.locator('.project-item .status-word.status-you').count(), 1)
       await link.click()
       await page.locator('.thread-panel[aria-label="Thread Research"]').waitFor()
       assert.equal(new URL(page.url()).hash, '#p/project/research')

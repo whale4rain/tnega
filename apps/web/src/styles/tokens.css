@@ -97,7 +97,7 @@
   --scroll-fade: 28px;
 
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
-  /* The hand tick (PenMark done) as a mask for CSS-drawn checks; its colour comes from --pen. */
+  /* The hand tick as a mask for CSS-drawn checks; its colour comes from --pen. */
   --pen-tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M4.4 10.6l3.7 3.6 7.6-8.6' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --duration-fast: 120ms;
   --duration-med: 200ms;
