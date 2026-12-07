@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@tnega/core'
 import { DeskError, type SourceRecord } from '@tnega/desk'
 import { normalizePolicy } from '@tnega/desk-policy'
+import type { SourceKind } from '@tnega/desk-sources'
 import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJson } from '@tnega/web-kit'
 
 /**
@@ -35,6 +36,12 @@ export interface DeskRoutesConfig {
    * layer makes the Desk's Project and calls `ctx.desk.ensureDesk`.
    */
   deskFor(req: IncomingMessage): Promise<string | undefined>
+  /**
+   * Whether this request's sender has a Desk, without making one: the `desk`
+   * feature of `GET /api/info`, so the app shows the Desk only to people who
+   * can use it. Absent: everyone who reaches the routes.
+   */
+  available?(req: IncomingMessage): boolean
 }
 
 const HOOKS = '/hooks/'
@@ -57,12 +64,22 @@ function headers(req: IncomingMessage): Record<string, string | undefined> {
   return out
 }
 
-/** A Source as the API shows it: its hook path, never its secret. */
-export function publicSource(source: SourceRecord): Record<string, unknown> {
+/** A Source as the API shows it: its hook path, never its secret or the configuration keys its kind keeps private. */
+export function publicSource(source: SourceRecord, hidden: readonly string[] = []): Record<string, unknown> {
+  const config = Object.fromEntries(Object.entries(source.config).filter(([key]) => !hidden.includes(key)))
   return {
-    id: source.id, kind: source.kind, name: source.name, config: source.config, enabled: source.enabled, createdAt: source.createdAt,
+    id: source.id, kind: source.kind, name: source.name, config, enabled: source.enabled, createdAt: source.createdAt,
     ...(source.hookId ? { hookPath: `${HOOKS}${source.hookId}` } : {}),
   }
+}
+
+/**
+ * A Source as the API shows it, given its kind on this server. A kind the
+ * server no longer has (turned off in `TNEGA_DESK_SOURCES`) cannot say which
+ * keys are credentials, so none of that Source's configuration is shown.
+ */
+export function shownSource(source: SourceRecord, kind: Pick<SourceKind, 'privateConfig'> | undefined): Record<string, unknown> {
+  return kind ? publicSource(source, kind.privateConfig ?? []) : { ...publicSource(source), config: {} }
 }
 
 const WORKS = '/api/desk/works/'
@@ -126,6 +143,9 @@ export const deskRoutes = {
         },
       }), `desk route ${method} ${path}`)
     }
+    ctx.fiber.effect(() => web.registerFeature('desk', req => config.available?.(req) ?? true), 'desk feature')
+    /** A Source for the API, with its kind's private configuration left out. */
+    const shown = (source: SourceRecord) => shownSource(source, ctx.get('sources', false)?.kind(source.kind))
     const signedIn = async (req: IncomingMessage): Promise<string> => {
       const deskId = await config.deskFor(req)
       if (!deskId) throw new HttpError(404, 'no Desk for this account')
@@ -137,22 +157,27 @@ export const deskRoutes = {
       if (!/^[0-9a-f]{32}$/.test(hookId)) return sendError(res, 404, 'no such hook')
       const body = await readRaw(req)
       const answer = await desk.receiveWebhook(hookId, { headers: headers(req), body })
-      res.writeHead(answer.status, { 'content-type': 'text/plain; charset=utf-8' })
+      res.writeHead(answer.status, { 'content-type': `${answer.contentType ?? 'text/plain'}; charset=utf-8` })
       res.end(answer.text)
     })
     handle('GET', '/api/desk', 'exact', async (req, res) => {
       const deskId = await signedIn(req)
       const [record, sources, policy] = await Promise.all([desk.desk(deskId), desk.sources(deskId), desk.policy(deskId)])
       if (!record) throw new HttpError(404, 'no Desk for this account')
-      sendJson(res, 200, { desk: record, sources: sources.map(publicSource), policy })
+      // The Source kinds this server has, so the screen offers only those.
+      const kinds = (ctx.get('sources', false)?.kinds() ?? []).map(kind => ({ kind: kind.kind, title: kind.title, hookSecret: kind.webhooks ? kind.hookSecret ?? 'generated' : undefined }))
+      sendJson(res, 200, { desk: record, sources: sources.map(shown), policy, kinds })
     })
     handle('POST', '/api/desk/sources', 'exact', async (req, res) => {
       const deskId = await signedIn(req)
       const body = await readJsonBody(req)
       if (typeof body.kind !== 'string') throw new HttpError(400, 'kind must be a string')
-      const source = await desk.addSource(deskId, { kind: body.kind, config: typeof body.config === 'object' && body.config !== null ? Object.fromEntries(Object.entries(body.config)) : {} })
-      // The secret is shown once, to set up the platform's webhook.
-      sendJson(res, 201, { source: publicSource(source), ...(source.hookSecret ? { hookSecret: source.hookSecret } : {}) })
+      if (body.secret !== undefined && typeof body.secret !== 'string') throw new HttpError(400, 'secret must be a string')
+      const config = typeof body.config === 'object' && body.config !== null ? Object.fromEntries(Object.entries(body.config)) : {}
+      const source = await desk.addSource(deskId, { kind: body.kind, config, ...(typeof body.secret === 'string' ? { secret: body.secret } : {}) })
+      // A secret the Desk made is shown once, to set up the platform's webhook; one the person gave is never echoed.
+      const made = source.hookSecret !== undefined && body.secret === undefined
+      sendJson(res, 201, { source: shown(source), ...(made ? { hookSecret: source.hookSecret } : {}) })
     })
     handle('PUT', '/api/desk/policy', 'exact', async (req, res) => {
       const deskId = await signedIn(req)
@@ -235,7 +260,7 @@ export const deskRoutes = {
     })
     handle('GET', '/api/desk/sources', 'exact', async (req, res) => {
       const deskId = await signedIn(req)
-      sendJson(res, 200, { sources: (await desk.sources(deskId)).map(publicSource) })
+      sendJson(res, 200, { sources: (await desk.sources(deskId)).map(shown) })
     })
     handle('PUT', SOURCES, 'prefix', async (req, res, url) => {
       const deskId = await signedIn(req)
@@ -243,7 +268,7 @@ export const deskRoutes = {
       if (action) throw new HttpError(404, 'not found')
       const body = await readJsonBody(req)
       if (typeof body.enabled !== 'boolean') throw new HttpError(400, 'enabled must be true or false')
-      sendJson(res, 200, { source: publicSource(await desk.setSource(deskId, id, { enabled: body.enabled })) })
+      sendJson(res, 200, { source: shown(await desk.setSource(deskId, id, { enabled: body.enabled })) })
     })
   },
 }

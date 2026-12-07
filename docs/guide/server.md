@@ -283,6 +283,12 @@ and in `server.env`:
 TNEGA_BOXD_SOCKET=/run/tnega/boxd.sock
 ```
 
+On `SIGTERM` the server stops within about 20 seconds, even with turns in
+flight: open event streams are closed, handlers still running are given up
+(their effects stay stored and run again on the next start), and anything left
+ends with the process. A second `SIGTERM` or `Ctrl-C` exits at once. Boxes
+keep running; their daemons connect to the next server.
+
 - `--workspace-root` names the folders whose subfolders a box may mount
   (never the root itself), and `--owner` the users those folders may belong
   to: the box writes as the folder's owner, so every folder of an `--owner`
@@ -408,6 +414,34 @@ lists the last week's forecasts with a count per rule, and
 `POST /api/desk/forecast/<id>/review` with `{"right": true}` marks one right
 or wrong. Saving a Policy tells each open Work, once, when a rule it relies on
 or the person who asked for it changed.
+
+### Slack and Feishu (preview)
+
+GitHub is always there. Slack and Feishu are off until the server lists them
+in `TNEGA_DESK_SOURCES` (`slack`, `feishu`, or `lark` for Lark's international
+API), then a restart:
+
+```sh
+TNEGA_DESK_SOURCES=slack,feishu
+```
+
+The Desk's Sources screen then offers them. Both use webhooks, so the server
+needs a public URL (`TNEGA_PUBLIC_URL`).
+
+- **Slack.** Make a Slack app with a bot user. Add the Source with the
+  workspace id (`T…`), the bot's user id (`U…`) and the app's signing secret.
+  Set the Source's hook URL as the Request URL under Event Subscriptions and
+  subscribe the bot to `app_mention`, `message.channels`, `message.groups` and
+  `message.im`. Save the bot token (`xoxb-…`) as `SLACK_BOT_TOKEN` in the
+  person's folder secrets; replies go into the thread the request came from.
+- **Feishu / Lark.** Make a custom app with a bot and set an Encrypt Key (events
+  without one are refused). Add the Source with the app id (`cli_…`), the bot's
+  open id (`ou_…`), the Verification Token and the Encrypt Key. Set the hook URL
+  as the Request URL under Events and callbacks and add `im.message.receive_v1`.
+  Save the App Secret as `FEISHU_APP_SECRET` in the person's folder secrets.
+
+Who may ask lists Slack user ids or Feishu open ids. Neither kind has been
+tried against a real workspace yet.
 
 ## Your own computer as a daemon
 

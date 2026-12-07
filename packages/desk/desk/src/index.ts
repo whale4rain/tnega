@@ -493,6 +493,8 @@ export interface WorkView {
   group: StageGroup
   assignment?: Assignment
   follows: Follow[]
+  /** The Topics it follows, named (`GET /api/desk/works` and the Work's page): where it was asked, its pull requests. */
+  topics?: TopicView[]
 }
 
 /** A Topic as a Work's page shows it. */
@@ -520,6 +522,16 @@ export type NoteFrom = 'person' | 'coordinator'
 export interface SourceInput {
   kind: string
   config: Readonly<Record<string, unknown>>
+  /** The platform's signing secret, for a kind whose hook secret is `given`. */
+  secret?: string
+}
+
+/** What a webhook is answered with. */
+export interface WebhookAnswer {
+  status: number
+  text: string
+  /** `text/plain` unless a Source kind answers a platform's check with JSON. */
+  contentType?: 'application/json' | 'text/plain'
 }
 
 /** The effects the Desk hands to `ctx.effects`. */
@@ -565,7 +577,7 @@ export abstract class DeskService extends Service {
   /** A Source's event. Stores it once, fans it out to Works that follow its Topics, or gates it. */
   abstract receive(deskId: string, sourceId: string, input: SignalInput): Promise<ReceiveResult>
   /** A webhook for the Source with this hook id. Answers the HTTP status and a short reason. */
-  abstract receiveWebhook(hookId: string, request: { headers: Readonly<Record<string, string | undefined>>; body: Uint8Array }): Promise<{ status: number; text: string }>
+  abstract receiveWebhook(hookId: string, request: { headers: Readonly<Record<string, string | undefined>>; body: Uint8Array }): Promise<WebhookAnswer>
 
   abstract candidate(deskId: string, assessmentId: string): Promise<Candidate | undefined>
   abstract candidates(deskId: string): Promise<Candidate[]>

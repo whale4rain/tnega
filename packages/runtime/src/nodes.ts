@@ -121,6 +121,8 @@ export const gatewayCapability: Plugin = {
   name: 'capability:gateway',
   async apply(ctx: Context, spec: GatewayCapabilitySpec) {
     const pool = spec.sql ? undefined : new pg.Pool({ connectionString: spec.url, max: 4 })
+    // An idle connection that Postgres closes must not crash the server; the pool reconnects on the next query.
+    pool?.on('error', error => console.warn(`[gateway] lost an idle Postgres connection: ${error.message}`))
     const sql = spec.sql ?? (pool ? poolClient(pool) : undefined)
     if (!sql) throw new TypeError('a gateway needs its database url')
     if (pool) ctx.fiber.effect(() => () => pool.end(), 'gateway/pool')
@@ -170,6 +172,8 @@ export async function provisionGatewayRole(input: { url?: string; sql?: SqlClien
   const role = input.role ?? GATEWAY_DB_ROLE
   const password = input.password ?? randomBytes(24).toString('hex')
   const pool = input.sql ? undefined : new pg.Pool({ connectionString: input.url, max: 1 })
+  // An idle connection that Postgres closes must not crash the server; the pool reconnects on the next query.
+  pool?.on('error', error => console.warn(`[gateway] lost an idle Postgres connection: ${error.message}`))
   const sql = input.sql ?? (pool ? poolClient(pool) : undefined)
   if (!sql) throw new TypeError('provisionGatewayRole needs a url or a sql client')
   try {

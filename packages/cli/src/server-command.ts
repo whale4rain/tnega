@@ -3,6 +3,7 @@ import { chmod, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { isAccountRole, type Account, type AccountRole, type AccountService } from '@tnega/accounts'
+import { deskSourcesFrom, type DeskExtraSource } from '@tnega/runtime'
 import { isLoopbackAddress } from '@tnega/web-kit'
 import { CliError } from './commands.js'
 import { tnegaVersion } from './help.js'
@@ -40,6 +41,8 @@ export interface ServerSettings {
   boxes: Record<string, string>
   /** `TNEGA_DESK=on`: the super-agent Desk, while it is opt-in. */
   desk: boolean
+  /** `TNEGA_DESK_SOURCES=slack,feishu`: Desk Source kinds besides GitHub. */
+  deskSources: DeskExtraSource[]
 }
 
 /** Settings that pick and shape the boxes; see `machinesSpecFromEnv` in `@tnega/runtime`. */
@@ -58,7 +61,7 @@ export function defaultServerDir(env: NodeJS.ProcessEnv = process.env): string {
   return resolve(env.TNEGA_SERVER_DIR || join(env.TNEGA_HOME || join(homedir(), '.tnega'), 'server'))
 }
 
-type SettingKey = 'DATABASE_URL' | 'TNEGA_MASTER_KEY' | 'TNEGA_SERVER_HOST' | 'TNEGA_SERVER_PORT' | 'TNEGA_MEMBERS_ROOT' | 'TNEGA_PUBLIC_URL' | 'TNEGA_TRUST_PROXY' | 'TNEGA_ALLOW_HTTP' | 'TNEGA_DESK'
+type SettingKey = 'DATABASE_URL' | 'TNEGA_MASTER_KEY' | 'TNEGA_SERVER_HOST' | 'TNEGA_SERVER_PORT' | 'TNEGA_MEMBERS_ROOT' | 'TNEGA_PUBLIC_URL' | 'TNEGA_TRUST_PROXY' | 'TNEGA_ALLOW_HTTP' | 'TNEGA_DESK' | 'TNEGA_DESK_SOURCES'
   | 'TNEGA_SERVER_ROLE' | 'TNEGA_INTERNAL_URL' | 'TNEGA_GATEWAY_DATABASE_URL'
 
 async function readServerEnv(dir: string): Promise<Record<string, string>> {
@@ -99,8 +102,18 @@ export async function loadServerSettings(dir: string, env: NodeJS.ProcessEnv = p
     trustProxy: truthy(value('TNEGA_TRUST_PROXY')),
     allowHttp: truthy(value('TNEGA_ALLOW_HTTP')),
     desk: value('TNEGA_DESK') === 'on',
+    deskSources: deskSourcesSetting(value('TNEGA_DESK_SOURCES')),
     boxes: Object.fromEntries([...Object.entries(file), ...Object.entries(env)]
       .flatMap(([key, raw]) => BOX_SETTING.test(key) && raw?.trim() ? [[key, raw.trim()]] : [])),
+  }
+}
+
+/** `TNEGA_DESK_SOURCES`, with a mistake told as a setup error. */
+function deskSourcesSetting(value: string | undefined): DeskExtraSource[] {
+  try {
+    return deskSourcesFrom(value)
+  } catch (error) {
+    throw new CliError(error instanceof Error ? error.message : String(error))
   }
 }
 
@@ -328,9 +341,18 @@ async function start(args: readonly string[], io: ServerIo, env: NodeJS.ProcessE
       process.exit(0)
     }
   }
-  io.err('tnega server: stopping\n')
-  await running.close()
-  return 0
+  // A second signal while stopping means now.
+  const now = (): void => {
+    io.err('tnega server: stopping now\n')
+    process.exit(1)
+  }
+  process.once('SIGINT', now)
+  process.once('SIGTERM', now)
+  const code = await stopServer(running.close, io)
+  // Whatever is still open (a model request mid-turn, a command in a box) ends with the process:
+  // runs, effects and messages are stored first and pick up again on the next start.
+  setTimeout(() => process.exit(code), 500).unref()
+  return code
 }
 
 /** A started server: an agent node can also drain before it closes. */
@@ -358,6 +380,30 @@ async function drainSeconds(dir: string, env: NodeJS.ProcessEnv): Promise<number
   const seconds = raw ? Number(raw) : 600
   if (!Number.isFinite(seconds) || seconds < 0) throw new CliError('TNEGA_DRAIN_SECONDS must be a number of seconds')
   return seconds
+}
+
+/** How long `tnega server start` waits for a clean stop before it gives up and exits. */
+export const SERVER_STOP_GRACE_MS = 20_000
+
+/**
+ * Close the server, but no longer than `graceMs`: a stop must finish well
+ * inside a service manager's timeout (systemd's is 90 to 120 s) instead of
+ * waiting for a turn in flight. Answers the exit code: 0 when it closed, 1
+ * when it gave up.
+ */
+export async function stopServer(close: () => Promise<void>, io: Pick<ServerIo, 'err'>, graceMs = SERVER_STOP_GRACE_MS): Promise<number> {
+  io.err('tnega server: stopping\n')
+  let timer: NodeJS.Timeout | undefined
+  const outcome = await Promise.race([
+    close().then(() => 'closed' as const, (error: unknown) => {
+      io.err(`tnega server: stopping failed: ${error instanceof Error ? error.message : String(error)}\n`)
+      return 'failed' as const
+    }),
+    new Promise<'late'>(done => { timer = setTimeout(() => done('late'), graceMs) }),
+  ])
+  if (timer) clearTimeout(timer)
+  if (outcome === 'late') io.err(`tnega server: still stopping after ${Math.round(graceMs / 1000)} s; exiting, unfinished work resumes on the next start\n`)
+  return outcome === 'closed' ? 0 : 1
 }
 
 /** `--role gateway`: the public edge, with the read-only database login and the gateway's certificate. */
@@ -415,11 +461,12 @@ async function startNode(dir: string, role: 'agent' | 'all', parsed: Parsed, por
     ...(machines ? { machines } : {}),
     ...(agentNode ? { agentNode } : {}),
     desk: settings.desk,
+    deskSources: settings.deskSources,
     version: tnegaVersion(),
   })
   if (agentNode) io.out(`tnega agent node listening on ${server.url} (private network, gateways only); gateways reach it at ${agentNode.internalUrl}\n`)
   else io.out(`tnega server listening on ${server.url}; open ${settings.publicUrl}\n`)
-  if (settings.desk) io.out('The Desk is on: GitHub webhooks reach /hooks/<id>\n')
+  if (settings.desk) io.out(`The Desk is on: ${['GitHub', ...settings.deskSources.map(kind => kind === 'slack' ? 'Slack' : kind === 'lark' ? 'Lark' : 'Feishu')].join(', ')} webhooks reach /hooks/<id>\n`)
   if (machines) io.out(`Sessions run in ${machines.provider.kind} boxes (template ${machines.pool.template}); boxes dial ${machines.pool.serverUrl}\n`)
   return server
 }

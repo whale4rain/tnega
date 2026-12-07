@@ -4,7 +4,7 @@ import { deskDock, deskYourTurn, type DeskWorkView } from '../src/desk.js'
 const view = (id: string, group: DeskWorkView['group'], at: number): DeskWorkView => ({
   work: {
     id, title: id, createdAt: at, inputs: [],
-    mandate: { askedBy: { sourceId: 's', actor: { id: 'alice', bot: false } }, topicId: 't', strength: 'explicit', scope: 'x', policyVersion: 1 },
+    mandate: { askedBy: { sourceId: 's', actor: { id: 'alice', bot: false } }, topicId: 't', strength: 'explicit', scope: 'x', rules: [], policyVersion: 1 },
     origin: { signalId: 'sig', topicId: 't' },
   },
   stage: group === 'you' ? 'you.review' : group === 'tnega' ? 'tnega.working' : group === 'others' ? 'others' : 'ended',

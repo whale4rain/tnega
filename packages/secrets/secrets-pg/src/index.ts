@@ -162,6 +162,8 @@ export class PgRememberedSecrets implements RememberedSecrets {
  */
 export async function openPgRememberedSecrets(options: { url: string; masterKey: Buffer; accountId: string }): Promise<PgRememberedSecrets & { close(): Promise<void> }> {
   const pool = new pg.Pool({ connectionString: options.url, max: 2 })
+  // An idle connection that Postgres closes must not crash the server; the pool reconnects on the next query.
+  pool.on('error', error => console.warn(`[secrets-pg] lost an idle Postgres connection: ${error.message}`))
   try {
     await bootstrapSecretTables(pool, options.accountId)
   } catch (error) {
