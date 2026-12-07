@@ -122,6 +122,8 @@ async function agentNode(id: string): Promise<AgentNode> {
   web.register({
     kind: 'exact', method: 'POST', path: '/api/sessions/live/attach',
     handler: (req, res) => {
+      // Like a real node: API writes only as JSON.
+      if (!String(req.headers['content-type'] ?? '').startsWith('application/json')) return sendError(res, 415, 'content-type must be application/json')
       attaches.push({ node: id, workspace: new URL(req.url ?? '/', 'http://localhost').searchParams.get('workspace') ?? '' })
       if (attaches.length === 1) return sendError(res, 409, 'session is still held by the node that stopped')
       res.writeHead(200, { 'content-type': 'text/event-stream' })

@@ -246,9 +246,9 @@ export const gateway = {
     const repair = async (key: string | undefined, url: URL, attach: string, headers: OutgoingHttpHeaders, res: ServerResponse): Promise<void> => {
       const deadline = performance.now() + (config.streamRepairMs ?? 90_000)
       const at = new URL(`${attach}${url.search}`, 'http://localhost')
-      const empty = Buffer.alloc(0)
-      const asked = { ...headers, 'content-length': '0' }
-      delete asked['content-type']
+      // An empty JSON object: nodes take API writes only as JSON (415 otherwise).
+      const empty = Buffer.from('{}')
+      const asked = { ...headers, 'content-type': 'application/json', 'content-length': String(empty.length) }
       let wait = 250
       let named: string | undefined
       while (!callerGone(res) && performance.now() < deadline) {

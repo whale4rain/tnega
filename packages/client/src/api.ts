@@ -493,7 +493,9 @@ export function createClient(options: ClientOptions = {}) {
   ): Promise<void> {
     const response = await doFetch(scoped(`/api/sessions/${id}/attach`, workspace), {
       method: 'POST',
-      headers: { 'x-tnega-client': '1', accept: 'text/event-stream' },
+      // The server takes API writes only as JSON.
+      headers: { 'x-tnega-client': '1', 'content-type': 'application/json', accept: 'text/event-stream' },
+      body: '{}',
       signal,
     })
     if (!response.ok) throw await errorFrom(response)
