@@ -54,6 +54,11 @@ export interface GatewayConfig {
   streamRepairMs?: number
 }
 
+/** Whether the caller of `res` went away or its response is over: nothing more can reach it. */
+function callerGone(res: ServerResponse): boolean {
+  return res.destroyed || res.closed || res.writableEnded
+}
+
 /** A frame that ends a run's stream: after it there is nothing to pick up. */
 const LAST_FRAME = /^event: ?(done|error)\s*$/m
 /** Frames end at a blank line. */
@@ -85,7 +90,7 @@ function relayFrames(upstream: IncomingMessage, res: ServerResponse): Promise<bo
         const frame = buffer.slice(0, match.index)
         buffer = buffer.slice(match.index + match[0].length)
         if (LAST_FRAME.test(frame)) finished = true
-        if (res.destroyed || res.writableEnded) continue
+        if (callerGone(res)) continue
         if (!res.write(`${frame}\n\n`) && !upstream.isPaused()) {
           upstream.pause()
           res.once('drain', () => upstream.resume())
@@ -246,13 +251,13 @@ export const gateway = {
       delete asked['content-type']
       let wait = 250
       let named: string | undefined
-      while (!res.destroyed && performance.now() < deadline) {
+      while (!callerGone(res) && performance.now() < deadline) {
         // Nothing but a comment: it keeps the caller's connection (and any proxy before it) open.
         res.write(': reconnecting\n\n')
         // The owner a node named is asked at once; anyone else after a growing pause.
         await new Promise(resolve => setTimeout(resolve, named ? 50 : wait))
         if (!named) wait = Math.min(wait * 2, 2_000)
-        if (res.destroyed) return
+        if (callerGone(res)) return
         cachedNodes = undefined
         const node = named ? servingNodes(await nodes()).find(entry => entry.id === named) ?? await target(key) : await target(key)
         named = undefined
@@ -336,7 +341,7 @@ export const gateway = {
           : undefined
         if (attach && person) {
           // A run's stream: if its node stops before the run ends, go on with the node that has it next.
-          if (!await relayFrames(upstream, res)) await repair(key, url, attach, headers, res)
+          if (!await relayFrames(upstream, res) && !callerGone(res)) await repair(key, url, attach, headers, res)
           if (!res.destroyed && !res.writableEnded) res.end()
           return
         }

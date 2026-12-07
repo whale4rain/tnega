@@ -327,8 +327,13 @@ function openRunStream(context: ServerContext, key: string, res: ServerResponse)
   const feed = context.runFeeds.open(key)
   return {
     emit: frame => {
-      if (!res.destroyed && !res.writableEnded) writeSse(res, frame)
+      // Attached clients first: a broken socket of the starting client must neither starve them nor stop the run.
       feed.publish(frame)
+      try {
+        if (!res.destroyed && !res.writableEnded) writeSse(res, frame)
+      } catch {
+        // That client is gone; the run goes on.
+      }
       // After the last frame, a client attaching gets `done` from the Session, not a feed that ends silently.
       const type = Reflect.get(frame, 'type')
       if (type === 'done' || type === 'error') feed.close()
@@ -358,13 +363,17 @@ const APPROVAL_REATTACH_MS = 30_000
 function approvalsFor(context: ServerContext, key: string, res: ServerResponse, stream: { emit(frame: RunFrame): void }): () => void {
   let detached = false
   const detachBroker = context.approvals.attach(key, event => { stream.emit(event) })
+  let timer: ReturnType<typeof setTimeout> | undefined
   const detach = (): void => {
     if (detached) return
     detached = true
+    if (timer) clearTimeout(timer)
     detachBroker()
   }
   res.once('close', () => {
-    const timer = setTimeout(() => { if (!context.runFeeds.watching(key)) detach() }, APPROVAL_REATTACH_MS)
+    // The run already closed: nothing waits for a client to come back.
+    if (detached) return
+    timer = setTimeout(() => { if (!context.runFeeds.watching(key)) detach() }, APPROVAL_REATTACH_MS)
     timer.unref()
   })
   return detach

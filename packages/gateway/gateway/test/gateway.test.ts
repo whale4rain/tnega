@@ -309,6 +309,26 @@ it('keeps a run\'s stream open when its node stops, and goes on with the node th
   expect(attaches.every(entry => entry.node === other)).toBe(true)
 }, 15_000)
 
+it('stops repairing a run\'s stream once its caller has gone', async () => {
+  attaches.length = 0
+  await agentNode('a')
+  await agentNode('b')
+  const base = await startGateway(0, { streamRepairMs: 3_000 })
+  const token = await signIn(base)
+  const caller = new AbortController()
+  const response = await fetch(`${base}/api/sessions/live/runs?workspace=${encodeURIComponent(WORKSPACE)}`, {
+    method: 'POST', signal: caller.signal,
+    headers: { 'x-tnega-client': '1', 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify({ prompt: 'go' }),
+  })
+  const reader = response.body?.getReader()
+  await reader?.read()
+  // The tab closes before the node stops: nobody is left to repair the stream for.
+  caller.abort()
+  await new Promise(resolve => setTimeout(resolve, 2_500))
+  expect(attaches).toEqual([])
+}, 10_000)
+
 it('takes only a small body from someone not signed in', async () => {
   await agentNode('a')
   const base = await startGateway()
