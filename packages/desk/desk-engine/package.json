@@ -17,6 +17,7 @@
   "devDependencies": {
     "@electric-sql/pglite": "0.5.12",
     "@tnega/desk-source-github": "workspace:*",
+    "@tnega/desk-source-slack": "workspace:*",
     "@tnega/desk-store-pg": "workspace:*",
     "@tnega/effects-pg": "workspace:*"
   }

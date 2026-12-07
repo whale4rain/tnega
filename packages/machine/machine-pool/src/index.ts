@@ -1342,6 +1342,8 @@ export const machinePool = {
   inject: ['machines', 'daemons', 'accounts'],
   async apply(ctx: Context, config: MachinePoolConfig): Promise<void> {
     const pgPool = config.sql ? undefined : new pg.Pool({ connectionString: config.url, max: 4 })
+    // An idle connection that Postgres closes must not crash the server; the pool reconnects on the next query.
+    pgPool?.on('error', error => console.warn(`[machine-pool] lost an idle Postgres connection: ${error.message}`))
     const sql = config.sql ?? (pgPool ? poolClient(pgPool) : undefined)
     if (!sql) throw new TypeError('machine-pool needs a url or a sql client')
     const created = new MachinePool(ctx, config, sql)

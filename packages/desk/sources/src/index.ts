@@ -18,6 +18,11 @@ export type WebhookResult =
   | { kind: 'signals'; signals: SignalInput[] }
   /** The request is not this Source's: wrong signature, malformed body. Answered with `status`. */
   | { kind: 'reject'; status: number; reason: string }
+  /**
+   * The platform checks the hook URL before it sends events (Slack's and
+   * Feishu's `url_verification`): answer it with this body and no Signals.
+   */
+  | { kind: 'answer'; status: number; contentType: 'application/json' | 'text/plain'; body: string }
 
 export interface OutgoingMessage {
   text: string
@@ -44,6 +49,16 @@ export interface SourceKind {
   name(config: Readonly<Record<string, unknown>>): string
   /** Whether this kind takes webhooks; a Source of it gets a hook URL and secret. */
   webhooks: boolean
+  /**
+   * Where a webhook Source's secret comes from: `generated` (the default) is
+   * made by the Desk and shown once for the person to paste into the platform
+   * (GitHub); `given` is the platform's own signing secret, which the person
+   * pastes when adding the Source (Slack's signing secret, Feishu's Encrypt
+   * Key). Either way it is stored as the Source's hook secret, never shown again.
+   */
+  hookSecret?: 'generated' | 'given'
+  /** Configuration keys that are credentials (Feishu's Verification Token): kept, but never shown by the API. */
+  privateConfig?: readonly string[]
   webhook?(source: SourceRecord, request: WebhookRequest): Promise<WebhookResult>
   /**
    * Reads a reference a Work's thread gives to follow a Topic (a link, `#12`)

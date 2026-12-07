@@ -120,6 +120,9 @@ importers:
       '@codemirror/view':
         specifier: ^6.43.13
         version: 6.43.13
+      '@fontsource-variable/fraunces':
+        specifier: 5.2.8
+        version: 5.2.8
       '@fontsource-variable/geist':
         specifier: 5.3.0
         version: 5.3.0
@@ -1045,6 +1048,9 @@ importers:
       '@tnega/desk-source-github':
         specifier: workspace:*
         version: link:../source-github
+      '@tnega/desk-source-slack':
+        specifier: workspace:*
+        version: link:../source-slack
       '@tnega/desk-store-pg':
         specifier: workspace:*
         version: link:../desk-store-pg
@@ -1063,6 +1069,9 @@ importers:
       '@tnega/desk-policy':
         specifier: workspace:*
         version: link:../policy
+      '@tnega/desk-sources':
+        specifier: workspace:*
+        version: link:../sources
       '@tnega/web-kit':
         specifier: workspace:*
         version: link:../../web-kit
@@ -1125,7 +1134,31 @@ importers:
         specifier: workspace:*
         version: link:../desk
 
+  packages/desk/source-feishu:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/desk':
+        specifier: workspace:*
+        version: link:../desk
+      '@tnega/desk-sources':
+        specifier: workspace:*
+        version: link:../sources
+
   packages/desk/source-github:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/desk':
+        specifier: workspace:*
+        version: link:../desk
+      '@tnega/desk-sources':
+        specifier: workspace:*
+        version: link:../sources
+
+  packages/desk/source-slack:
     dependencies:
       '@tnega/core':
         specifier: workspace:*
@@ -2401,9 +2434,15 @@ importers:
       '@tnega/desk-routes':
         specifier: workspace:*
         version: link:../desk/desk-routes
+      '@tnega/desk-source-feishu':
+        specifier: workspace:*
+        version: link:../desk/source-feishu
       '@tnega/desk-source-github':
         specifier: workspace:*
         version: link:../desk/source-github
+      '@tnega/desk-source-slack':
+        specifier: workspace:*
+        version: link:../desk/source-slack
       '@tnega/desk-sources':
         specifier: workspace:*
         version: link:../desk/sources
@@ -3768,6 +3807,9 @@ packages:
 
   '@fast-csv/parse@4.3.6':
     resolution: {integrity: sha512-uRsLYksqpbDmWaSmzvJcuApSEe38+6NQZBUsuAyMZKqHxH0g1wcJgsKUvN3WC8tewaqFjBMMGrkHmC+T7k8LvA==}
+
+  '@fontsource-variable/fraunces@5.2.8':
+    resolution: {integrity: sha512-dQYLYcmyrTqIjN+f5XM6hLUkIvj7OTuGfKET+2uyJ2fIe7LFmdbyDprymjAVvrDhOwc9lzibJbqaFdKk96S3oA==}
 
   '@fontsource-variable/geist@5.3.0':
     resolution: {integrity: sha512-j0m+vLQuG5XAYoHtGCVu0spvlGreR3EzpECUVzkFmI1mTVnAO38l/NEPDCFgZ177JxzYJCLSmTQibIiYPilGrA==}
@@ -7994,6 +8036,8 @@ snapshots:
       lodash.isnil: 4.0.0
       lodash.isundefined: 3.0.1
       lodash.uniq: 4.5.0
+
+  '@fontsource-variable/fraunces@5.2.8': {}
 
   '@fontsource-variable/geist@5.3.0': {}
 
