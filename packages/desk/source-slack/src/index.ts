@@ -162,11 +162,11 @@ export function slackSignals(source: SourceRecord, payload: unknown): SignalInpu
 
 /**
  * A reference a Work's thread gives to a Slack thread: a message link
- * (`https://<workspace>.slack.com/archives/C…/p…`, with `thread_ts` when it is
- * a reply). Another platform's reference is not this Source's.
+ * (`https://<workspace>.slack.com/archives/C…/p…`, or `slack.com` with no
+ * workspace as the Signals' own links are, with `thread_ts` when it is a reply). Another platform's reference is not this Source's.
  */
 export function slackTopicRef(source: SourceRecord, ref: string): TopicRef | undefined {
-  const link = /^https:\/\/[a-z0-9-]+\.slack\.com\/archives\/([A-Z0-9]+)\/p(\d{10})(\d{6})(?:\?(.*))?$/i.exec(ref.trim())
+  const link = /^https:\/\/(?:[a-z0-9-]+\.)?slack\.com\/archives\/([A-Z0-9]+)\/p(\d{10})(\d{6})(?:\?(.*))?$/i.exec(ref.trim())
   if (!link?.[1] || !link[2] || !link[3]) return undefined
   const channel = link[1].toUpperCase()
   const threadTs = new URLSearchParams(link[4] ?? '').get('thread_ts')

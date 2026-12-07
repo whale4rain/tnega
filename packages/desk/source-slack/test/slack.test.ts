@@ -101,6 +101,10 @@ describe('slack signals', () => {
   it('reads a message link into its thread, and nothing else', () => {
     expect(slackTopicRef(source, 'https://acme.slack.com/archives/C0OPS/p1764842500000200?thread_ts=1764842400.000100&cid=C0OPS')?.externalKey).toBe('thread/C0OPS/1764842400.000100')
     expect(slackTopicRef(source, 'https://acme.slack.com/archives/C0OPS/p1764842400000100')?.externalKey).toBe('thread/C0OPS/1764842400.000100')
+    // A Signal's own link, with no workspace in it, reads back to its thread.
+    const [signal] = slackSignals(source, message({}))
+    expect(slackTopicRef(source, signal?.body.url ?? '')?.externalKey).toBe('thread/C0OPS/1764842400.000100')
+    expect(slackTopicRef(source, 'https://evilslack.com/archives/C0OPS/p1764842400000100')).toBeUndefined()
     expect(slackTopicRef(source, 'https://github.com/acme/widgets/pull/2')).toBeUndefined()
   })
 })

@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@tnega/core'
 import { DeskError, type SourceRecord } from '@tnega/desk'
 import { normalizePolicy } from '@tnega/desk-policy'
-import type {} from '@tnega/desk-sources'
+import type { SourceKind } from '@tnega/desk-sources'
 import { HttpError, MAX_BODY_BYTES, errorMessage, readJsonBody, sendError, sendJson } from '@tnega/web-kit'
 
 /**
@@ -73,6 +73,15 @@ export function publicSource(source: SourceRecord, hidden: readonly string[] = [
   }
 }
 
+/**
+ * A Source as the API shows it, given its kind on this server. A kind the
+ * server no longer has (turned off in `TNEGA_DESK_SOURCES`) cannot say which
+ * keys are credentials, so none of that Source's configuration is shown.
+ */
+export function shownSource(source: SourceRecord, kind: Pick<SourceKind, 'privateConfig'> | undefined): Record<string, unknown> {
+  return kind ? publicSource(source, kind.privateConfig ?? []) : { ...publicSource(source), config: {} }
+}
+
 const WORKS = '/api/desk/works/'
 const SIGNALS = '/api/desk/signals/'
 const SOURCES = '/api/desk/sources/'
@@ -136,7 +145,7 @@ export const deskRoutes = {
     }
     ctx.fiber.effect(() => web.registerFeature('desk', req => config.available?.(req) ?? true), 'desk feature')
     /** A Source for the API, with its kind's private configuration left out. */
-    const shown = (source: SourceRecord) => publicSource(source, ctx.get('sources', false)?.kind(source.kind)?.privateConfig ?? [])
+    const shown = (source: SourceRecord) => shownSource(source, ctx.get('sources', false)?.kind(source.kind))
     const signedIn = async (req: IncomingMessage): Promise<string> => {
       const deskId = await config.deskFor(req)
       if (!deskId) throw new HttpError(404, 'no Desk for this account')

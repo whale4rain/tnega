@@ -28,6 +28,8 @@ interface Field {
   placeholder: string
   pattern?: string
   optional?: boolean
+  /** A credential: typed hidden, like the signing secret. */
+  secret?: boolean
 }
 
 /** What each kind asks for when it is added; `secret` is the platform's own signing secret, never shown again. */
@@ -52,7 +54,7 @@ const FORMS: Record<string, { fields: Field[]; secret?: string; note: string }> 
     fields: [
       { key: 'appId', label: 'App id', placeholder: 'cli_a1b2c3', pattern: 'cli_[A-Za-z0-9]+' },
       { key: 'botOpenId', label: "The bot's open id", placeholder: 'ou_…', pattern: 'ou_[A-Za-z0-9]+' },
-      { key: 'verificationToken', label: 'Verification Token', placeholder: 'from Events and callbacks' },
+      { key: 'verificationToken', label: 'Verification Token', placeholder: 'from Events and callbacks', secret: true },
       { key: 'label', label: 'Name', placeholder: 'acme', optional: true },
     ],
     secret: 'Encrypt Key',
@@ -152,6 +154,7 @@ export function DeskSources({ data }: { data: DeskData }) {
             {form.fields.map(field => (
               <label key={field.key}>{field.label}{field.optional ? ' (optional)' : ''}
                 <input className="desk-field" value={values[field.key] ?? ''} placeholder={field.placeholder} required={!field.optional}
+                  {...(field.secret ? { type: 'password', autoComplete: 'off' } : {})}
                   {...(field.pattern ? { pattern: field.pattern } : {})}
                   onChange={event => { const value = event.target.value; setValues(current => ({ ...current, [field.key]: value })) }} />
               </label>
