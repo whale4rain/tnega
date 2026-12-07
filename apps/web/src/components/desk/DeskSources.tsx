@@ -36,7 +36,7 @@ interface Field {
 const FORMS: Record<string, { fields: Field[]; secret?: string; note: string }> = {
   github: {
     fields: [
-      { key: 'repo', label: 'Repository', placeholder: 'owner/name', pattern: '[\\w.-]+/[\\w.-]+' },
+      { key: 'repo', label: 'Repository', placeholder: 'owner/name', pattern: '[\\w.\\-]+/[\\w.\\-]+' },
       { key: 'account', label: "tnega's GitHub account", placeholder: 'tnega-bot' },
     ],
     note: "tnega answers as that account; people ask it by mentioning @account. Its token comes from the folder's GitHub key.",

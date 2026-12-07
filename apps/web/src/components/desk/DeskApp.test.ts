@@ -126,3 +126,16 @@ it('offers GitHub alone when the server does not list its kinds', async () => {
   await waitFor(() => expect(add).toHaveBeenCalledWith('github', { repo: 'acme/web', account: 'tnega-bot' }, undefined))
   expect(await screen.findByText('made-here')).toBeTruthy()
 })
+
+it('gives every add-source field a pattern the browser can compile', async () => {
+  vi.spyOn(api, 'desk').mockResolvedValue({ ...snapshot, kinds: [{ kind: 'github', title: 'GitHub', hookSecret: 'generated' }, { kind: 'slack', title: 'Slack', hookSecret: 'given' }] })
+  show({ page: 'sources' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Add a source' }))
+  for (const kind of ['GitHub', 'Slack']) {
+    fireEvent.click(screen.getByRole('radio', { name: kind }))
+    // Browsers compile `pattern` with the `v` flag, where an unescaped `-` in a class is an error.
+    for (const input of document.querySelectorAll('input[pattern]')) {
+      expect(() => new RegExp(`^(?:${input.getAttribute('pattern') ?? ''})$`, 'v')).not.toThrow()
+    }
+  }
+})
