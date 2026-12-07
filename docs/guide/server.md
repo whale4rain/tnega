@@ -106,10 +106,25 @@ device's "last seen" time on the Devices page is not updated yet.
   `TNEGA_BOX_SERVER_URL` on each agent node to the gateway address boxes
   reach (`ws://10.0.0.4:8765/daemon` on the private network).
 
+- **A run's stream survives its node.** When a node stops in the middle of a
+  run, the gateway keeps the browser's stream open and goes on with the node
+  that takes the workspace next: that node picks the turn up again when
+  repeating it is safe (no cut-off call may have taken effect), or asks you
+  first, as after a restart.
+- **Rolling restarts.** Stop an agent node with `SIGTERM` (or Ctrl-C) and it
+  drains: gateways send it nothing new, each workspace moves on as soon as
+  nothing runs there, and the node stops once it holds none. A run still
+  going after `TNEGA_DRAIN_SECONDS` (default 600) is left as it is, and the
+  next node picks its turn up as after a crash. A second `SIGTERM` stops at
+  once. Restart the nodes one at a time; gateways keep nothing, so restart
+  them one at a time behind your load balancer. Give the service manager a
+  stop timeout longer than the drain (`TimeoutStopSec=` in systemd,
+  `stop_grace_period` in Compose).
+
 Not yet: a daemon on your own computer serves only the workspaces on the node
-it landed on; repairing a live event stream when its node stops (the client
-reconnects); and rolling deploys. Until then, `tnega server deploy` runs one
-`--role all` process.
+it landed on; Project thread streams and terminals are not repaired when
+their node stops (the window reconnects); and `tnega server deploy` still
+writes one `--role all` process.
 
 ## People
 
@@ -161,7 +176,8 @@ a shell or page on the server would not be where the agent works.
   header, which a page on another site cannot send: without it the answer is
   `403` before the token is looked at; with it and no token, `401`.
 - Five failed sign-ins or code exchanges a minute from one address lock it out
-  for five minutes.
+  for five minutes. The count is kept in Postgres, so it holds across every
+  agent node behind your gateways.
 - Members reach only the workspace routes, and only with a folder inside their
   own; a link that leads out of it is refused. They cannot turn the sandbox
   off: in their folder `bypass` acts as `workspace-write`, and a command the

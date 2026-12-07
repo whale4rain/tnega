@@ -55,6 +55,8 @@ describe.skipIf(!url)('a gateway in front of two agent nodes', () => {
   let llm: Server
   const prompts: string[][] = []
   const servers: WebServer[] = []
+  /** While set, the model answers only once it settles: a turn that is still running. */
+  let gate: Promise<void> | undefined
 
   beforeAll(async () => {
     admin = new pg.Client({ connectionString: url })
@@ -64,11 +66,14 @@ describe.skipIf(!url)('a gateway in front of two agent nodes', () => {
     llm = createServer((req, res) => {
       let body = ''
       req.on('data', chunk => { body += String(chunk) })
-      req.on('end', () => {
+      req.on('end', async () => {
         const parsed: unknown = JSON.parse(body)
         const messages: unknown = typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'messages') : undefined
         const texts = Array.isArray(messages) ? messages.map(message => String(Reflect.get(message, 'content') ?? '')) : []
-        if (!body.includes('Name this Session')) prompts.push(texts)
+        if (!body.includes('Name this Session')) {
+          prompts.push(texts)
+          await gate
+        }
         res.writeHead(200, { 'content-type': 'text/event-stream' })
         res.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: 'noted' }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`)
       })
@@ -243,6 +248,75 @@ describe.skipIf(!url)('a gateway in front of two agent nodes', () => {
       expect(staying.url).toMatch(/^https:/u)
     } finally {
       await daemon.close()
+    }
+  }, 60_000)
+
+  it('drains a node with a turn running: the turn finishes there while new work goes to the other node', async () => {
+    for (const server of servers.splice(0).reverse()) await server.close().catch(() => undefined)
+    const llmAddress = llm.address()
+    const configFile = join(dir, 'config-drain.json')
+    await writeFile(configFile, JSON.stringify({ apiKey: 'test', model: 'mock-model', protocol: 'openai', baseUrl: `http://127.0.0.1:${typeof llmAddress === 'object' && llmAddress ? llmAddress.port : 0}/v1` }))
+    const tls = memoryNodeTls()
+    const membersRoot = join(dir, 'members')
+    const agent = async (): Promise<WebServer> => {
+      const port = await freePort()
+      const server = await startWebServer({
+        port, configFile, browser: false,
+        state: { sessions: { kind: 'postgres', url: scoped }, membersRoot },
+        accounts: { url: scoped, membersRoot },
+        agentNode: { tls: tls.agent, internalUrl: `https://127.0.0.1:${port}`, owner: { renewMs: 100 } },
+      })
+      servers.push(server)
+      return server
+    }
+    const a = await agent()
+    const b = await agent()
+    const gatewayLogin = await provisionGatewayRole({ url: scoped, role, password: 'gateway password' })
+    const gateway = await startGatewayServer({ url: gatewayLogin.url ?? '', tls: tls.gateway })
+    servers.push(gateway)
+    const signIn = await fetch(`${gateway.url}/api/auth/session`, {
+      method: 'POST',
+      headers: { 'x-tnega-client': '1', 'content-type': 'application/json' },
+      body: JSON.stringify({ login: 'owner', password: PASSWORD, token: true }),
+    })
+    const { token } = await signIn.json() as { token: string }
+    const call = (workspace: string, path: string, body?: unknown) => fetch(`${gateway.url}${path}?workspace=${encodeURIComponent(workspace)}`, {
+      ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
+      headers: { 'x-tnega-client': '1', 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    })
+    const holder = async (folder: string): Promise<string | undefined> => {
+      const { rows } = await admin.query<{ node_id: string }>(`select node_id from ${schema}.lease where until > now() and key like $1`, [`box:%${folder}%`])
+      return rows[0]?.node_id
+    }
+    const busyFolder = join(dir, 'deploying')
+    const { session } = await (await call(busyFolder, '/api/sessions', {})).json() as { session: { id: string } }
+    let release = (): void => undefined
+    gate = new Promise<void>(resolve => { release = resolve })
+    const asked = prompts.length
+    try {
+      const turn = call(busyFolder, `/api/sessions/${session.id}/runs`, { prompt: 'a long job' }).then(response => response.text())
+      await expect.poll(() => prompts.length > asked, { timeout: 10_000 }).toBe(true)
+      const first = await holder('deploying')
+      const [draining, other] = await nodeOf(first ?? '', a) ? [a, b] : [b, a]
+      if (!draining.drain) throw new Error('an agent node drains')
+      const drained = draining.drain({ deadlineMs: 20_000 })
+      await expect.poll(async () => (await admin.query<{ draining: boolean }>(`select draining from ${schema}.lease_node where id = $1`, [first])).rows[0]?.draining, { timeout: 5_000 }).toBe(true)
+      // New work lands on the other node while the turn runs on.
+      const fresh = join(dir, 'fresh')
+      expect((await call(fresh, '/api/sessions', {})).ok).toBe(true)
+      expect(await holder('fresh')).not.toBe(first)
+      expect(await holder('deploying')).toBe(first)
+      release()
+      expect(await turn).toContain('noted')
+      expect(await drained).toBe(true)
+      expect(await holder('deploying')).toBeUndefined()
+      // The next turn runs on the other node, with the first one's history.
+      expect(await (await call(busyFolder, `/api/sessions/${session.id}/runs`, { prompt: 'after the deploy' })).text()).toContain('noted')
+      expect(await nodeOf(await holder('deploying') ?? '', other)).toBe(true)
+      expect(prompts.at(-1)?.some(text => text.includes('a long job'))).toBe(true)
+    } finally {
+      release()
+      gate = undefined
     }
   }, 60_000)
 

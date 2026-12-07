@@ -23,6 +23,7 @@ import {
   type IssuedToken,
   type NewAccount,
   type Principal,
+  type RateLimit,
   type RedeemInput,
 } from '@tnega/accounts'
 import { decoyHash, hashPassword, verifyPassword } from './password.js'
@@ -56,6 +57,9 @@ const TABLES = [
   )`,
   `create table if not exists audit (id bigserial primary key, at timestamptz not null default now(),
     actor text not null, action text not null, target text, detail jsonb)`,
+  // Failed sign-ins per source address, shared by every server process (times in epoch milliseconds).
+  `create table if not exists auth_failure (address text primary key, failures int not null,
+    window_start bigint not null, locked_until bigint)`,
 ]
 
 export async function bootstrapAccountTables(sql: SqlClient): Promise<void> {
@@ -129,6 +133,39 @@ export class PgAccountService extends AccountService {
     this.sql = options.sql
     this.touchMs = options.touchMs ?? 60_000
     this.now = options.now ?? Date.now
+  }
+
+  private lastSweep = 0
+
+  async failureWait(address: string): Promise<number> {
+    const { rows } = await this.sql.query(`select locked_until from auth_failure where address = $1`, [address])
+    const until = rows[0] === undefined ? undefined : Number(Reflect.get(rows[0] ?? {}, 'locked_until') ?? 0)
+    return until === undefined ? 0 : Math.max(0, until - this.now())
+  }
+
+  async recordFailure(address: string, limit: RateLimit): Promise<void> {
+    const now = this.now()
+    // One statement per step, so two nodes counting at once both count.
+    const { rows } = await this.sql.query(
+      `insert into auth_failure (address, failures, window_start) values ($1, 1, $2)
+       on conflict (address) do update set
+         failures = case when auth_failure.window_start <= $2 - $3 then 1 else auth_failure.failures + 1 end,
+         window_start = case when auth_failure.window_start <= $2 - $3 then $2 else auth_failure.window_start end
+       returning failures`,
+      [address, now, limit.windowMs],
+    )
+    if (Number(Reflect.get(rows[0] ?? {}, 'failures') ?? 0) >= limit.failures) {
+      await this.sql.query(`update auth_failure set failures = 0, window_start = $2, locked_until = $3 where address = $1`, [address, now, now + limit.lockMs])
+    }
+    // Keep the table from growing without end under a spray of addresses.
+    if (now - this.lastSweep > 10 * 60_000) {
+      this.lastSweep = now
+      await this.sql.query(`delete from auth_failure where greatest(window_start + $2, coalesce(locked_until, 0)) < $1`, [now, Math.max(limit.windowMs, 3_600_000)])
+    }
+  }
+
+  async clearFailures(address: string): Promise<void> {
+    await this.sql.query(`delete from auth_failure where address = $1 and (locked_until is null or locked_until <= $2)`, [address, this.now()])
   }
 
   private async audit(tx: SqlQueryable, actor: string | undefined, action: string, target?: string, detail?: Record<string, unknown>): Promise<void> {

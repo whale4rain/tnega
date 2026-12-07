@@ -58,6 +58,7 @@ export const fetchWorkspaceFile = client.fetchWorkspaceFile
  * as a user cancel.
  */
 export const streamRun = client.streamRun
+export const attachRun = client.attachRun
 
 /** Ask a side question (`/btw`, the temporary chat); nothing is saved. */
 export const streamSideChat = client.streamSideChat

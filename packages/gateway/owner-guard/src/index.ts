@@ -1,3 +1,4 @@
+import type { IncomingMessage } from 'node:http'
 import { Service, type Context } from '@tnega/core'
 import { MISDIRECTED, OWNER_HEADER, ownerKey } from '@tnega/gateway-routing'
 import { LEASE_RENEW_MS, type LeaseGrant, type LeaseService } from '@tnega/leases'
@@ -41,6 +42,8 @@ interface Held {
   /** The workspace the key was claimed for, as the request named it. */
   workspace: string | undefined
   open: number
+  /** How many of `open` are connections that last (daemon links), which a draining node does not wait for. */
+  holds: number
   lastUsed: number
 }
 
@@ -62,6 +65,7 @@ export class OwnedKeys extends Service {
   private readonly gone = new Set<(event: GoneKey) => void | Promise<void>>()
   private readonly keepers = new Set<(key: string, workspace: string | undefined) => boolean>()
   private readonly leases: LeaseService
+  private draining = false
 
   constructor(ctx: Context, private readonly idleMs: number) {
     super(ctx, 'ownedKeys')
@@ -99,11 +103,25 @@ export class OwnedKeys extends Service {
     return false
   }
 
+  /** Whether a draining node is done with `key`: nothing works in its workspace and no request is open on it. */
+  private finished(key: string, entry: Held): boolean {
+    return !this.busy(key, entry) && entry.open - entry.holds <= 0
+  }
+
   /** Claim `key` for a request, or learn who has it. */
   async claim(key: string, workspace?: string): Promise<Claimed> {
     // A key being let go is claimed again only once its workspace is torn down and its lease is gone.
     for (let release = this.releasing.get(key); release; release = this.releasing.get(key)) await release
     const entry = this.held.get(key)
+    if (this.draining) {
+      // A draining node serves only the work it still has; anything new goes to another node.
+      if (entry && this.leases.valid(entry.grant) && !this.finished(key, entry)) {
+        entry.workspace ??= workspace
+        return { held: true, entry }
+      }
+      if (entry) await this.letGo(key, entry)
+      return { held: false }
+    }
     if (entry && this.leases.valid(entry.grant)) {
       // Claimed first without one (a daemon dialled in): what is dropped with the key must be known.
       entry.workspace ??= workspace
@@ -118,7 +136,7 @@ export class OwnedKeys extends Service {
     if (!pending) {
       pending = this.leases.claim(key).then((result): Claimed => {
         if (!result.held) return { held: false, owner: result.owner.nodeId }
-        const fresh: Held = { grant: result.grant, workspace, open: 0, lastUsed: this.leases.monotonic() }
+        const fresh: Held = { grant: result.grant, workspace, open: 0, holds: 0, lastUsed: this.leases.monotonic() }
         this.held.set(key, fresh)
         return { held: true, entry: fresh }
       }).finally(() => { this.claiming.delete(key) })
@@ -143,6 +161,30 @@ export class OwnedKeys extends Service {
   }
 
   /**
+   * Mark a connection that lasts on a held key (a watching stream, a
+   * daemon's link) open until the returned function runs. A draining node
+   * does not wait for it, and `lost` runs if this node stops owning the key
+   * first, so the connection can end and reconnect to the new owner.
+   */
+  lasting(key: string, entry: Held, lost: () => void): () => void {
+    const done = this.open(entry)
+    entry.holds++
+    let released = false
+    const off = this.onGone(event => {
+      if (event.key !== key) return
+      off()
+      lost()
+    })
+    return () => {
+      if (released) return
+      released = true
+      entry.holds--
+      off()
+      done()
+    }
+  }
+
+  /**
    * Hold `key` for a connection that lasts (a daemon's link, v2 gateway
    * §2.6): claimed, kept while it is open, and `lost` runs if this node stops
    * owning the key first, so the connection can end and redial its new owner.
@@ -150,13 +192,7 @@ export class OwnedKeys extends Service {
   async hold(key: string, lost: () => void, workspace?: string): Promise<{ held: true; release(): void } | { held: false; owner?: string }> {
     const claimed = await this.claim(key, workspace)
     if (!claimed.held) return claimed
-    const done = this.open(claimed.entry)
-    const off = this.onGone(event => {
-      if (event.key !== key) return
-      off()
-      lost()
-    })
-    return { held: true, release: () => { off(); done() } }
+    return { held: true, release: this.lasting(key, claimed.entry, lost) }
   }
 
   private drop(key: string, reason: GoneKey['reason']): void {
@@ -176,20 +212,51 @@ export class OwnedKeys extends Service {
     }))
   }
 
-  /** Renew what is in use, let go of what has been quiet for `idleMs`. */
+  /** Drop what this node keeps for the workspace first, then let the key go; claims wait for both. */
+  private async letGo(key: string, entry: Held): Promise<void> {
+    if (this.held.get(key) !== entry) {
+      await this.releasing.get(key)
+      return
+    }
+    this.held.delete(key)
+    const release = (async () => {
+      await this.announce({ key, workspace: entry.workspace, reason: 'released' })
+      await this.leases.release(entry.grant).catch(() => undefined)
+    })().finally(() => { if (this.releasing.get(key) === release) this.releasing.delete(key) })
+    this.releasing.set(key, release)
+    await release
+  }
+
+  /**
+   * Stop taking work (v2 gateway design §2.8, deploys): mark this node
+   * draining so gateways place nothing new here, refuse keys it does not
+   * hold, and let each held key go as soon as its workspace has nothing
+   * running and no request open (daemon links do not count: their daemons
+   * dial again and land on another node). Call {@link tick} until
+   * {@link drained}.
+   */
+  async drain(): Promise<void> {
+    this.draining = true
+    await this.leases.setDraining(true).catch(() => undefined)
+    await this.tick()
+  }
+
+  /** Whether a draining node holds nothing any more. */
+  get drained(): boolean {
+    return this.draining && this.held.size === 0 && this.releasing.size === 0 && this.claiming.size === 0
+  }
+
+  /** Renew what is in use, let go of what has been quiet for `idleMs` (draining: of what is done). */
   async tick(): Promise<void> {
     const now = this.leases.monotonic()
     await Promise.all([...this.held].map(async ([key, entry]) => {
+      if (this.draining && this.finished(key, entry)) {
+        await this.letGo(key, entry)
+        return
+      }
       if (this.busy(key, entry)) entry.lastUsed = now
       else if (entry.open === 0 && now - entry.lastUsed >= this.idleMs) {
-        // Drop what this node keeps for the workspace first, then let the key go; claims wait for both.
-        this.held.delete(key)
-        const release = (async () => {
-          await this.announce({ key, workspace: entry.workspace, reason: 'released' })
-          await this.leases.release(entry.grant).catch(() => undefined)
-        })().finally(() => { if (this.releasing.get(key) === release) this.releasing.delete(key) })
-        this.releasing.set(key, release)
-        await release
+        await this.letGo(key, entry)
         return
       }
       let renewed: LeaseGrant | undefined
@@ -214,6 +281,12 @@ export class OwnedKeys extends Service {
   }
 }
 
+/** A GET that streams events (a Project window, a terminal): it lasts as long as someone watches. */
+function watchStream(req: IncomingMessage): boolean {
+  const accept = req.headers.accept
+  return req.method === 'GET' && typeof accept === 'string' && accept.includes('text/event-stream')
+}
+
 /** Mount on an agent node, after sign-in: `await ctx.plugin(ownerGuard, {})`. */
 export const ownerGuard = {
   name: 'owner-guard',
@@ -230,7 +303,13 @@ export const ownerGuard = {
         res.end(JSON.stringify({ error: 'another node serves this workspace', ...(claimed.owner ? { owner: claimed.owner } : {}) }))
         return true
       }
-      res.once('close', keys.open(claimed.entry))
+      if (watchStream(req)) {
+        // A window watching the workspace (a Project's events, a terminal) reconnects anywhere:
+        // it never keeps a draining node, and it ends when this node lets the key go.
+        res.once('close', keys.lasting(key, claimed.entry, () => res.destroy()))
+      } else {
+        res.once('close', keys.open(claimed.entry))
+      }
       return false
     }), 'owner-guard/guard')
     const renewMs = config.renewMs ?? LEASE_RENEW_MS

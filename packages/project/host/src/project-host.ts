@@ -381,6 +381,11 @@ export class ProjectHost {
     }
   }
 
+  /** How many projects are mounted (or still unmounting) on this host. */
+  mountedCount(): number {
+    return this.open.size + this.unmounting.size
+  }
+
   /** Whether anyone has this project open in a window now. */
   watched(projectId: string): boolean {
     return (this.watchers.get(projectId) ?? 0) > 0
@@ -390,17 +395,19 @@ export class ProjectHost {
    * Unmount every project idle for at least `idleMs`: nobody watching, no
    * Agent running, no approval waiting, nothing queued for a thread (unless
    * the project is paused, which keeps its queue for later). Answers the ids
-   * it unmounted.
+   * it unmounted. `evenWatched` unmounts a project someone watches too (the
+   * node is draining: the window reconnects to the next node).
    */
-  async unmountIdle(idleMs: number, now = Date.now()): Promise<string[]> {
+  async unmountIdle(idleMs: number, now = Date.now(), options: { evenWatched?: boolean } = {}): Promise<string[]> {
     const unmounted: string[] = []
+    const watched = (id: string): boolean => options.evenWatched !== true && this.watched(id)
     for (const [id, mounting] of [...this.open]) {
       if (this.unmounting.has(id) || this.deleting.has(id)) continue
-      if (now - (this.lastUsed.get(id) ?? now) < idleMs || this.watched(id)) continue
+      if (now - (this.lastUsed.get(id) ?? now) < idleMs || watched(id)) continue
       const project = await mounting.catch(() => undefined)
       if (!project || this.open.get(id) !== mounting) continue
       if (!await this.idle(project)) continue
-      if (this.open.get(id) !== mounting || this.watched(id)) continue
+      if (this.open.get(id) !== mounting || watched(id)) continue
       const unmounting = (async () => {
         this.open.delete(id)
         this.lastUsed.delete(id)

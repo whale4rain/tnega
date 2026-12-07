@@ -109,9 +109,33 @@ async function agentNode(id: string): Promise<AgentNode> {
     await new Promise<void>(done => server.close(() => done()))
     await ctx.fiber.dispose()
   }
+  // A run whose node stops mid-frame, and the attach the next node answers (after refusing once, as if the Session were still held).
+  web.register({
+    kind: 'exact', method: 'POST', path: '/api/sessions/live/runs',
+    handler: (_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(`event: message_delta\ndata: {"type":"message_delta","text":"${id}-1"}\n\n`)
+      res.write('event: message_delta\ndata: {"ty')
+      setTimeout(() => { void stop() }, 50)
+    },
+  })
+  web.register({
+    kind: 'exact', method: 'POST', path: '/api/sessions/live/attach',
+    handler: (req, res) => {
+      // Like a real node: API writes only as JSON.
+      if (!String(req.headers['content-type'] ?? '').startsWith('application/json')) return sendError(res, 415, 'content-type must be application/json')
+      attaches.push({ node: id, workspace: new URL(req.url ?? '/', 'http://localhost').searchParams.get('workspace') ?? '' })
+      if (attaches.length === 1) return sendError(res, 409, 'session is still held by the node that stopped')
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(`event: message_delta\ndata: {"type":"message_delta","text":"${id}-2"}\n\n`)
+      res.end('event: done\ndata: {"type":"done"}\n\n')
+    },
+  })
   cleanups.push(stop)
   return { id, url, stop }
 }
+
+const attaches: Array<{ node: string; workspace: string }> = []
 
 async function startGateway(nodesTtlMs = 0, extra: Partial<GatewayConfig> = {}): Promise<string> {
   const ctx = new Context()
@@ -257,6 +281,56 @@ it('ends the caller\'s stream when its node goes away mid-stream', async () => {
   expect(outcome === 'cut' || outcome.includes('first')).toBe(true)
 }, 10_000)
 
+it('keeps a run\'s stream open when its node stops, and goes on with the node that picks the run up', async () => {
+  attaches.length = 0
+  await agentNode('a')
+  await agentNode('b')
+  const base = await startGateway()
+  const token = await signIn(base)
+  const response = await fetch(`${base}/api/sessions/live/runs?workspace=${encodeURIComponent(WORKSPACE)}`, {
+    method: 'POST',
+    headers: { 'x-tnega-client': '1', 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify({ prompt: 'go' }),
+  })
+  expect(response.status).toBe(200)
+  const text = await response.text()
+  const frames = text.split('\n\n').filter(frame => frame.trim() && !frame.startsWith(':'))
+  // Whole frames only: the half frame the stopped node left is never joined to the next node's.
+  const data = frames.map(frame => JSON.parse(frame.split('\n').find(line => line.startsWith('data: '))?.slice(6) ?? 'null'))
+  const first = data[0]?.text
+  expect(typeof first).toBe('string')
+  const firstNode = String(first).slice(0, 1)
+  const other = firstNode === 'a' ? 'b' : 'a'
+  expect(data).toEqual([
+    { type: 'message_delta', text: `${firstNode}-1` },
+    { type: 'message_delta', text: `${other}-2` },
+    { type: 'done' },
+  ])
+  // Asked again after the first answer said the Session was still held; for the same workspace.
+  expect(attaches.map(entry => entry.workspace)).toEqual([WORKSPACE, WORKSPACE])
+  expect(attaches.every(entry => entry.node === other)).toBe(true)
+}, 15_000)
+
+it('stops repairing a run\'s stream once its caller has gone', async () => {
+  attaches.length = 0
+  await agentNode('a')
+  await agentNode('b')
+  const base = await startGateway(0, { streamRepairMs: 3_000 })
+  const token = await signIn(base)
+  const caller = new AbortController()
+  const response = await fetch(`${base}/api/sessions/live/runs?workspace=${encodeURIComponent(WORKSPACE)}`, {
+    method: 'POST', signal: caller.signal,
+    headers: { 'x-tnega-client': '1', 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify({ prompt: 'go' }),
+  })
+  const reader = response.body?.getReader()
+  await reader?.read()
+  // The tab closes before the node stops: nobody is left to repair the stream for.
+  caller.abort()
+  await new Promise(resolve => setTimeout(resolve, 2_500))
+  expect(attaches).toEqual([])
+}, 10_000)
+
 it('takes only a small body from someone not signed in', async () => {
   await agentNode('a')
   const base = await startGateway()
@@ -307,4 +381,21 @@ it('keeps the person behind a trusted proxy as the address nodes rate-limit, not
   expect(status).toBe(429)
   // Someone else behind the same proxy is not locked out.
   expect((await attempt('203.0.113.2')).status).toBe(401)
+})
+
+it('locks out a client after its failures whichever agent node each attempt reaches', async () => {
+  await agentNode('a')
+  await agentNode('b')
+  const base = await startGateway(0, { trustProxy: true })
+  const statuses: number[] = []
+  for (let tries = 0; tries < 6; tries++) {
+    const response = await fetch(`${base}/api/auth/session`, {
+      method: 'POST',
+      headers: { 'x-tnega-client': '1', 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.50' },
+      body: JSON.stringify({ login: 'owner', password: 'wrong password' }),
+    })
+    statuses.push(response.status)
+  }
+  // Five failures, shared by both nodes through the database, then the lockout.
+  expect(statuses).toEqual([401, 401, 401, 401, 401, 429])
 })
