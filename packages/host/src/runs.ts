@@ -17,7 +17,7 @@ import { openaiCompatAdapter } from '@tnega/llm'
 import { routedAdapter, runSettings } from '@tnega/run-settings'
 import { changeGoal, createGoal, goalTools, readGoal, writeGoal } from '@tnega/goal'
 import { personaFor } from '@tnega/persona'
-import { repairUnclosed, session, SessionLog, type AgentType, type ModelAttachment, type ModelMessage, type PlanPayload, type SessionEvent } from '@tnega/session'
+import { repairUnclosed, session, SessionLockedError, SessionLog, type AgentType, type ModelAttachment, type ModelMessage, type PlanPayload, type SessionEvent } from '@tnega/session'
 import { PlaywrightBrowserHost } from '@tnega/browser-playwright'
 import { subagentLocal } from '@tnega/subagent-local'
 import { toolSubagent } from '@tnega/tool-subagent'
@@ -342,10 +342,15 @@ function openRunStream(context: ServerContext, key: string, res: ServerResponse)
   }
 }
 
-/** A Session writer lease another writer holds, however deep the error that carries it. */
+/**
+ * The Session is still written by another writer (the node that stopped,
+ * until its lease or lock runs out), however deep the error that says so:
+ * a store lease (`SessionLeaseError`) or a log lock (`SessionLockedError`).
+ */
 function heldElsewhere(error: unknown): boolean {
   for (let cause = error, depth = 0; cause instanceof Error && depth < 8; cause = cause.cause, depth++) {
-    if (cause instanceof SessionLeaseError || cause.name === 'SessionLeaseError') return true
+    if (cause instanceof SessionLeaseError || cause instanceof SessionLockedError) return true
+    if (cause.name === 'SessionLeaseError' || cause.name === 'SessionLockedError') return true
   }
   return false
 }
@@ -477,6 +482,11 @@ async function pickUpRun(req: IncomingMessage, res: ServerResponse, context: Ser
   try {
     const entry = context.residentAgents?.get(key) ?? await ensureResidentAgent(context, workspace, id, request)
     if (!await recoverInterruptedTurn(entry.agent)) {
+      // Its turn still open in our view: the writer that stopped holds the log, so it was not repaired here yet.
+      if (repairUnclosed(await entry.agent.session.read()).length) {
+        await evictResident(context, workspace, id)
+        throw new HttpError(409, 'session is still held by the node that stopped; try again shortly')
+      }
       openSse(res)
       writeSse(res, { type: 'done' })
       res.end()

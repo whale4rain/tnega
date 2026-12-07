@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { SessionLog } from '@tnega/session'
+import { SessionLog, sessionLockPath } from '@tnega/session'
 import { startWebServer } from '@tnega/host'
 import { sessionFile } from '@tnega/session-store-jsonl'
 
@@ -111,6 +111,21 @@ it('picks up a turn its node left unfinished when a cut stream attaches again', 
   // Picked up once: a second attach finds nothing left to do.
   expect(frameTypes(await (await call(`/api/sessions/${session.id}/attach`, {})).text())).toEqual(['done'])
   expect(requests).toHaveLength(1)
+})
+
+it('answers an attach 409 while another writer still holds the cut session, then picks it up once it lets go', async () => {
+  const { workspace, requests, call, session } = await setup()
+  await crashCut(workspace, session.id)
+  // The node that stopped still holds the log's lock, as until its lease runs out.
+  const lock = sessionLockPath(sessionFile(workspace, session.id))
+  await writeFile(lock, JSON.stringify({ pid: 999_999, host: 'stopped-node', token: 'theirs' }))
+  const held = await call(`/api/sessions/${session.id}/attach`, {})
+  expect(held.status).toBe(409)
+  expect(requests).toHaveLength(0)
+  await rm(lock)
+  const attached = await (await call(`/api/sessions/${session.id}/attach`, {})).text()
+  expect(attached).toContain('picked up')
+  expect(frameTypes(attached).at(-1)).toBe('done')
 })
 
 it('answers an attach with done when nothing is running or left unfinished', async () => {
