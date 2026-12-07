@@ -1,4 +1,3 @@
-import { Download, FileCode2, FileImage, FileSpreadsheet, FileText, Globe, Presentation, Quote, RefreshCw, Table2, type LucideIcon } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { errorText } from '../../lib/hooks'
 import { isUnsupported, projectApi } from '../../lib/project-api'
@@ -28,16 +27,16 @@ export function artifactKind(mediaType: string): ArtifactKind {
   return 'text'
 }
 
-export const ARTIFACT_KIND: Record<ArtifactKind, { label: string; plural: string; icon: LucideIcon }> = {
-  page: { label: 'Page', plural: 'Pages', icon: Globe },
-  doc: { label: 'Doc', plural: 'Docs', icon: FileText },
-  slides: { label: 'Slides', plural: 'Slides', icon: Presentation },
-  sheet: { label: 'Sheet', plural: 'Sheets', icon: FileSpreadsheet },
-  pdf: { label: 'PDF', plural: 'PDFs', icon: FileText },
-  image: { label: 'Image', plural: 'Images', icon: FileImage },
-  data: { label: 'Data', plural: 'Data', icon: Table2 },
-  code: { label: 'Code', plural: 'Code', icon: FileCode2 },
-  text: { label: 'Text', plural: 'Text', icon: FileText },
+export const ARTIFACT_KIND: Record<ArtifactKind, { label: string; plural: string }> = {
+  page: { label: 'Page', plural: 'Pages' },
+  doc: { label: 'Doc', plural: 'Docs' },
+  slides: { label: 'Slides', plural: 'Slides' },
+  sheet: { label: 'Sheet', plural: 'Sheets' },
+  pdf: { label: 'PDF', plural: 'PDFs' },
+  image: { label: 'Image', plural: 'Images' },
+  data: { label: 'Data', plural: 'Data' },
+  code: { label: 'Code', plural: 'Code' },
+  text: { label: 'Text', plural: 'Text' },
 }
 
 /** Extensions the preview viewers recognise, for bytes that arrive without a file name. */
@@ -56,11 +55,6 @@ function previewName(artifact: ArtifactFact): string | undefined {
   return extension ? `${artifact.data.title}.${extension}` : undefined
 }
 
-export function ArtifactIcon({ mediaType, size = 15 }: { mediaType: string; size?: number }) {
-  const Icon = ARTIFACT_KIND[artifactKind(mediaType)].icon
-  return <Icon size={size} aria-hidden />
-}
-
 /** Outputs attached to a message: one card each, opened in place, kept in the Library. */
 export function ArtifactCards({ artifacts }: { workspace: string; projectId: string; artifacts: readonly ArtifactFact[] }) {
   const openArtifact = useContext(ArtifactContext)
@@ -69,7 +63,6 @@ export function ArtifactCards({ artifacts }: { workspace: string; projectId: str
     <div className="artifact-cards">
       {artifacts.map(artifact => (
         <button key={artifact.id} type="button" className="artifact-card" onClick={() => openArtifact?.(artifact)}>
-          <span className={`artifact-card-icon kind-${artifactKind(artifact.data.mediaType)}`}><ArtifactIcon mediaType={artifact.data.mediaType} size={14} /></span>
           <span className="artifact-card-main">
             <span className="artifact-card-title">{artifact.data.title}</span>
             <span className="artifact-card-meta">{ARTIFACT_KIND[artifactKind(artifact.data.mediaType)].label} · {formatBytes(artifact.data.size)}</span>
@@ -108,7 +101,6 @@ export function ArtifactViewer({ workspace, projectId, artifact, bare = false }:
   return (
     <div className="wb-view" aria-label={`Artifact ${artifact.data.title}`}>
       <div className="wb-toolbar">
-        <ArtifactIcon mediaType={artifact.data.mediaType} size={14} />
         <span className="wb-toolbar-title">{artifact.data.title}</span>
         <span className="muted small">{ARTIFACT_KIND[kind].label} · {formatBytes(artifact.data.size)}</span>
       </div>
@@ -238,15 +230,14 @@ export function ArtifactDialog({ workspace, state, artifact, onClose, onThread }
   const author = thread ? threadState.threads[thread.id]?.label ?? thread.label : agentLabel(state, shown.author)
   const stale = latest && latest.data.hash !== shown.data.hash
   return <Dialog title={shown.data.title} onClose={onClose} width={1680} className="artifact-dialog-frame"
-    icon={<span className={`artifact-card-icon kind-${kind}`}><ArtifactIcon mediaType={shown.data.mediaType} size={15} /></span>}
     description={<>{ARTIFACT_KIND[kind].label} · {formatBytes(shown.data.size)} · v{shown.version} · {author}</>}
     actions={<>
       {stale && <button type="button" className="button secondary small"
-        onClick={() => { setShown(latest); setQuote(undefined); setSelection(undefined) }}><RefreshCw size={12} /> View latest version</button>}
+        onClick={() => { setShown(latest); setQuote(undefined); setSelection(undefined) }}>View latest version</button>}
       <button type="button" className="button ghost small" disabled={!selection || !thread}
         title="Select text in the artifact, then quote it to its Thread"
-        onMouseDown={event => event.preventDefault()} onClick={() => { setQuote(selection); document.getSelection()?.removeAllRanges() }}><Quote size={12} /> Quote selection</button>
-      <button type="button" className="icon-button small" aria-label="Download" title="Download this version" onClick={() => void download()}><Download size={14} /></button>
+        onMouseDown={event => event.preventDefault()} onClick={() => { setQuote(selection); document.getSelection()?.removeAllRanges() }}>Quote selection</button>
+      <button type="button" className="text-button" aria-label="Download" onClick={() => void download()}>Download</button>
     </>}>
     <div className="artifact-dialog">
       <section className="artifact-dialog-preview" aria-label="Artifact preview">

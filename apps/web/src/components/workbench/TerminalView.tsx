@@ -1,7 +1,7 @@
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal, type ITheme } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
-import { ClipboardPaste, Copy, Eraser, Plus, SquareTerminal, SquareDashedText, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { errorText, useDismiss } from '../../lib/hooks'
@@ -64,7 +64,7 @@ export function TerminalView({ workspace, visible }: { workspace: string; visibl
           {terminals?.map((terminal, index) => (
             <div key={terminal.id} className={`wb-subtab${terminal.id === active ? ' active' : ''}`} role="tab" aria-selected={terminal.id === active}>
               <button type="button" className="wb-subtab-main" onClick={() => setActive(terminal.id)}>
-                <SquareTerminal size={12} aria-hidden />
+                
                 <span>{terminal.title} {index + 1}</span>
               </button>
               <button type="button" className="wb-subtab-close" aria-label={`Close ${terminal.title} ${index + 1}`} onClick={() => void close(terminal.id)}>
@@ -73,8 +73,8 @@ export function TerminalView({ workspace, visible }: { workspace: string; visibl
             </div>
           ))}
         </div>
-        <button type="button" className="icon-button small" aria-label="New terminal" title="New terminal" onClick={() => void create()}>
-          <Plus size={14} />
+        <button type="button" className="text-button" aria-label="New terminal" onClick={() => void create()}>
+          New
         </button>
       </div>
       <div className="wb-card terminal-card">
@@ -234,11 +234,11 @@ function XtermPane({ id, visible }: { id: string; visible: boolean }) {
       />
       {menu && (
         <TerminalMenu x={menu.x} y={menu.y} onClose={() => setMenu(undefined)}>
-          <TerminalMenuItem icon={<Copy size={14} />} label="Copy" hint={`${MOD}C`} disabled={!menu.selection} onSelect={act(() => { if (termRef.current) copySelection(termRef.current) })} />
-          <TerminalMenuItem icon={<ClipboardPaste size={14} />} label="Paste" hint={`${MOD}V`} onSelect={() => { setMenu(undefined); void paste() }} />
+          <TerminalMenuItem label="Copy" hint={`${MOD}C`} disabled={!menu.selection} onSelect={act(() => { if (termRef.current) copySelection(termRef.current) })} />
+          <TerminalMenuItem label="Paste" hint={`${MOD}V`} onSelect={() => { setMenu(undefined); void paste() }} />
           <div className="menu-separator" role="separator" />
-          <TerminalMenuItem icon={<SquareDashedText size={14} />} label="Select all" onSelect={act(() => termRef.current?.selectAll())} />
-          <TerminalMenuItem icon={<Eraser size={14} />} label="Clear" onSelect={act(() => termRef.current?.clear())} />
+          <TerminalMenuItem label="Select all" onSelect={act(() => termRef.current?.selectAll())} />
+          <TerminalMenuItem label="Clear" onSelect={act(() => termRef.current?.clear())} />
         </TerminalMenu>
       )}
     </>
@@ -264,10 +264,9 @@ function TerminalMenu({ x, y, onClose, children }: { x: number; y: number; onClo
   )
 }
 
-function TerminalMenuItem({ icon, label, hint, disabled, onSelect }: { icon: ReactNode; label: string; hint?: string; disabled?: boolean; onSelect: () => void }) {
+function TerminalMenuItem({ label, hint, disabled, onSelect }: { label: string; hint?: string; disabled?: boolean; onSelect: () => void }) {
   return (
     <button type="button" role="menuitem" className="menu-item" disabled={disabled} onClick={onSelect}>
-      <span className="menu-item-icon">{icon}</span>
       <span className="menu-item-label">{label}</span>
       {hint && <span className="menu-item-hint">{hint}</span>}
     </button>

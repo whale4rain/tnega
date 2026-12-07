@@ -342,8 +342,8 @@ it('writes failures on the step line instead of a badge, with one mark for the g
   const line = view.container.querySelector('.step-failed')
   expect(line?.textContent).toBe('· 2 of 2 failed')
   const head = line?.closest('button')
-  expect(head?.querySelectorAll('.pen-mark')).toHaveLength(1)
-  expect(head?.querySelector('.pen-failed')).toBeTruthy()
+  // The line says it failed in words; no mark leads it (plain.md).
+  expect(head?.querySelector('.pen-mark')).toBeNull()
   fireEvent.click(head!)
   // Opened, each failed row says why at its right edge; opening the row shows the whole error instead.
   const reasons = [...view.container.querySelectorAll('.tool-reason')].map(node => node.textContent)

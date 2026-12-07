@@ -1,8 +1,8 @@
-import { Download, FileSpreadsheet, FileText, Presentation, ZoomIn, ZoomOut } from 'lucide-react'
 import { Suspense, lazy, useEffect, useRef, useState, type ComponentType } from 'react'
 import { fetchWorkspaceFile, saveBlob } from '../../lib/api'
 import { errorText } from '../../lib/hooks'
 import { fileName, officeKind, type OfficeKind } from '../../lib/office'
+import { FileExt } from '../FileExt'
 import { usePreviewZoom, ZOOM_STEPS, type ZoomSetting } from './zoom'
 
 export interface PreviewProps {
@@ -14,12 +14,6 @@ const VIEWERS: Partial<Record<OfficeKind, ComponentType<PreviewProps>>> = {
   xlsx: lazy(() => import('./XlsxPreview')),
   docx: lazy(() => import('./DocxPreview')),
   pptx: lazy(() => import('./PptxPreview')),
-}
-
-const ICON: Record<OfficeKind, typeof FileText> = {
-  xlsx: FileSpreadsheet,
-  docx: FileText,
-  pptx: Presentation,
 }
 
 /** What "fit" scales to, and where each kind starts: pages and slides fit the pane, sheets open at 100%. */
@@ -39,7 +33,6 @@ export function PreviewView({ workspace, path, load }: { workspace: string; path
   const [error, setError] = useState<string | undefined>()
   const kind = officeKind(path)
   const Viewer = kind ? VIEWERS[kind] : undefined
-  const Icon = kind ? ICON[kind] : FileText
   const body = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const fit = FIT[kind ?? 'xlsx']
@@ -59,13 +52,11 @@ export function PreviewView({ workspace, path, load }: { workspace: string; path
   return (
     <div className="wb-view" aria-label={`Preview ${fileName(path)}`}>
       <div className="wb-toolbar">
-        <span className={`office-file-icon small kind-${kind ?? 'other'}`}><Icon size={14} /></span>
+        <FileExt name={path} />
         <span className="wb-toolbar-title mono" title={path}>{path}</span>
         {Viewer && (
           <div className="zoom-controls" role="group" aria-label="Zoom">
-            <button type="button" className="icon-button" aria-label="Zoom out" title="Zoom out (Ctrl+wheel)" disabled={zoom <= ZOOM_STEPS[0]} onClick={() => step(-1)}>
-              <ZoomOut size={14} />
-            </button>
+            <button type="button" className="text-button" aria-label="Zoom out" disabled={zoom <= ZOOM_STEPS[0]} onClick={() => step(-1)}>−</button>
             <button
               type="button"
               className="zoom-level"
@@ -74,14 +65,10 @@ export function PreviewView({ workspace, path, load }: { workspace: string; path
             >
               {setting === 'fit' ? `Fit · ${Math.round(zoom * 100)}%` : `${Math.round(zoom * 100)}%`}
             </button>
-            <button type="button" className="icon-button" aria-label="Zoom in" title="Zoom in (Ctrl+wheel)" disabled={zoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1]} onClick={() => step(1)}>
-              <ZoomIn size={14} />
-            </button>
+            <button type="button" className="text-button" aria-label="Zoom in" disabled={zoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1]} onClick={() => step(1)}>+</button>
           </div>
         )}
-        <button type="button" className="icon-button small" aria-label="Download" title="Download" disabled={!blob} onClick={() => blob && saveBlob(blob, fileName(path))}>
-          <Download size={14} />
-        </button>
+        <button type="button" className="text-button" aria-label="Download" disabled={!blob} onClick={() => blob && saveBlob(blob, fileName(path))}>Download</button>
       </div>
       <div className="wb-card wb-scroll file-preview" ref={body}>
         {error && <div className="notice notice-error"><span>{error}</span></div>}

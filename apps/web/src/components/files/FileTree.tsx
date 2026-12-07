@@ -1,6 +1,6 @@
 import { asyncDataLoaderFeature, hotkeysCoreFeature, selectionFeature } from '@headless-tree/core'
 import { useTree } from '@headless-tree/react'
-import { ChevronRight, File, Folder, FolderOpen } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { forwardRef, useImperativeHandle, type MouseEvent } from 'react'
 import { api, type DirectoryEntry } from '../../lib/api'
 import { useFileMenu } from '../FileMenu'
@@ -62,7 +62,6 @@ export const FileTree = forwardRef<FileTreeHandle, {
         const data = item.getItemData()
         const folder = item.isFolder()
         const level = item.getItemMeta().level
-        const Icon = folder ? (item.isExpanded() ? FolderOpen : Folder) : File
         return (
           <button
             {...item.getProps()}
@@ -74,7 +73,6 @@ export const FileTree = forwardRef<FileTreeHandle, {
             {...(data?.type === 'file' && data.path ? { onContextMenu: (event: MouseEvent<HTMLButtonElement>) => show(event, data.path) } : {})}
           >
             <ChevronRight size={12} className={`file-tree-caret${folder ? '' : ' hidden'}${item.isExpanded() ? ' open' : ''}`} aria-hidden />
-            <Icon size={14} className={`file-tree-icon${folder ? ' folder' : ''}`} aria-hidden />
             <span className="file-tree-name">{item.getItemName()}</span>
             {item.isLoading() && <span className="spinner tiny" aria-hidden />}
           </button>

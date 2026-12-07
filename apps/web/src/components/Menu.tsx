@@ -1,9 +1,9 @@
-import { ChevronDown } from 'lucide-react'
+import { Check, ChevronDown } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useDismiss } from '../lib/hooks'
 import { useMediaQuery } from '../lib/panels'
-import { PenMark } from './PenMark'
+import { useBackLayer } from '../lib/back-layers'
 
 /** At or below this width every menu opens as a sheet from the bottom edge (phone.md). */
 export const SHEET_QUERY = '(max-width: 860px)'
@@ -59,6 +59,7 @@ function Popover({ open, popover, side, align, className, role, label, onKeyDown
 }) {
   const sheet = useMediaQuery(SHEET_QUERY)
   const placed = usePlacement(open, popover, side, sheet)
+  useBackLayer(open, onClose, sheet)
   if (!open) return null
   const list = (
     <div
@@ -136,16 +137,15 @@ function useMenuKeys(open: boolean, popover: RefObject<HTMLDivElement | null>, t
   }
 }
 
-/** The chosen item in a list: the hand tick, as everywhere a choice is marked. */
+/** The chosen item in a list: a check at the end of the row (plain.md, "Menus"). */
 function ChosenMark({ chosen }: { chosen: boolean }) {
-  return <span className="menu-check">{chosen && <PenMark kind="done" size={16} />}</span>
+  return <span className="menu-check">{chosen && <Check size={15} strokeWidth={2} aria-hidden />}</span>
 }
 
 export interface MenuItem {
   key: string
   label: ReactNode
   hint?: ReactNode
-  icon?: ReactNode
   danger?: boolean
   disabled?: boolean
   onSelect: () => void
@@ -206,7 +206,6 @@ export function Menu({
                   item.onSelect()
                 }}
               >
-                {item.icon && <span className="menu-item-icon">{item.icon}</span>}
                 <span className="menu-item-label">{item.label}</span>
                 {item.hint && <span className="menu-item-hint">{item.hint}</span>}
               </button>
@@ -222,7 +221,6 @@ export interface ChoiceOption<T extends string> {
   /** What the trigger shows when the full label is too long for it ("Effort" for "Default effort"). */
   short?: string
   description?: string
-  icon?: ReactNode
   tone?: 'danger'
 }
 
@@ -232,7 +230,6 @@ export function Choice<T extends string>({
   options,
   onChange,
   label,
-  icon,
   disabled,
   side = 'top',
   align = 'start',
@@ -242,11 +239,10 @@ export function Choice<T extends string>({
   options: ReadonlyArray<ChoiceOption<T>>
   onChange: (value: T) => void
   label: string
-  icon?: ReactNode
   disabled?: boolean
   side?: 'top' | 'bottom'
   align?: 'start' | 'end'
-  /** A quiet word with a caret and no icon (Umbrella: choices read as words, not tools). */
+  /** A quiet word with a caret and no icon (plain.md: choices read as words, not tools). */
   plain?: boolean
 }) {
   const [open, setOpen] = useState(false)
@@ -269,7 +265,6 @@ export function Choice<T extends string>({
         disabled={disabled}
         onClick={() => setOpen(v => !v)}
       >
-        {!plain && (current?.icon ?? icon)}
         <span>{current?.short ?? current?.label}</span>
         <ChevronDown size={12} className="chip-caret" />
       </button>
@@ -287,7 +282,6 @@ export function Choice<T extends string>({
                 if (option.value !== value) onChange(option.value)
               }}
             >
-              {option.icon && <span className="menu-item-icon">{option.icon}</span>}
               <span className="menu-option-text">
                 <span className="menu-item-label">{option.label}</span>
                 {option.description && <span className="menu-option-desc">{option.description}</span>}
@@ -304,7 +298,6 @@ export interface SectionItem {
   key: string
   label: string
   description?: string
-  icon?: ReactNode
   tone?: 'danger'
   selected: boolean
   select: () => void
@@ -331,7 +324,6 @@ export function choiceSection<T extends string>(
       key: option.value,
       label: option.label,
       ...(option.description ? { description: option.description } : {}),
-      ...(option.icon ? { icon: option.icon } : {}),
       ...(option.tone ? { tone: option.tone } : {}),
       selected: option.value === value,
       select: () => { if (option.value !== value) onChange(option.value) },
@@ -346,7 +338,6 @@ export function choiceSection<T extends string>(
 export function SectionChoice({
   label,
   summary,
-  icon,
   tone,
   sections,
   disabled,
@@ -357,7 +348,6 @@ export function SectionChoice({
 }: {
   label: string
   summary: string
-  icon?: ReactNode
   tone?: 'danger'
   sections: ChoiceSection[]
   disabled?: boolean
@@ -386,7 +376,6 @@ export function SectionChoice({
         disabled={disabled}
         onClick={() => setOpen(v => !v)}
       >
-        {!plain && icon}
         <span>{summary}</span>
         <ChevronDown size={12} className="chip-caret" />
       </button>
@@ -407,7 +396,6 @@ export function SectionChoice({
                     item.select()
                   }}
                 >
-                  {item.icon && <span className="menu-item-icon">{item.icon}</span>}
                   <span className="menu-option-text">
                     <span className="menu-item-label">{item.label}</span>
                     {item.description && <span className="menu-option-desc">{item.description}</span>}

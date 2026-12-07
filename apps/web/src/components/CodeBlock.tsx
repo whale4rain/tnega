@@ -1,4 +1,3 @@
-import { Check, Copy } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useCopy } from '../lib/hooks'
 
@@ -11,8 +10,8 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
   return (
     <div className="code-block">
       <div className="code-block-tools">
-        <button type="button" className="code-copy" onClick={() => copy(code)} aria-label={copied ? 'Copied' : 'Copy code'} title={copied ? 'Copied' : 'Copy code'}>
-          {copied ? <Check size={14} /> : <Copy size={14} />}
+        <button type="button" className="code-copy" onClick={() => copy(code)} aria-label={copied ? 'Copied' : 'Copy code'}>
+          {copied ? 'Copied' : 'Copy'}
         </button>
         <span className="code-block-lang">{language || 'text'}</span>
       </div>

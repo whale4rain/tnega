@@ -58,6 +58,12 @@ describe('workbench in a project', () => {
     expect(other.docs.map(doc => doc.key)).toEqual(['preview:a.docx'])
     expect(other.active).toBe(BOARD_KEY)
   })
+  it('on a phone picks the Board but leaves the sheet folded, so the room shows first', () => {
+    const state = enterProject(INITIAL_WORKBENCH, 'p1', undefined, true)
+    expect(state).toMatchObject({ open: false, active: BOARD_KEY })
+    // The header's Workbench button then opens straight onto the Board.
+    expect(toggle(state)).toMatchObject({ open: true, active: BOARD_KEY })
+  })
 
   it('leaves project tabs behind when going back to sessions', () => {
     let state = enterProject(INITIAL_WORKBENCH, 'p1', undefined)

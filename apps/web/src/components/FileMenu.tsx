@@ -1,10 +1,11 @@
-import { Copy, ExternalLink, FileCode, FolderOpen, Globe, Eye } from 'lucide-react'
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { desktopFiles, fileManagerName } from '../lib/desktop-files'
 import { absolutePath, fileOpenKind } from '../lib/file-open'
+import { isRemoteWorkspace } from '@tnega/client/remote'
 import { useDismiss } from '../lib/hooks'
 import type { MenuItem } from './Menu'
+import { fixedOrigin } from '../lib/viewport'
 
 /** What a file reference in the app can do; App provides it around everything. */
 export interface FileActions {
@@ -37,22 +38,23 @@ export function fileMenuItems(path: string, actions: FileActions, copy: (text: s
   const items: Array<MenuItem | 'separator'> = []
   if (open) {
     const label = openLabel(path, actions.browser === true)
-    items.push({ key: 'open', label, icon: label === 'Open in browser' ? <Globe size={14} /> : label === 'Open preview' ? <Eye size={14} /> : <FileCode size={14} />, onSelect: () => open(path) })
+    items.push({ key: 'open', label, onSelect: () => open(path) })
   }
   // HTML and Markdown open as a page; their source is one step away.
   if (edit && (kind === 'markdown' || (kind === 'page' && actions.browser === true))) {
-    items.push({ key: 'edit', label: 'Edit in Files', icon: <FileCode size={14} />, onSelect: () => edit(path) })
+    items.push({ key: 'edit', label: 'Edit in Files', onSelect: () => edit(path) })
   }
-  if (desktop && workspace) {
+  // A linked server's files are on the server, not here: no default app or file manager.
+  if (desktop && workspace && !isRemoteWorkspace(workspace)) {
     if (items.length) items.push('separator')
     items.push(
-      { key: 'external', label: 'Open with default app', icon: <ExternalLink size={14} />, onSelect: () => void desktop.open(workspace, path) },
-      { key: 'reveal', label: `Show in ${fileManagerName()}`, icon: <FolderOpen size={14} />, onSelect: () => void desktop.reveal(workspace, path) },
+      { key: 'external', label: 'Open with default app', onSelect: () => void desktop.open(workspace, path) },
+      { key: 'reveal', label: `Show in ${fileManagerName()}`, onSelect: () => void desktop.reveal(workspace, path) },
     )
   }
   if (items.length) items.push('separator')
-  if (workspace) items.push({ key: 'copy', label: 'Copy path', icon: <Copy size={14} />, onSelect: () => copy(absolutePath(workspace, path)) })
-  items.push({ key: 'copy-relative', label: 'Copy relative path', icon: <Copy size={14} />, onSelect: () => copy(path) })
+  if (workspace) items.push({ key: 'copy', label: 'Copy path', onSelect: () => copy(absolutePath(workspace, path)) })
+  items.push({ key: 'copy-relative', label: 'Copy relative path', onSelect: () => copy(path) })
   return items
 }
 
@@ -117,9 +119,10 @@ function PointMenu({ label, x, y, items, onClose }: {
     if (!element) return
     const rect = element.getBoundingClientRect()
     const margin = 8
+    const origin = fixedOrigin()
     setPlace({
-      left: Math.max(margin, Math.min(x, window.innerWidth - rect.width - margin)),
-      top: y + rect.height + margin > window.innerHeight ? Math.max(margin, y - rect.height) : y,
+      left: Math.max(margin, Math.min(x, window.innerWidth - rect.width - margin)) - origin.x,
+      top: (y + rect.height + margin > window.innerHeight ? Math.max(margin, y - rect.height) : y) - origin.y,
     })
     element.querySelector<HTMLButtonElement>('.menu-item:not(:disabled)')?.focus()
   }, [x, y])
@@ -153,7 +156,6 @@ function PointMenu({ label, x, y, items, onClose }: {
               item.onSelect()
             }}
           >
-            {item.icon && <span className="menu-item-icon">{item.icon}</span>}
             <span className="menu-item-label">{item.label}</span>
           </button>
         ))}

@@ -1,5 +1,7 @@
 # Umbrella
 
+> **Replaced on 2026-12-04 by [Plain](../plain.md).** This folder is kept as history. Where it speaks of the hand layer, status marks or icon buttons, follow `plain.md` instead.
+
 Umbrella is tnega's design language, from 2026-11-22. This folder is the detailed spec: one file per area, with every component designed from what it is for, not recoloured from the old design.
 
 `docs/design/tnega-design.md` is still the rulebook that `AGENTS.md` points to. Its §1–§3.9 hold the short version of Umbrella (tokens, shapes, the hand layer). This folder holds the long version: what each component shows, its anatomy, sizes, states, and why. When the two disagree, fix both in the same change.

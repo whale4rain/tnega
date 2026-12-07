@@ -1,4 +1,3 @@
-import { Eye, EyeOff, KeyRound } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { errorText } from '../lib/hooks'
@@ -140,7 +139,7 @@ export function RouteForm({
       {!chatgpt && <label className="field span-2">
         <span className="field-label">API key</span>
         <span className="input-with-icon">
-          <KeyRound size={14} />
+          
           <input
             type={showKey ? 'text' : 'password'}
             value={apiKey}
@@ -149,8 +148,8 @@ export function RouteForm({
             autoComplete="off"
             spellCheck={false}
           />
-          <button type="button" className="icon-button tiny" onClick={() => setShowKey(value => !value)} aria-label={showKey ? 'Hide key' : 'Show key'}>
-            {showKey ? <EyeOff size={14} /> : <Eye size={14} />}
+          <button type="button" className="text-button tiny" onClick={() => setShowKey(value => !value)} aria-label={showKey ? 'Hide key' : 'Show key'}>
+            {showKey ? 'Hide' : 'Show'}
           </button>
         </span>
       </label>}

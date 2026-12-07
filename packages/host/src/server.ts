@@ -1,4 +1,4 @@
-import { accountsCapability, agentNodeCapability, ownedDaemonAdmit, agentNodeTlsOptions, fromGateway, type NodeTls, BOX_WORKSPACE, GITHUB_TOKEN_SECRET, boxLinkMachine, boxMachine, boxWorkbench, controlCapability, deskCapability, deskProjectExtensions, memberLoginOf, daemonDoorCapability, machinesCapability, openSecretVault, stateCapability, stateSpecFromEnv, type AccountsCapabilitySpec, type MachinesCapabilitySpec, type StateCapabilitySpec } from '@tnega/runtime'
+import { accountsCapability, serverLinksCapability, agentNodeCapability, ownedDaemonAdmit, agentNodeTlsOptions, fromGateway, type NodeTls, BOX_WORKSPACE, GITHUB_TOKEN_SECRET, boxLinkMachine, boxMachine, boxWorkbench, controlCapability, deskCapability, deskProjectExtensions, memberLoginOf, daemonDoorCapability, machinesCapability, openSecretVault, stateCapability, stateSpecFromEnv, type AccountsCapabilitySpec, type MachinesCapabilitySpec, type StateCapabilitySpec } from '@tnega/runtime'
 import { githubApiForge, githubApiLookup, hasProjectState, prepareThreadClone, threadCloneDir, threadCloneOwner, knownProjectWorkspaces, projectRoutineWakes } from '@tnega/project-host'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createServer as createTlsServer } from 'node:https'
@@ -429,6 +429,8 @@ export async function startWebServer(
     },
   })
   await root.plugin(workspacePromptRoutes)
+  // This computer's host links tnega servers so their sessions list next to its own; a server does not link others.
+  if (!options.accounts) await root.plugin(serverLinksCapability)
   if (context.secrets) await root.plugin(secretRoutes, { vault: context.secrets })
   await root.plugin(pluginRoutes, {
     profile: () => context.hotPlugins,

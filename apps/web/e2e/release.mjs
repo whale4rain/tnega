@@ -380,7 +380,7 @@ try {
         assert.equal(ring, 'none', 'The open thread is ringed')
         assert.match(await card.evaluate(element => element.closest('.thread-card').className), /\bactive\b/)
         await page.screenshot({ path: resolve(artifacts, `thread-${theme}.png`) })
-        await page.getByRole('button', { name: 'Back to the Board', exact: true }).click()
+        await page.getByRole('button', { name: 'Board (back)', exact: true }).click()
         await page.locator('.board-title').first().waitFor()
         await page.getByRole('button', { name: 'Close Content Writer', exact: true }).click()
         assert.equal(await card.getAttribute('aria-pressed'), 'false')
@@ -478,7 +478,7 @@ try {
       await check(`${theme}: a new session after a project keeps the layout inside the window`, async () => {
         await page.locator('.project-main').getByRole('heading', { name: 'Writing site', exact: true }).waitFor()
         // Folding the Workbench and leaving the project drops its tabs; the rail must not drag the frame along.
-        await page.getByRole('button', { name: 'Hide panel', exact: true }).click()
+        await page.getByRole('button', { name: 'Hide workbench', exact: true }).click()
         await page.getByRole('button', { name: 'New session', exact: true }).first().click()
         await page.getByRole('heading', { name: 'New session', exact: true }).waitFor()
         const frame = await page.evaluate(() => ({

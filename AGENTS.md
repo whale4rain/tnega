@@ -32,6 +32,7 @@ Tnega 是一个 Agent Harness。核心包将可组合插件生命周期、Agent 
 - `packages/session`：Session 格式、重建不变量与 `SessionLog`（存储经 `SessionBackend`，本机是 JSONL 文件）。
 - `packages/session-store/` 是 Session 存储缝的容器（v2，见 `docs/plans/v2-package-changes.md` P3）：`session-store` 是 Service Definition（`ctx.sessionStore`：建、列、读、追加、租约）、`session-store-jsonl` 是本机 Provider（`~/.tnega` 下的 JSONL 文件，锁文件即租约，也保留旧的函数入口）、`session-store-pg` 是 Postgres Provider（v2 的 store 角色，`TNEGA_SESSION_STORE=postgres` + `DATABASE_URL`，由 `packages/runtime` 的 `stateCapability` 挑选）。
 - `packages/accounts/` 是服务器登录的容器（v2，见 `docs/guide/server.md`）：`accounts` 是 Service Definition（`ctx.accounts`：账号、角色、设备 token、邀请与配对码）、`accounts-pg` 是 Postgres Provider、`accounts-routes` 是 Consumer（`/api/auth/*` 与经 web server 的 `registerGuard` 挂上的请求守卫：成员只能用自己文件夹里的工作区、不能关沙箱）；由 `packages/runtime` 的 `accountsCapability` 挂载，只有 `tnega server start` 打开，本地模式不需要登录。
+- `packages/server-links` 是本机宿主的关联服务器（Settings → Servers）：登录并保存设备 token、`/api/remote/<id>/` 转发 API 与流；页面经 `@tnega/client/remote` 把 `@<id>:<path>` 的 Workspace 请求发到对应服务器，见 `docs/plans/cloud-and-local-sessions.md`。
 - `packages/blobs/` 是大块字节存储缝的容器：`blobs` 是 Service Definition（`ctx.blobs`，按 SHA-256 存取、不可变）、`blobs-local` 是本机 Provider（`~/.tnega/blobs`）。
 - `packages/cli`：`tnega` 可执行文件的入口与命令分发（argv、help、TUI 启动、`run`、`daemon`、`server` 的 init / start / deploy / user / invite / pair）；`packages/host`：Web/桌面宿主（HTTP/SSE 路由、常驻 Agent 生命周期、Project HTTP 委托）；`packages/runtime`：Agent 作用域组装（能力 bundle 与 `createAgentRuntime`）。
 - 其余能力包：`packages/{goal,persona,run-settings,compaction,config,auth-chatgpt,usage,context-insights,side-chat,workspace-files,workspace-prompt,home,approval-host,plugin-host,profile,directory-picker}`；Workbench 终端缝在 `packages/terminal/{terminal,terminal-local,terminal-routes}`（Definition `ctx.terminals` / 本机 PTY / 路由）；Project 家族在 `packages/project/{host,http,routines,memory,worktrees}`。`packages/coding-agent`：coding session 的 plan、skills、MCP 与 slash commands。
@@ -42,11 +43,11 @@ Tnega 是一个 Agent Harness。核心包将可组合插件生命周期、Agent 
 
 ## 界面设计
 
-- **所有前端开发（`apps/web`、`apps/desktop` 渲染层、`packages/tui`）都以 `docs/design/tnega-design.md` 为准；Umbrella 各组件的详细规范在 `docs/design/umbrella/`，改某个组件前先读对应文件。** 动手前按其 §0 的对照表读相关章节，提交前过一遍其 §11 清单；要改变设计时，在同一次改动里先改规范再改代码。天气状态语言见 `docs/design/weather-language.md`。
+- **所有前端开发（`apps/web`、`apps/desktop` 渲染层、`packages/tui`）的设计语言以 `docs/design/plain.md`（Plain，2026-12-04 起取代 Umbrella）为准；token、调色板、显示偏好、对比度与提交前清单仍以 `docs/design/tnega-design.md` 为准，两者冲突时 `plain.md` 优先。`docs/design/umbrella/` 只作历史参考。** 动手前按其 §0 的对照表读相关章节，提交前过一遍其 §11 清单；要改变设计时，在同一次改动里先改规范再改代码。天气状态语言见 `docs/design/weather-language.md`。
 - 外观分两个轴：`data-theme`（浅 / 深）与 `data-palette`（默认 Umbrella，另有 Carbon / Sky / Sand / Forest / Graphite）；信息显示偏好（密度、字号、对话宽度）也是根元素属性，见 `apps/web/src/lib/display.ts` 与规范 §6。组件只用 token，不读这些偏好再分支。
 - 颜色只来自 `apps/web/src/styles/tokens.css`，组件不写裸色值；字号只用 `--text-*`、控件与行高只用密度 token。每个调色板的深浅两份同步修改，并通过 `apps/web/src/styles/contrast.test.ts` 的对比度底线（正文 ≥7:1，所有文字角色在所有面上 ≥4.5:1）。
 - Agent 的状态用天气表达，一种天气只有一个含义（见 `apps/web/src/lib/weather.ts`）；新增状态先归入已有天气，不给同一天气赋第二个含义；动效遵循 `prefers-reduced-motion`。
-- 设计语言是 **Umbrella**（规范 §1–§3.9）：排版层精确、平、无外框，层级靠色调，凸起的形状用柔和的高度阶梯（细环加淡阴影）；手绘层只用 `PenMark` 标出要紧的事，只画在形状里面。
+- 设计语言是 **Plain**（`docs/design/plain.md`）：文字先于图标，控件用词命名，只在其允许清单里用 lucide 图标；状态是一个词（`StatusWord`），行首不放点、环或记号；层级靠字号、字重与三档灰。不再使用手绘层（`PenMark` 与状态灯已删除）。表面、形状与高度阶梯仍按 `tnega-design.md` §3.8。
 - 标识是「瑞士几何切片云」（与主 Agent 头像同形）：改标志时同步 `--brand-cloud` / `--brand-cloud-cuts`、`BRAND_CLOUD` 与 `BRAND_CLOUD_CUTS`（`apps/web/src/lib/avatar.ts`）、README 的 `docs/assets/tnega-icon.png`、`Welcome.tsx`、`AgentAvatar.tsx`、favicon 与 `apps/desktop/build/icon.svg`，并用 `apps/desktop/scripts/render-icon.mjs` 重新生成安装包图标。
 - 文件、改动、终端、浏览器与从对话打开的文档都放在右侧**工作台**（`apps/web/src/components/workbench/`），共用「标签栏 → 工具栏行 → 圆角卡片」的形状（见设计规范 5.3）；新增此类能力时加成工作台的工具或文档标签，不再新开抽屉。
 - Agent 浏览器在两端都显示在工作台的 Browser 工具里（桌面原生视图 / Web 端 screencast），不弹独立窗口。

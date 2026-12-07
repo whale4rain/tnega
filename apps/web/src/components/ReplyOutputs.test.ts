@@ -54,7 +54,8 @@ it('shows sent images inline and other files as cards, not as steps', async () =
   expect(fetchWorkspaceFile).toHaveBeenCalledWith('/repo', 'out/chart.png', expect.anything())
   fireEvent.click(page.getByRole('button', { name: 'Open report.pdf' }))
   expect(onOpenFile).toHaveBeenCalledWith('report.pdf')
-  expect(page.getByText('PDF · 2.0 KB')).toBeTruthy()
+  expect(page.getByText('PDF')).toBeTruthy()
+  expect(page.getByText('2.0 KB')).toBeTruthy()
   expect(page.queryByRole('button', { name: /Sent/ })).toBeNull()
   // A click on the image opens it full size.
   fireEvent.click(page.getByRole('button', { name: 'Open chart.png' }))
@@ -64,7 +65,7 @@ it('shows sent images inline and other files as cards, not as steps', async () =
 it('falls back to a file card when a sent image is gone', async () => {
   const gone = tool('send_file', { paths: ['missing.png'] }, { sent: [{ path: 'missing.png', name: 'missing.png', size: 1, kind: 'image' }] })
   const page = view([turn('a', [gone])], { onOpenFile: vi.fn() })
-  await waitFor(() => expect(page.getByText(/^PNG/)).toBeTruthy())
+  await waitFor(() => expect(page.getByText('PNG')).toBeTruthy())
 })
 
 const form = tool('show_ui', {

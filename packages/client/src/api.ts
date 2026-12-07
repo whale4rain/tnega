@@ -51,6 +51,7 @@ import type {
   HostInfo,
 } from './types.js'
 import { TNEGA_PROTOCOL } from './types.js'
+import type { LinkedServer } from './remote.js'
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
@@ -291,6 +292,18 @@ export function createClient(options: ClientOptions = {}) {
       call<{ path: string; workspaces: string[] }>('/api/workspaces', { method: 'POST', body: { path } }),
     removeWorkspace: (path: string) =>
       call<{ workspaces: string[] }>('/api/workspaces', { method: 'DELETE', body: { path } }),
+    /** Tnega servers this computer's host is linked to; a server itself answers 404. */
+    servers: (signal?: AbortSignal) => call<{ servers: LinkedServer[] }>('/api/servers', { signal }),
+    /** Link a server after it answers as tnega; it is not signed in yet. */
+    linkServer: (url: string, label?: string) =>
+      call<{ server: LinkedServer }>('/api/servers', { method: 'POST', body: { url, ...(label ? { label } : {}) } }),
+    unlinkServer: (id: string) =>
+      call<{ servers: LinkedServer[] }>(`/api/servers?${new URLSearchParams({ id }).toString()}`, { method: 'DELETE' }),
+    /** Sign this computer in to a linked server; the host keeps the token. */
+    signInServer: (id: string, login: string, password: string) =>
+      call<{ server: LinkedServer }>('/api/servers/sign-in', { method: 'POST', body: { id, login, password } }),
+    signOutServer: (id: string) =>
+      call<{ server: LinkedServer }>('/api/servers/sign-out', { method: 'POST', body: { id } }),
     /** What the host is and which features serve this client (a folder dialog, a terminal, the browser). */
     info: (signal?: AbortSignal) => call<HostInfo>('/api/info', { signal }),
     /** Child folders on the host's machine; with no `path`, a host nobody signs in to starts at home. */
