@@ -302,7 +302,7 @@ export const accountsRoutes = {
         return true
       }
       if (url.pathname === '/api/config' && method === 'GET') return false
-      // A route that serves only the sender's own data (their Desk) finds it from who they are.
+      // A route that serves only the sender's own data (an extension's per-person data) finds it from who they are.
       if (web.principalScoped(method, url.pathname)) {
         await homeOf(principal.account)
         return false

@@ -4,7 +4,6 @@ import { useMediaQuery } from '../lib/panels'
 import { useSwipeClose } from '../lib/swipe'
 import { PullRequestMark } from './PullRequestMark'
 import { api } from '../lib/api'
-import { useHost } from '../lib/host'
 import { sessionLink } from '@tnega/client/session-link'
 import { copyToClipboard, folderName, relativeTime, useScrollFade, type ThemePreference } from '../lib/hooks'
 import { projectApi } from '../lib/project-api'
@@ -155,7 +154,6 @@ export function Sidebar({
   /** Where to sign in to a linked server or link one: Settings → Servers. */
   onOpenServers?: () => void
 }) {
-  const host = useHost()
   const [query, setQuery] = useState('')
   const [collapsed, setCollapsed] = useState(readCollapsed)
   const [others, setOthers] = useState<Record<string, WorkspaceLists>>({})
@@ -408,9 +406,6 @@ export function Sidebar({
         <button type="button" className="sidebar-new" onClick={() => { if (newTarget) onNewSession(newSessionTarget ?? newTarget) }} disabled={!newTarget} title="New session (Ctrl+Shift+O)">
           <span>New session</span>
         </button>
-        {host.features.desk && (
-          <a className="sidebar-plus text-button" href="#desk" title="Desk: work tnega heard and took on for you">Desk</a>
-        )}
         <Menu
           label="More ways to start"
           align="end"

@@ -100,6 +100,6 @@ export interface ServerContext {
   pullRequestLookup?: (workspace: string) => PullRequestLookup
   /** Where a folder's threads open pull requests, when not with `gh` (a server). */
   pullRequestForge?: (workspace: string) => PullRequestForge
-  /** Plugins every project scope mounts (the Desk's tools on a server with the Desk on). */
+  /** Plugins every project scope mounts (a server extension's tools). */
   projectExtensions?: readonly ProjectExtension[]
 }

@@ -3,7 +3,7 @@ import { chmod, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { isAccountRole, type Account, type AccountRole, type AccountService } from '@tnega/accounts'
-import { deskSourcesFrom, type DeskExtraSource } from '@tnega/runtime'
+import type { ServerExtension } from '@tnega/host'
 import { isLoopbackAddress } from '@tnega/web-kit'
 import { CliError } from './commands.js'
 import { tnegaVersion } from './help.js'
@@ -39,10 +39,14 @@ export interface ServerSettings {
   allowHttp: boolean
   /** The box settings (`TNEGA_MACHINE`, `TNEGA_BOX_*`, `TNEGA_BOXD_SOCKET`, `E2B_*`), file then environment. */
   boxes: Record<string, string>
-  /** `TNEGA_DESK=on`: the super-agent Desk, while it is opt-in. */
-  desk: boolean
-  /** `TNEGA_DESK_SOURCES=slack,feishu`: Desk Source kinds besides GitHub. */
-  deskSources: DeskExtraSource[]
+  /** Everything in `server.env`, for server extensions' own settings (the environment still wins). */
+  file: Record<string, string>
+}
+
+/** How a program built on tnega's server (Virga's `virga server`) adds to it. */
+export interface ServerCommandOptions {
+  /** Mounted on the server's root scope by `start`; see `ServerExtension` in `@tnega/host`. */
+  extensions?: readonly ServerExtension[]
 }
 
 /** Settings that pick and shape the boxes; see `machinesSpecFromEnv` in `@tnega/runtime`. */
@@ -61,7 +65,7 @@ export function defaultServerDir(env: NodeJS.ProcessEnv = process.env): string {
   return resolve(env.TNEGA_SERVER_DIR || join(env.TNEGA_HOME || join(homedir(), '.tnega'), 'server'))
 }
 
-type SettingKey = 'DATABASE_URL' | 'TNEGA_MASTER_KEY' | 'TNEGA_SERVER_HOST' | 'TNEGA_SERVER_PORT' | 'TNEGA_MEMBERS_ROOT' | 'TNEGA_PUBLIC_URL' | 'TNEGA_TRUST_PROXY' | 'TNEGA_ALLOW_HTTP' | 'TNEGA_DESK' | 'TNEGA_DESK_SOURCES'
+type SettingKey = 'DATABASE_URL' | 'TNEGA_MASTER_KEY' | 'TNEGA_SERVER_HOST' | 'TNEGA_SERVER_PORT' | 'TNEGA_MEMBERS_ROOT' | 'TNEGA_PUBLIC_URL' | 'TNEGA_TRUST_PROXY' | 'TNEGA_ALLOW_HTTP'
   | 'TNEGA_SERVER_ROLE' | 'TNEGA_INTERNAL_URL' | 'TNEGA_GATEWAY_DATABASE_URL'
 
 async function readServerEnv(dir: string): Promise<Record<string, string>> {
@@ -101,19 +105,9 @@ export async function loadServerSettings(dir: string, env: NodeJS.ProcessEnv = p
     publicUrl: value('TNEGA_PUBLIC_URL') ?? `http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`,
     trustProxy: truthy(value('TNEGA_TRUST_PROXY')),
     allowHttp: truthy(value('TNEGA_ALLOW_HTTP')),
-    desk: value('TNEGA_DESK') === 'on',
-    deskSources: deskSourcesSetting(value('TNEGA_DESK_SOURCES')),
+    file,
     boxes: Object.fromEntries([...Object.entries(file), ...Object.entries(env)]
       .flatMap(([key, raw]) => BOX_SETTING.test(key) && raw?.trim() ? [[key, raw.trim()]] : [])),
-  }
-}
-
-/** `TNEGA_DESK_SOURCES`, with a mistake told as a setup error. */
-function deskSourcesSetting(value: string | undefined): DeskExtraSource[] {
-  try {
-    return deskSourcesFrom(value)
-  } catch (error) {
-    throw new CliError(error instanceof Error ? error.message : String(error))
   }
 }
 
@@ -315,7 +309,7 @@ async function init(args: readonly string[], io: ServerIo, env: NodeJS.ProcessEn
 }
 
 /** `tnega server start`: the host in server mode, until interrupted. */
-async function start(args: readonly string[], io: ServerIo, env: NodeJS.ProcessEnv): Promise<number> {
+async function start(args: readonly string[], io: ServerIo, env: NodeJS.ProcessEnv, options: ServerCommandOptions): Promise<number> {
   const parsed = parse(args, new Set(['--dir', '--host', '--port', '--role']))
   only(parsed, ['--dir', '--host', '--port', '--role'], 'start')
   const dir = resolve(text(parsed, '--dir') ?? defaultServerDir(env))
@@ -325,7 +319,7 @@ async function start(args: readonly string[], io: ServerIo, env: NodeJS.ProcessE
   const seconds = role === 'gateway' ? 0 : await drainSeconds(dir, env)
   const running: Running = role === 'gateway'
     ? await startGateway(dir, parsed, port, io, env)
-    : await startNode(dir, role, parsed, port, io, env)
+    : await startNode(dir, role, parsed, port, io, env, options)
   await stopSignal()
   if (running.drain) {
     // An agent node finishes its runs first (a deploy), while the other nodes take new work.
@@ -428,7 +422,7 @@ function withoutDoor<T extends { gatewayListen?: unknown }>(spec: T): T {
 }
 
 /** `--role all` (one process, as before) or `--role agent` (behind gateways, on the private network only). */
-async function startNode(dir: string, role: 'agent' | 'all', parsed: Parsed, port: string | undefined, io: ServerIo, env: NodeJS.ProcessEnv): Promise<Running> {
+async function startNode(dir: string, role: 'agent' | 'all', parsed: Parsed, port: string | undefined, io: ServerIo, env: NodeJS.ProcessEnv, options: ServerCommandOptions): Promise<Running> {
   const loaded = await loadServerSettings(dir, env)
   const settings: ServerSettings = { ...loaded, host: text(parsed, '--host') ?? loaded.host, port: port ? Number(port) : loaded.port }
   // An agent node's door takes only certificates from the private CA, never plain HTTP.
@@ -460,13 +454,11 @@ async function startNode(dir: string, role: 'agent' | 'all', parsed: Parsed, por
     accounts: { url: settings.databaseUrl, membersRoot: settings.membersRoot, trustProxy: settings.trustProxy },
     ...(machines ? { machines } : {}),
     ...(agentNode ? { agentNode } : {}),
-    desk: settings.desk,
-    deskSources: settings.deskSources,
+    ...(options.extensions?.length ? { extensions: options.extensions, settings: settings.file } : {}),
     version: tnegaVersion(),
   })
   if (agentNode) io.out(`tnega agent node listening on ${server.url} (private network, gateways only); gateways reach it at ${agentNode.internalUrl}\n`)
   else io.out(`tnega server listening on ${server.url}; open ${settings.publicUrl}\n`)
-  if (settings.desk) io.out(`The Desk is on: ${['GitHub', ...settings.deskSources.map(kind => kind === 'slack' ? 'Slack' : kind === 'lark' ? 'Lark' : 'Feishu')].join(', ')} webhooks reach /hooks/<id>\n`)
   if (machines) io.out(`Sessions run in ${machines.provider.kind} boxes (template ${machines.pool.template}); boxes dial ${machines.pool.serverUrl}\n`)
   return server
 }
@@ -649,11 +641,11 @@ const USAGE = `tnega server <command>
   pair      print a pairing code for <login>'s client or --daemon
 `
 
-export async function runServerCommand(args: readonly string[], io: ServerIo, env: NodeJS.ProcessEnv = process.env): Promise<number> {
+export async function runServerCommand(args: readonly string[], io: ServerIo, env: NodeJS.ProcessEnv = process.env, options: ServerCommandOptions = {}): Promise<number> {
   const [command, ...rest] = args
   switch (command) {
     case 'init': return init(rest, io, env)
-    case 'start': return start(rest, io, env)
+    case 'start': return start(rest, io, env, options)
     case 'deploy': return deploy(rest, io, env)
     case 'user': return user(rest, io, env)
     case 'invite': return invite(rest, io, env)

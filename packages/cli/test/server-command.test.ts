@@ -36,12 +36,10 @@ describe('server settings', () => {
     await expect(loadServerSettings(await tempDir(), {})).rejects.toThrow(/DATABASE_URL/)
   })
 
-  it('turns the Desk on from the settings file, as the systemd unit only runs tnega server start', async () => {
+  it('keeps the whole settings file for server extensions, as the systemd unit only runs the server command', async () => {
     const dir = await tempDir()
-    await writeFile(join(dir, 'server.env'), formatEnvFile({ DATABASE_URL: 'postgresql://x/y', TNEGA_MASTER_KEY: 'k', TNEGA_DESK: 'on' }, 'test'))
-    expect((await loadServerSettings(dir, {})).desk).toBe(true)
-    expect((await loadServerSettings(dir, { TNEGA_DESK: 'off' })).desk).toBe(false)
-    expect((await loadServerSettings(await tempDir(), { DATABASE_URL: 'postgresql://x/y', TNEGA_MASTER_KEY: 'k' })).desk).toBe(false)
+    await writeFile(join(dir, 'server.env'), formatEnvFile({ DATABASE_URL: 'postgresql://x/y', TNEGA_MASTER_KEY: 'k', VIRGA_SOURCES: 'slack' }, 'test'))
+    expect((await loadServerSettings(dir, {})).file).toMatchObject({ VIRGA_SOURCES: 'slack' })
   })
 
   it('serves plain HTTP only on loopback unless a TLS proxy is in front or it was asked for', async () => {

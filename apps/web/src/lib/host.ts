@@ -31,7 +31,6 @@ export function hostFromInfo(info: HostInfo): Host {
     terminal: info.features.terminal === true,
     browser: info.features.browser === true,
     signIn: info.features.signIn === true,
-    desk: info.features.desk === true,
   }
   return { server: features.signIn === true, features, ...(info.version ? { version: info.version } : {}) }
 }
