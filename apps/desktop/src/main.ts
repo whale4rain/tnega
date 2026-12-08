@@ -14,8 +14,8 @@ import { readUpdateChannel, saveUpdateChannel } from './update-preferences.js'
 import { desktopPtcAssets } from './ptc-assets.js'
 import { desktopProcessLauncher } from './process-launcher.js'
 import { openWorkspaceFile, revealWorkspaceFile } from './open-file.js'
-import { ConnectionController } from './connection-controller.js'
-import { pageTrust, type PageTrust } from './page-trust.js'
+import { migrateConnections } from './connections.js'
+import { pageTrust } from './page-trust.js'
 import electronUpdater from 'electron-updater'
 
 let server: WebServer | undefined
@@ -26,8 +26,6 @@ let tray: ReturnType<typeof installTray> | undefined
 let updates: UpdateController | undefined
 let completion: ReturnType<typeof installCompletionNotice> | undefined
 let mainWindow: BrowserWindow | undefined
-/** Saved servers and which one the window shows; this computer's host runs either way. */
-let connectionController: ConnectionController | undefined
 
 const isMac = process.platform === 'darwin'
 
@@ -77,39 +75,28 @@ function connectionsFile(): string {
   return join(app.getPath('userData'), 'connections.json')
 }
 
-/** Which page sent a message: this computer's own (`local`), the server the window shows (`server`), or neither. */
-function senderTrust(senderUrl: string): PageTrust {
-  return pageTrust(senderUrl, allowedOrigin, connectionController?.activeServer()?.url)
-}
-
-/** Only this computer's own page reaches its files, folder dialog and browser view. */
+/**
+ * Only this computer's own page reaches its files, folder dialog, browser view,
+ * window chrome and updates. Sessions on linked servers show inside that page.
+ */
 function isTrustedSender(senderUrl: string): boolean {
-  return senderTrust(senderUrl) === 'local'
+  return pageTrust(senderUrl, allowedOrigin) === 'local'
 }
 
-/** This computer's page or the chosen server's: window chrome, version, notices, updates and connections. */
-function isAppPage(senderUrl: string): boolean {
-  return senderTrust(senderUrl) !== 'none'
-}
-
-function syncRemoteMenus(remoteLabel: string | undefined): void {
-  tray?.setRemote?.(remoteLabel)
-  if (isMac) Menu.setApplicationMenu(applicationMenu(remoteLabel))
-}
-
-function ensureConnectionController(): ConnectionController {
-  connectionController ??= new ConnectionController({
-    file: connectionsFile(),
-    fetcher: systemProxyFetch,
-    onHideBrowser: () => browser?.hide(),
-    onRemoteChanged: syncRemoteMenus,
-  })
-  return connectionController
+/**
+ * Servers the old Settings → Connection saved move to Settings → Servers, so
+ * their sessions list next to this computer's. Once; a server that cannot be
+ * reached now is tried again at the next start.
+ */
+async function moveSavedConnections(): Promise<void> {
+  const outcome = await migrateConnections({ file: connectionsFile(), localOrigin: allowedOrigin, fetcher: systemProxyFetch })
+  // The page listed its servers already; show the moved ones (this happens once, just after start).
+  if (outcome === 'moved') mainWindow?.webContents.reload()
 }
 
 function installDesktopHandlers(): void {
   ipcMain.handle('tnega:completion', (event, outcome: unknown) => {
-    if (!isAppPage(event.senderFrame?.url ?? '')) return false
+    if (!isTrustedSender(event.senderFrame?.url ?? '')) return false
     return completion?.notify(outcome) ?? false
   })
   ipcMain.handle('tnega:pick-folder', async event => {
@@ -138,7 +125,7 @@ function installDesktopHandlers(): void {
   })
   ipcMain.on('tnega:title-bar-colors', (event, value: unknown) => {
     // macOS has no overlay to recolour: its traffic lights follow the system.
-    if (isMac || !isAppPage(event.senderFrame?.url ?? '')) return
+    if (isMac || !isTrustedSender(event.senderFrame?.url ?? '')) return
     const colors = parseTitleBarColors(value)
     if (!colors) return
     BrowserWindow.fromWebContents(event.sender)?.setTitleBarOverlay({
@@ -148,38 +135,22 @@ function installDesktopHandlers(): void {
     })
   })
   ipcMain.on('tnega:version', event => {
-    event.returnValue = isAppPage(event.senderFrame?.url ?? '') ? app.getVersion() : ''
+    event.returnValue = isTrustedSender(event.senderFrame?.url ?? '') ? app.getVersion() : ''
   })
-  // The preload asks once which bridge to hand its page: the full one, the server one, or none.
+  // The preload asks once whether to hand its page the bridge.
   ipcMain.on('tnega:page-trust', event => {
-    event.returnValue = senderTrust(event.senderFrame?.url ?? '')
-  })
-  ipcMain.handle('tnega:connections', event => isAppPage(event.senderFrame?.url ?? '') ? ensureConnectionController().state() : undefined)
-  ipcMain.handle('tnega:connection-add', async (event, label: unknown, url: unknown) => {
-    if (!isAppPage(event.senderFrame?.url ?? '')) return undefined
-    if (typeof label !== 'string' || typeof url !== 'string') return { error: 'Enter a name and an address' }
-    return ensureConnectionController().add(label, url)
-  })
-  ipcMain.handle('tnega:connection-remove', (event, id: unknown) => {
-    if (!isAppPage(event.senderFrame?.url ?? '') || typeof id !== 'string') return undefined
-    const parent = BrowserWindow.fromWebContents(event.sender) ?? undefined
-    return ensureConnectionController().remove(id, parent)
-  })
-  ipcMain.handle('tnega:connection-use', async (event, id: unknown) => {
-    if (!isAppPage(event.senderFrame?.url ?? '') || typeof id !== 'string') return undefined
-    const parent = BrowserWindow.fromWebContents(event.sender) ?? undefined
-    return ensureConnectionController().use(id, parent)
+    event.returnValue = pageTrust(event.senderFrame?.url ?? '', allowedOrigin)
   })
   ipcMain.handle('tnega:update-state', event => {
-    if (!isAppPage(event.senderFrame?.url ?? '')) return undefined
+    if (!isTrustedSender(event.senderFrame?.url ?? '')) return undefined
     return updates?.state()
   })
   ipcMain.handle('tnega:update-check', async event => {
-    if (!isAppPage(event.senderFrame?.url ?? '')) return undefined
+    if (!isTrustedSender(event.senderFrame?.url ?? '')) return undefined
     return updates?.check()
   })
   ipcMain.handle('tnega:update-install', async event => {
-    if (!isAppPage(event.senderFrame?.url ?? '')) return
+    if (!isTrustedSender(event.senderFrame?.url ?? '')) return
     const state = updates?.state()
     if (state?.status === 'available') {
       await shell.openExternal(releasePage(state.next))
@@ -189,15 +160,12 @@ function installDesktopHandlers(): void {
     void closeAndExit({ restartIntoUpdate: true })
   })
   ipcMain.handle('tnega:update-channel', (event, channel: unknown) => {
-    if (!isAppPage(event.senderFrame?.url ?? '') || (channel !== 'stable' && channel !== 'preview')) return undefined
+    if (!isTrustedSender(event.senderFrame?.url ?? '') || (channel !== 'stable' && channel !== 'preview')) return undefined
     return updates?.setChannel(channel)
   })
 }
 
 async function createWindow(): Promise<void> {
-  const controller = ensureConnectionController()
-  // Probe any saved remote server in parallel with starting this computer's local host.
-  controller.beginStartupProbe()
   // The renderer recolours the overlay once its theme is known; start from the OS theme.
   const initial = DEFAULT_TITLE_BAR_COLORS[nativeTheme.shouldUseDarkColors ? 'dark' : 'light']
   const window = new BrowserWindow({
@@ -228,21 +196,15 @@ async function createWindow(): Promise<void> {
     if (/^https?:/u.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
-  // The window only shows this computer's page or the chosen server's; any other link opens in the system browser.
+  // The window only shows this computer's page; any other link, a server's own page included, opens in the system browser.
   const keepOnAppPages = (event: { preventDefault(): void }, url: string) => {
-    if (senderTrust(url) !== 'none') return
+    if (isTrustedSender(url)) return
     event.preventDefault()
     if (/^https?:/u.test(url)) void shell.openExternal(url)
   }
   window.webContents.on('will-navigate', keepOnAppPages)
-  // A server answering with a redirect elsewhere does not get that page into the window either.
+  // A redirect elsewhere does not get that page into the window either.
   window.webContents.on('will-redirect', keepOnAppPages)
-  window.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
-    controller.handleDidFailLoad(errorCode, errorDescription, validatedURL, isMainFrame)
-  })
-  window.webContents.on('did-navigate', (_event, url, httpResponseCode, httpStatusText) => {
-    controller.handleDidNavigate(url, httpResponseCode, httpStatusText)
-  })
   const iconDirectory = join(dirname(fileURLToPath(import.meta.url)), '../build')
   completion = installCompletionNotice(window, {
     completed: nativeImage.createFromPath(join(iconDirectory, 'completion-rain.png')),
@@ -252,13 +214,10 @@ async function createWindow(): Promise<void> {
   browser = new DesktopBrowser(window, event => isTrustedSender(event.senderFrame?.url ?? ''))
   server = await startWebServer({ host: '127.0.0.1', port: 0, webRoot: webRoot(), browser: browser.host, profile: defaultHotProfile(), ptcRuntime: desktopPtcAssets(appRoot()), fetch: systemProxyFetch, version: app.getVersion() })
   allowedOrigin = new URL(server.url).origin
-  tray = installTray(window, trayIcon(join(iconDirectory, 'icon.png')), () => { void closeAndExit() }, {
-    onSwitchLocal: () => { void controller.switchToLocal() },
-  })
+  tray = installTray(window, trayIcon(join(iconDirectory, 'icon.png')), () => { void closeAndExit() })
   mainWindow = window
   window.on('closed', () => {
     mainWindow = undefined
-    controller.dispose()
     completion?.dispose()
     completion = undefined
     tray?.dispose()
@@ -267,9 +226,8 @@ async function createWindow(): Promise<void> {
     void closeAndExit()
   })
   window.maximize()
-  syncRemoteMenus(controller.activeServer()?.label)
-  if (controller.activeServer()) void controller.openInitial(window, allowedOrigin)
-  else await controller.openInitial(window, allowedOrigin)
+  await window.loadURL(allowedOrigin)
+  void moveSavedConnections().catch(error => console.error(error))
 }
 
 /**
@@ -282,19 +240,11 @@ function trayIcon(path: string): string | NativeImage {
 }
 
 /** macOS keeps its standard app, Edit and Window menus: without them Cmd+C, Cmd+V and Cmd+Q do nothing. */
-function applicationMenu(remoteLabel?: string): Menu | null {
+function applicationMenu(): Menu | null {
   if (!isMac) return null
   return Menu.buildFromTemplate([
     { role: 'appMenu' },
     { role: 'editMenu' },
-    ...(remoteLabel ? [{
-      label: 'Connection',
-      submenu: [
-        { label: `Connected to ${remoteLabel}`, enabled: false },
-        { type: 'separator' as const },
-        { label: 'Back to this computer', click: () => { void connectionController?.switchToLocal() } },
-      ],
-    }] : []),
     { role: 'windowMenu' },
   ])
 }

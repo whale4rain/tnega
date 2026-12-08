@@ -25,7 +25,7 @@ _Avoid_: project, repo
 本机宿主登录并保存了设备 token 的一台 tnega 服务器（`@tnega/server-links`）。它的
 Workspace 在页面里写作 `@<server id>:<服务器上的路径>`，与本机的 Workspace 同列；请求经本机宿主
 `/api/remote/<id>/` 转发，token 不进页面。
-_Avoid_: remote、connection（Connection 指桌面端整窗切换到某台服务器）
+_Avoid_: remote、connection（旧的桌面端 Connection 整窗切换已移除）
 
 **Fork**:
 复制一个 Session 的事件日志得到的新 Session，二者此后独立演进。

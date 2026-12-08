@@ -49,15 +49,11 @@ describe('desktop browser bridge', () => {
   })
 })
 
-describe('desktop bridge for a server page', () => {
-  test('a server page gets connections and window chrome, never folders, files or the browser view', async () => {
+describe('desktop bridge for other pages', () => {
+  test("only this computer's page gets a bridge; servers show inside it, never as the window's page", async () => {
     const preload = await readPreload()
     expect(preload).toContain("ipcRenderer.sendSync('tnega:page-trust')")
-    const server = preload.slice(preload.indexOf('const serverApi'), preload.indexOf('const trust'))
-    expect(server).toContain('connections')
-    expect(server).toContain('setTitleBarColors')
-    for (const forbidden of ['pickFolder', 'revealWorkspace', 'files', 'browser']) expect(server).not.toContain(forbidden)
     expect(preload).toContain("if (trust === 'local') contextBridge.exposeInMainWorld('tnegaDesktop', desktopApi)")
-    expect(preload).toContain("else if (trust === 'server') contextBridge.exposeInMainWorld('tnegaDesktop', serverApi)")
+    for (const gone of ['serverApi', 'connections', 'tnega:connection']) expect(preload).not.toContain(gone)
   })
 })

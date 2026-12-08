@@ -444,6 +444,8 @@ kbd {
   padding: 0 18px;
   border-radius: var(--radius-full);
   font-weight: 600;
+  /* A link styled as a button (a server's own page) reads as a button, not underlined text. */
+  text-decoration: none;
   font-size: var(--text-md);
   white-space: nowrap;
   transition: background var(--duration-fast), opacity var(--duration-fast), transform var(--duration-fast);
@@ -5313,18 +5315,9 @@ input[type="radio"]:focus-visible {
 .secret-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .secret-name { font-family: var(--font-mono); font-size: var(--text-md); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .secret-scope { color: var(--text-3); font-size: var(--text-sm); }
-/* Settings → Connection (desktop app): this computer or a tnega server, as sunken rows like Secrets. */
-.connection-list { display: grid; gap: 4px; }
-.connection-row { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 4px 8px 4px 4px; border-radius: var(--radius-lg); background: var(--surface-sunken); }
-.connection-row.active { box-shadow: inset 0 0 0 1.5px var(--text); }
-.connection-choice { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 6px 10px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text); text-align: left; cursor: pointer; }
-.connection-choice:hover:not(:disabled) { background: var(--surface-hover); }
-.connection-choice:disabled { cursor: default; }
-.connection-choice > svg { color: var(--text-3); flex: none; }
-.connection-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+/* Settings → Servers: a server's name, address and form (once Settings → Connection's). */
 .connection-name { font-size: var(--text-md); font-weight: 600; }
 .connection-detail { color: var(--text-3); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.connection-state { color: var(--text-2); font-size: var(--text-sm); font-weight: 600; flex: none; }
 .connection-form { display: grid; gap: 12px; }
 /* Settings → Servers: linked servers as sunken rows; signing in opens under the row. */
 .server-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
