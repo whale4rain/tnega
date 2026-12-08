@@ -98,7 +98,7 @@ export function ServersSettings({ onChanged }: { onChanged?: () => void }) {
                     <button type="button" className="button ghost small" aria-label={`Sign out of ${server.label}`} onClick={() => void signOut(server)}>Sign out</button>
                   )}
                   {/* Admin, Desk and the rest of the server's own app; the desktop app opens it in the browser. */}
-                  {/^https?:\/\//u.test(server.url) && <a className="button ghost small" href={server.url} target="_blank" rel="noreferrer" aria-label={`Open ${server.label}'s own page`}>Open its own page</a>}
+                  {/^https?:\/\//u.test(server.url) && <a className="button ghost small" href={server.url} target="_blank" rel="noreferrer" aria-label={`Open its own page: ${server.label}`}>Open its own page</a>}
                   <button type="button" className="button ghost small" aria-label={`Remove ${server.label}`} onClick={() => void unlink(server)}>Remove</button>
                 </div>
                 {signingIn === server.id && (

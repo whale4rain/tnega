@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, ApiError } from '../lib/api'
 import { AccountContext, inviteFromLocation } from '../lib/account'
-import { errorText } from '../lib/hooks'
 import { HostContext, LEGACY_LOCAL_HOST, loadHost, type Host } from '../lib/host'
 import type { AuthSession } from '../lib/types'
 import { SignIn } from './SignIn'
@@ -67,7 +66,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           return
         }
         if (timedOut) {
-          setGate({ kind: 'unreachable', message: timedOut ? 'The server did not answer in time.' : errorText(reason) })
+          setGate({ kind: 'unreachable', message: 'The server did not answer in time.' })
           return
         }
         setGate({ kind: 'local' })

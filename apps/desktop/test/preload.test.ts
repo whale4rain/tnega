@@ -54,6 +54,8 @@ describe('desktop bridge for other pages', () => {
     const preload = await readPreload()
     expect(preload).toContain("ipcRenderer.sendSync('tnega:page-trust')")
     expect(preload).toContain("if (trust === 'local') contextBridge.exposeInMainWorld('tnegaDesktop', desktopApi)")
+    // One bridge, exposed in one place.
+    expect(preload.match(/exposeInMainWorld\(/gu)).toHaveLength(1)
     for (const gone of ['serverApi', 'connections', 'tnega:connection']) expect(preload).not.toContain(gone)
   })
 })

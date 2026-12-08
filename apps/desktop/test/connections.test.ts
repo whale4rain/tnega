@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { migrateConnections, readSavedServers } from '../src/connections.js'
+import { MIGRATE_ATTEMPTS, migrateConnections, readSavedServers } from '../src/connections.js'
 import { pageTrust } from '../src/page-trust.js'
 
 const local = 'http://127.0.0.1:51234'
@@ -42,12 +42,26 @@ describe('servers saved by the old Connection setting', () => {
     expect(existsSync(`${file}.moved`)).toBe(true)
   })
 
-  test('keeps the file for the next start when a server cannot be reached now', async () => {
-    save([{ id: 'a', label: 'Team', url: 'https://team.example.com' }])
-    const down = vi.fn<typeof fetch>(async () => new Response('{"error":"Could not reach"}', { status: 502 }))
-    await expect(migrateConnections({ file, localOrigin: local, fetcher: down })).resolves.toBe('retry')
+  test('keeps only the servers still waiting for the next start, and lets go after a few starts', async () => {
+    save([{ id: 'a', label: 'Team', url: 'https://team.example.com' }, { id: 'b', label: 'Gone', url: 'https://gone.example.com' }])
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => String(init?.body).includes('gone')
+      ? new Response('{"error":"Could not reach"}', { status: 502 })
+      : new Response('{}', { status: 200 }))
+    await expect(migrateConnections({ file, localOrigin: local, fetcher })).resolves.toBe('retry')
+    // The one that moved is not posted again, so removing it in Settings → Servers sticks.
+    expect(readSavedServers(file)).toEqual([{ label: 'Gone', url: 'https://gone.example.com' }])
     const offline = vi.fn<typeof fetch>(async () => { throw new Error('ECONNREFUSED') })
-    await expect(migrateConnections({ file, localOrigin: local, fetcher: offline })).resolves.toBe('retry')
+    for (let start = 2; start < MIGRATE_ATTEMPTS; start++) {
+      await expect(migrateConnections({ file, localOrigin: local, fetcher: offline })).resolves.toBe('retry')
+    }
+    await expect(migrateConnections({ file, localOrigin: local, fetcher: offline })).resolves.toBe('moved')
+    expect(existsSync(file)).toBe(false)
+  })
+
+  test('a guard on this computer (403) is not taken as the server being refused', async () => {
+    save([{ id: 'a', label: 'Team', url: 'https://team.example.com' }])
+    const guarded = vi.fn<typeof fetch>(async () => new Response('{}', { status: 403 }))
+    await expect(migrateConnections({ file, localOrigin: local, fetcher: guarded })).resolves.toBe('retry')
     expect(existsSync(file)).toBe(true)
   })
 

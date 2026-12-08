@@ -162,7 +162,8 @@ page** opens the server in your browser, for the pages that only it has (people
 and devices under Settings → Server, the Desk).
 
 Servers saved by the old Settings → Connection move to Settings → Servers the
-first time the new version starts; sign in to each once.
+first time the new version starts (one that cannot be reached is tried again on
+the next two starts); sign in to each once.
 
 On a server, *Open a workspace* browses folders on the server, with *New
 folder*. A member sees their own folder and the folders in it. The Workbench

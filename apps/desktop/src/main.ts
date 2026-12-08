@@ -85,13 +85,16 @@ function isTrustedSender(senderUrl: string): boolean {
 
 /**
  * Servers the old Settings → Connection saved move to Settings → Servers, so
- * their sessions list next to this computer's. Once; a server that cannot be
- * reached now is tried again at the next start.
+ * their sessions list next to this computer's. Before the page loads, so it
+ * lists them; at most a few seconds, and only while the old file is there.
+ * A server that cannot be reached now is tried again at the next start.
  */
 async function moveSavedConnections(): Promise<void> {
-  const outcome = await migrateConnections({ file: connectionsFile(), localOrigin: allowedOrigin, fetcher: systemProxyFetch })
-  // The page listed its servers already; show the moved ones (this happens once, just after start).
-  if (outcome === 'moved') mainWindow?.webContents.reload()
+  try {
+    await migrateConnections({ file: connectionsFile(), localOrigin: allowedOrigin, fetcher: systemProxyFetch })
+  } catch (error) {
+    console.error(error)
+  }
 }
 
 function installDesktopHandlers(): void {
@@ -226,8 +229,8 @@ async function createWindow(): Promise<void> {
     void closeAndExit()
   })
   window.maximize()
+  await moveSavedConnections()
   await window.loadURL(allowedOrigin)
-  void moveSavedConnections().catch(error => console.error(error))
 }
 
 /**

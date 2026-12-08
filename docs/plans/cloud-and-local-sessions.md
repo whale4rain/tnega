@@ -74,8 +74,9 @@ server, is gone. Each server in Settings → Servers has **Open its own page**
 (the system browser) for what only the server's page has: Server admin and the
 Desk. The window only ever shows this computer's page, so the preload has one
 bridge and one trust level. Servers saved in `connections.json` are linked in
-this computer's host on the next start and the file becomes
-`connections.json.moved`; one that cannot be reached is tried again next start.
+this computer's host on the next start, before the page loads (at most 5 s),
+and the file becomes `connections.json.moved`; only servers that could not be
+reached stay in it, tried again for up to three starts.
 
 ## Not done yet (next milestones)
 

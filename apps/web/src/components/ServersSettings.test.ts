@@ -68,7 +68,7 @@ it('signs out of and removes a server', async () => {
 it('links each server to its own page, for admin and the rest of its app', async () => {
   vi.spyOn(api, 'servers').mockResolvedValue({ servers: [lab] })
   const view = render(createElement(ServersSettings, { onChanged: vi.fn() }))
-  const link = await view.findByRole('link', { name: "Open Lab's own page" })
+  const link = await view.findByRole('link', { name: 'Open its own page: Lab' })
   expect(link.getAttribute('href')).toBe('https://lab.example')
   expect(link.getAttribute('target')).toBe('_blank')
   expect(link.textContent).toBe('Open its own page')
