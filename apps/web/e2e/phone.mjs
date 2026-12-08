@@ -335,7 +335,7 @@ try {
       await noOverflow(page)
       await targets(page, '.conv-header')
       await page.screenshot({ path: resolve(artifacts, `project-${theme}.png`) })
-      await page.getByRole('button', { name: /^Open the Board/ }).tap()
+      await page.getByRole('button', { name: /^Open threads/ }).tap()
       await waitFor(async () => (await workbench.getAttribute('aria-hidden')) === null, 'Board opens')
       await workbench.getByRole('heading', { name: 'Writing site' }).waitFor()
       await onScreen(workbench, 'Board')

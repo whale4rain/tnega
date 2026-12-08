@@ -50,6 +50,8 @@ export function useDismiss(open: boolean, ref: React.RefObject<HTMLElement | nul
       const target = event.target as Node
       // `also`: a part of the same control rendered elsewhere (a menu portalled into a phone sheet).
       if (also?.current?.contains(target)) return
+      // A phone sheet's scrim closes it on the click (components/Menu.tsx), so the tap ends on the scrim.
+      if (target instanceof Element && target.closest('.menu-sheet-scrim')) return
       if (ref.current && !ref.current.contains(target)) latest.current()
     }
     const onKey = (event: KeyboardEvent) => {

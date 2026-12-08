@@ -56,7 +56,7 @@ A section label is `--text-sm` 600 `--text-3` with a chevron after it (down when
 
 ### Side panel
 
-The Workbench is the side panel. It is the third column, flush, with its tabs in its top row. Tabs are words (Plain); the selected tab has `--surface-active` behind it. A project's first tab is **Threads** (it was "Board"): the list of threads, and a thread opens inside the panel with **‹ Back**, its title and `…`, and its own composer ("Steer this thread…") at the bottom.
+The Workbench is the side panel. It is the third column, flush, with its tabs in its top row. Tabs are words (Plain); the selected tab has `--surface-active` behind it. A project's first tab is **Threads** (it was "Board"): the list of threads, and a thread opens inside the panel with **‹ Back**, its title and `…`, and its own composer ("Message Research…") at the bottom.
 
 ## Icons: the allowed list
 

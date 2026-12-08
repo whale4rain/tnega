@@ -1176,8 +1176,8 @@ input[type="radio"]:focus-visible {
   /* Clip, not hidden: a hidden frame is still a scroll container, and focusing or revealing anything
      in a folded panel (which sits past the window edge) would scroll the whole layout sideways. */
   overflow: clip;
-  /* Umbrella (§3.8): the window is the ground; the sidebar sits on it, and the conversation and the
-     Workbench float on it as two rounded panels with the same gap all round. */
+  /* The frame (plain.md): the sidebar's tone is the window's; the chat and the side panel lie flush
+     beside it on --bg, parted by hairlines, with no gaps, corners or shadows. */
   background: var(--bg-sidebar);
 }
 
@@ -1192,14 +1192,14 @@ input[type="radio"]:focus-visible {
 .app > main {
   grid-row: 1;
   grid-column: 2;
-  margin: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
-  border-radius: var(--radius-2xl);
+  /* The frame (plain.md): columns touch; a hairline is the only thing between the sidebar and the chat. */
+  border-left: 1px solid var(--border);
   overflow: hidden;
 }
 
-/* With the sidebar folded the panel keeps the gap on its left too. */
+/* With the sidebar folded the chat runs to the window's edge. */
 .app.sidebar-closed > main {
-  margin-left: var(--panel-gap);
+  border-left-color: transparent;
 }
 
 /* Documents need more room than a transcript. */
@@ -1303,64 +1303,6 @@ input[type="radio"]:focus-visible {
   --size: 24px;
 }
 
-/*
- * The start row (plain.md): one white pill, New session, filling the width, and a quiet word "More"
- * beside it that holds New project, Temporary chat and Open a folder. Ink is kept for the one action
- * inside a view (Send, Start); the sidebar stays light.
- */
-.sidebar-start {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-  margin-top: 4px;
-}
-
-.sidebar-new {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-  height: var(--button-h);
-  padding: 0 16px;
-  border-radius: var(--radius-full);
-  background: var(--surface);
-  color: var(--text);
-  font-size: var(--text-md);
-  font-weight: 500;
-  white-space: nowrap;
-  transition: background var(--duration-fast), transform var(--duration-fast);
-}
-
-.sidebar-new:hover:not(:disabled) {
-  background: linear-gradient(var(--surface-hover) 0 0) var(--surface);
-}
-
-.sidebar-new:active:not(:disabled) {
-  transform: scale(0.98);
-}
-
-.sidebar-new:disabled {
-  opacity: 0.5;
-}
-
-.sidebar-plus {
-  height: var(--button-h);
-  padding: 0 12px;
-  border-radius: var(--radius-full);
-  font-size: var(--text-md);
-}
-
-.sidebar-plus:hover,
-.sidebar-plus[aria-expanded="true"] {
-  background: var(--surface-active);
-  color: var(--text);
-}
-
-.sidebar-new:focus-visible,
-.sidebar-plus:focus-visible,
 .text-button:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
@@ -1588,7 +1530,7 @@ input[type="radio"]:focus-visible {
 }
 
 .sidebar-section .session-button {
-  padding-left: 6px;
+  padding-left: 10px;
 }
 
 /* A project row: its name, then its status word and pull request words at the end. */
@@ -1643,50 +1585,159 @@ input[type="radio"]:focus-visible {
   color: var(--text);
 }
 
-/* A quiet row: "Search" and the shortcut in mono, no magnifier (plain.md). It takes the white surface only while you
-   type in it, with the focus ring; at rest the New session pill above is the one white shape. */
-.sidebar-search {
+/*
+ * Navigation rows (plain.md, "The frame"), as in Claude's sidebar: a 16px icon and a word, flat until
+ * hovered, flush with the rows below. The Search row is the search field itself: at rest it reads as a
+ * row, and it takes the surface and the focus ring only while you type in it.
+ */
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: none;
+  margin-top: 2px;
+}
+
+.nav-row {
   display: flex;
   align-items: center;
   gap: 10px;
-  flex: none;
   height: var(--nav-row-h);
-  padding: 0 8px 0 12px;
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--text-3);
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  color: var(--text);
+  font-size: var(--text-md);
+  text-align: left;
+  text-decoration: none;
   transition: background var(--duration-fast);
 }
 
-.sidebar-search:hover {
+.nav-row > svg {
+  flex: none;
+  color: var(--text-2);
+}
+
+.nav-row:hover:not(:disabled),
+.nav-row.active {
   background: var(--surface-hover);
 }
 
-.sidebar-search:focus-within {
+.nav-row.active {
+  background: var(--surface-active);
+}
+
+.nav-row:disabled {
+  opacity: 0.5;
+}
+
+.nav-row:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}
+
+.nav-row-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav-search {
+  cursor: text;
+}
+
+.nav-search:focus-within,
+.nav-search.has-query {
   background: var(--surface);
 }
 
-.sidebar-search:focus-within {
+.nav-search:focus-within {
   outline: 2px solid var(--border-focus);
-  outline-offset: 2px;
+  outline-offset: -2px;
+}
+
+.nav-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-md);
+}
+
+.nav-search input::placeholder {
+  color: var(--text);
+  opacity: 1;
+}
+
+.nav-search:focus-within input::placeholder {
+  color: var(--text-3);
 }
 
 .sidebar-search-key {
   flex: none;
-  padding: 0 4px;
+  padding: 0 2px;
   color: var(--text-3);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
+  opacity: 0;
+  transition: opacity var(--duration-fast);
 }
 
-.sidebar-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  font-size: var(--text-md);
+.nav-search:hover .sidebar-search-key {
+  opacity: 1;
+}
+
+/* A section's label with its chevron after it ("Pinned ⌄"); the whole label folds the section. */
+.section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 6px;
+  margin-left: -6px;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  font: inherit;
+}
+
+.section-toggle:hover {
   color: var(--text);
+}
+
+.section-toggle:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 0;
+}
+
+/* Folders: each folder is a closed row with › until opened; "Open a folder…" ends the list. */
+.sidebar-folders .workspace-toggle {
+  color: var(--text);
+  font-size: var(--text-md);
+  font-weight: 400;
+  height: var(--nav-row-h);
+  padding: 0 10px;
+}
+
+.sidebar-folders .workspace-head {
+  border-radius: var(--radius-md);
+}
+
+.sidebar-folders .workspace-group + .workspace-group {
+  margin-top: 1px;
+}
+
+.sidebar-folders .workspace-items {
+  padding-left: 14px;
+}
+
+.sidebar-folders .folder-add {
+  height: var(--nav-row-h);
+  padding: 0 10px;
+  font-size: var(--text-md);
 }
 
 .session-list {
@@ -1725,9 +1776,9 @@ input[type="radio"]:focus-visible {
   background: var(--surface-hover);
 }
 
-/* The open session is lifted one tone, to the surface its cards use. */
+/* The open row takes the active tint, as in Claude's sidebar (plain.md, "The frame"). */
 .session-item.active {
-  background: var(--surface);
+  background: var(--surface-active);
 }
 
 .session-button {
@@ -1749,12 +1800,11 @@ input[type="radio"]:focus-visible {
   min-width: 0;
   font-size: var(--text-md);
   font-weight: 400;
-  color: var(--text-2);
+  color: var(--text);
 }
 
 .session-item.active .session-title {
   color: var(--text);
-  font-weight: 500;
 }
 
 .session-title > span {
@@ -1775,7 +1825,7 @@ input[type="radio"]:focus-visible {
   position: absolute;
   right: 4px;
   opacity: 0;
-  background: var(--bg-sidebar);
+  background: transparent;
 }
 
 .session-item:hover .session-more,
@@ -1859,6 +1909,136 @@ input[type="radio"]:focus-visible {
 }
 
 /* ==========================================================================
+   Projects page (plain.md, "The frame"): a heading with New project, a search, then one row per
+   project: its name, its goal in grey, and at the end a status word or when it last changed.
+   ========================================================================== */
+
+.projects-column {
+  padding-top: 40px;
+  padding-bottom: 48px;
+}
+
+.projects-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.projects-head h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+}
+
+.projects-intro {
+  max-width: 560px;
+  margin: 8px 0 24px;
+  color: var(--text-2);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.projects-search {
+  width: 100%;
+  height: var(--field-h);
+  margin-bottom: 16px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-md);
+}
+
+.projects-search:focus {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -1px;
+}
+
+.projects-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.projects-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.projects-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding: 14px 12px;
+  margin: 0 -12px;
+  box-sizing: content-box;
+  border-radius: var(--radius-md);
+  text-align: left;
+  transition: background var(--duration-fast);
+}
+
+.projects-row:hover {
+  background: var(--surface-hover);
+}
+
+.projects-row:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}
+
+.projects-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+
+.projects-row-name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--text-lg);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.projects-row.archived .projects-row-name {
+  color: var(--text-3);
+}
+
+.projects-row-goal {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.projects-row-meta {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+
+.projects-empty {
+  margin: 24px 0;
+  color: var(--text-3);
+  font-size: var(--text-md);
+}
+
+.projects-archived {
+  margin-top: 12px;
+  color: var(--text-3);
+}
+
+/* ==========================================================================
    Conversation
    ========================================================================== */
 
@@ -1924,7 +2104,9 @@ input[type="radio"]:focus-visible {
 .conv-title-row { flex: 0 1 auto; margin-left: -6px; }
 .conv-title-row > .conv-title { margin-left: 0; }
 
-.conv-title-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.conv-title-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
+/* The session's menu sits right after its title, as in Claude's app (plain.md, "The frame"). */
+.conv-title-row > .menu-root { flex: none; }
 .conv-title-row > .conv-title, .conv-title-row > .conv-title-input { min-width: 0; }
 .background-jobs { flex: none; }
 .background-jobs-popover { width: min(400px, calc(100vw - 32px)); max-height: 64vh; overflow: auto; padding: 10px; }
@@ -2089,12 +2271,12 @@ input[type="radio"]:focus-visible {
   align-items: center;
   gap: 8px;
   height: var(--control-lg);
-  padding: 0 12px;
-  border-radius: var(--radius-full);
-  background: var(--surface-sunken);
-  color: var(--text);
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-2);
   font-size: var(--text-md);
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   transition: background var(--duration-fast), color var(--duration-fast), transform var(--duration-fast);
@@ -2106,25 +2288,14 @@ input[type="radio"]:focus-visible {
 }
 
 .work-pill:hover {
-  background: var(--surface-active);
+  background: var(--surface-hover);
+  color: var(--text);
 }
 
-/* Open: the panel is showing, so the pill is pressed in ink. */
+/* Open: the side panel is showing, so the word is pressed with the active tint (plain.md, "The frame"). */
 .work-pill.is-open {
-  background: var(--accent);
-  color: var(--text-inverse);
-}
-
-.work-pill.is-open .work-pill-count {
-  color: inherit;
-}
-
-.work-pill.is-open:hover {
-  background: var(--accent-hover);
-}
-
-.work-pill.is-open .status-word {
-  color: inherit;
+  background: var(--surface-active);
+  color: var(--text);
 }
 
 .work-pill:active {
@@ -2137,21 +2308,22 @@ input[type="radio"]:focus-visible {
   outline-offset: 2px;
 }
 
-/* Everything else for this session: one round "…". */
+/* Everything else for this session: a quiet "…" right after the title. */
 .header-more {
   display: grid;
   place-items: center;
   width: var(--control-lg);
   height: var(--control-lg);
-  border-radius: var(--radius-full);
-  background: var(--surface-sunken);
-  color: var(--text);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-2);
   transition: background var(--duration-fast);
 }
 
 .header-more:hover,
 .header-more[aria-expanded="true"] {
-  background: var(--surface-active);
+  background: var(--surface-hover);
+  color: var(--text);
 }
 
 /* A narrow conversation (a preview open beside it) keeps the header to icons. */
@@ -2832,26 +3004,19 @@ input[type="radio"]:focus-visible {
 /* An agent turn (Umbrella conversation.md): the umbrella disc once, top-aligned with the first line,
    and every part of the turn hanging from one left edge, 12 apart. */
 .agent-turn {
-  display: grid;
-  grid-template-columns: 26px minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   gap: 12px;
   animation: fade-up 260ms var(--ease-out);
-}
-
-.timeline > .agent-turn.turn {
-  grid-template-columns: 26px minmax(0, 1fr);
-  column-gap: 12px;
 }
 
 .agent-avatar {
   padding-top: 0;
 }
 
-.turn-disc {
+.turn-mark {
   display: flex;
-  justify-content: center;
-  height: 26px;
-  margin-top: -1px;
+  height: 22px;
 }
 
 .agent-body {
@@ -5750,12 +5915,6 @@ input[type="radio"]:focus-visible {
   height: var(--header-h);
 }
 
-.desktop-chrome:not(.window-controls-left) .app > main {
-  margin-top: 0;
-  border-top-left-radius: 0;
-  border-top-right-radius: 0;
-}
-
 /* The conversation header keeps only the room the window controls still take from its own end: the gap
    between its end and the window edge (--window-controls-gap, measured on every sync) grows as the
    Workbench slides in beside it, so the clearance shrinks with the fold instead of snapping by the
@@ -5873,7 +6032,27 @@ input[type="radio"]:focus-visible {
   align-items: center;
   gap: 4px;
   flex: none;
-  margin-left: 8px;
+}
+
+/* Under the composer, outside its box: the session's settings as quiet words (plain.md, "Composer"). */
+.composer-under {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--control);
+  margin-top: 6px;
+  padding: 0 8px;
+  color: var(--text-3);
+}
+
+.composer-under .word-choice {
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+
+.composer-under .word-choice:hover:not(:disabled),
+.composer-under .word-choice[aria-expanded="true"] {
+  color: var(--text);
 }
 
 .menu-section + .menu-section .menu-separator {
@@ -6791,26 +6970,10 @@ button.composer-file:hover {
 /*
  * Elevation (umbrella/foundations.md "Elevation", session-inventory.md, 2026-11-24).
  * The flat tone steps stay; on top of them each raised shape gets the step that matches what it
- * is: panels float (--shadow-panel), cards rest (--shadow-sm), small controls sit up (--shadow-xs),
+ * is: cards rest (--shadow-sm), small controls sit up (--shadow-xs),
  * and anything under the pointer lifts (--shadow-sm-hover). Popovers and dialogs keep md / lg.
  */
-.app > main {
-  box-shadow: var(--shadow-panel);
-}
-
-.sidebar-new {
-  box-shadow: var(--shadow-xs);
-  transition: background var(--duration-fast), transform var(--duration-fast), box-shadow var(--duration-med) var(--ease-out);
-}
-
-.sidebar-new:hover:not(:disabled) {
-  box-shadow: var(--shadow-sm-hover);
-}
-
-.sidebar-search:focus-within,
-.session-item.active,
 .segmented button.active,
-.work-pill.is-open,
 .button.primary,
 .send-button:not(:disabled),
 .office-file,

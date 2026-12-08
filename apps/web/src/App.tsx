@@ -3,6 +3,7 @@ import { Conversation } from './components/Conversation'
 import type { RunSettings } from './components/Composer'
 import { NewProjectDialog } from './components/project/NewProjectDialog'
 import { ProjectView } from './components/project/ProjectView'
+import { ProjectsPage } from './components/ProjectsPage'
 import { SettingsDialog, type SettingsSection } from './components/SettingsDialog'
 import { Sidebar, type PickedSession } from './components/Sidebar'
 import { Workbench, WORKBENCH_MIN_WIDTH, type WorkbenchProject } from './components/workbench/Workbench'
@@ -624,7 +625,7 @@ export function App() {
         selectedProjectId={projectRoute.id}
         onSelectProject={(path, id) => { enterWorkspace(path); openProject(id) }}
         onNewProject={path => { enterWorkspace(path); setNewProject(true) }}
-        {...(workspace ? { onTemporaryChat: () => setWorkbench(current => openSideChat(current)) } : {})}
+        onOpenProjects={() => openProject(undefined)}
       />
 
       <HostContext.Provider value={viewHost}>
@@ -653,13 +654,18 @@ export function App() {
           />
         )
         : (
-          <main className="welcome">
-            <h1>Projects</h1>
-            <p>Describe an outcome once. A coordinator splits it into parallel threads that share memory and a library, and reports back in one conversation.</p>
-            <button type="button" className="button primary large" onClick={() => setNewProject(true)}>
-              New project
-            </button>
-          </main>
+          <ProjectsPage
+            workspaces={workspaces}
+            workspace={workspace}
+            projects={projects}
+            onOpen={(path, id) => { enterWorkspace(path); openProject(id) }}
+            onNewProject={() => setNewProject(true)}
+            header={!sidebarOpen && (
+              <button type="button" className="text-button header-word" onClick={() => setSidebarOpen(true)} aria-label="Show sidebar" title="Show sidebar (Ctrl+B)">
+                Sidebar
+              </button>
+            )}
+          />
         ))}
 
       {mode === 'projects' && workspace ? null : workspace
@@ -689,6 +695,7 @@ export function App() {
             onOpenChange={path => setWorkbench(current => openTool(current, 'changes', path))}
             {...(browserReady ? { onBrowserActivity: showBrowser } : {})}
             onToggleWorkbench={() => setWorkbench(toggle)}
+            onTemporaryChat={() => setWorkbench(current => openSideChat(current))}
             onAside={(question, session) => setWorkbench(current => openSideChat(current, { question, ...(session ? { session } : {}) }))}
             workbenchOpen={workbench.open}
             changeCount={changeCount}

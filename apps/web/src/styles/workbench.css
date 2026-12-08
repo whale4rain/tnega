@@ -29,9 +29,9 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  /* The same gap as the conversation panel beside it: two panels floating on the ground (§3.8). */
-  padding: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
-  background: transparent;
+  /* The frame (plain.md): the third column, flush beside the chat with a hairline between them. */
+  border-left: 1px solid var(--border);
+  background: var(--bg);
   container: workbench / inline-size;
 }
 
@@ -51,11 +51,9 @@
   gap: 6px;
   flex: 1;
   min-height: 0;
-  padding: 0 6px 6px;
+  padding: 0 10px 10px;
   overflow: hidden;
-  border-radius: var(--radius-2xl);
   background: var(--bg);
-  box-shadow: var(--shadow-panel);
 }
 
 .wb-resize {
@@ -116,7 +114,7 @@
 }
 
 /* Tab rail: tools first, then documents opened from the conversation. */
-.wb-header { display: flex; align-items: center; gap: 4px; flex: none; min-width: 0; height: var(--tabs-h); }
+.wb-header { display: flex; align-items: center; gap: 4px; flex: none; min-width: 0; height: calc(var(--control-lg) + 12px); }
 /* Overflowing tabs scroll with the wheel or trackpad and the active one scrolls into view; no scrollbar,
    which would add height to the row and push the tabs off the title-bar line. */
 .wb-rail {
@@ -143,8 +141,8 @@
   flex: none;
   gap: 6px;
   height: var(--button-h-sm);
-  padding: 0 12px;
-  border-radius: var(--radius-full);
+  padding: 0 10px;
+  border-radius: var(--radius-md);
   color: var(--text-2);
   font-size: var(--text-md);
   font-weight: 500;
@@ -157,12 +155,10 @@
   color: var(--text);
 }
 
-/* The open tab is a white pill on the panel, its word in 600 (umbrella/work.md). */
+/* The open tab (plain.md, The frame): a quiet tint behind the word, no pill or shadow. */
 .wb-tab.active {
-  background: var(--surface-raised);
+  background: var(--surface-active);
   color: var(--text);
-  font-weight: 600;
-  box-shadow: var(--shadow-xs);
 }
 
 /* Something in this tab waits on you: the word and its count in full ink (plain.md). */
@@ -412,8 +408,8 @@
  * run to the frame's edges, the tone step is the only divide (tnega-design §5.3).
  */
 .wb-card.wb-flow {
-  margin: 0 -6px -6px;
-  border-radius: 0 0 var(--radius-2xl) var(--radius-2xl);
+  margin: 0 -10px -10px;
+  border-radius: 0;
   background: var(--bg);
 }
 

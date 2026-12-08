@@ -67,7 +67,10 @@ it('opens as a sheet over a scrim on a phone, and a tap on the scrim closes it',
   fireEvent.click(view.getByRole('button', { name: 'Session actions' }))
   const scrim = document.querySelector('.menu-sheet-scrim')
   if (!scrim) throw new Error('no scrim')
+  // The press keeps the scrim under the finger, so the tap's click lands on it and not on what is beneath.
   fireEvent.pointerDown(scrim)
+  expect(document.querySelector('.menu-sheet-scrim')).toBe(scrim)
+  fireEvent.click(scrim)
   expect(view.queryByRole('menu')).toBeNull()
 })
 

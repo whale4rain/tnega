@@ -420,7 +420,19 @@ export function ProjectView({
             Sidebar
           </button>
           <div className="conv-title-wrap">
-            <h1 className="conv-title"><span>{state.project.name}</span></h1>
+            <div className="conv-title-row">
+              <h1 className="conv-title"><span>{state.project.name}</span></h1>
+              {/* The project's own menu sits right after its name (plain.md, "The frame"). */}
+              <Menu
+                label="Project actions"
+                align="start"
+                className="header-more"
+                trigger={<MoreHorizontal size={16} />}
+                items={[
+                  { key: 'pause', label: state.project.paused ? 'Resume project' : 'Pause all work', onSelect: () => void pause() },
+                ]}
+              />
+            </div>
             <div className="conv-subtitle">
               {state.project.archived && <span className="conv-tag">Archived</span>}
               {working > 0 && <span className="conv-workspace">{working} thread{working === 1 ? '' : 's'} working</span>}
@@ -438,23 +450,15 @@ export function ProjectView({
             >
               Settings
             </button>
-            <Menu
-              label="Project actions"
-              align="end"
-              trigger={<MoreHorizontal size={14} />}
-              items={[
-                { key: 'pause', label: state.project.paused ? 'Resume project' : 'Pause all work', onSelect: () => void pause() },
-              ]}
-            />
             {narrow ? (
               // A phone opens on the room; the Board is one word away, with what needs you.
               <button
                 type="button"
                 className="text-button header-word board-word"
                 onClick={() => onWorkbench(current => select(current, BOARD_KEY))}
-                aria-label={needs ? `Open the Board, ${needs} need${needs === 1 ? 's' : ''} you` : live ? `Open the Board, ${live} working` : 'Open the Board'}
+                aria-label={needs ? `Open threads, ${needs} need${needs === 1 ? 's' : ''} you` : live ? `Open threads, ${live} working` : 'Open threads'}
               >
-                {needs || live ? `Board · ${needs || live}` : 'Board'}
+                {needs || live ? `Threads · ${needs || live}` : 'Threads'}
               </button>
             ) : (
               <button
@@ -704,7 +708,7 @@ function ProjectEmpty({ name }: { name: string }) {
   return (
     <div className="empty-state">
       <h2>What should {name} get done?</h2>
-      <p>Tell the coordinator what you need. Each focused task gets its own thread, linked here so you can open it; follow them all on the Board, and find what they make in the Library.</p>
+      <p>Tell the coordinator what you need. Each focused task gets its own thread, linked here so you can open it; follow them all under Threads, and find what they make in the Library.</p>
     </div>
   )
 }

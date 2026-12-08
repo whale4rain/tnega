@@ -1,0 +1,66 @@
+/* global process, console, fetch, localStorage, location */
+/**
+ * Desktop screenshots of the real App at the size of a typical desktop window (1724×978), in both
+ * themes, against the fixtures in fixtures.mjs: the welcome screen, a session with the side panel
+ * open and folded, and a project. Screenshots go to `.artifacts/desktop/` (or $SHOTS_DIR).
+ */
+import { spawn } from 'node:child_process'
+import { mkdir } from 'node:fs/promises'
+import { createServer } from 'node:net'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { setTimeout as delay } from 'node:timers/promises'
+import { chromium } from 'playwright-core'
+import { installFixtures, workspace } from './fixtures.mjs'
+
+const web = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const artifacts = process.env.SHOTS_DIR ?? resolve(web, 'e2e/.artifacts/desktop')
+await mkdir(artifacts, { recursive: true })
+const executablePath = process.env.TNEGA_E2E_BROWSER ?? '/opt/pw-browsers/chromium'
+const port = await new Promise((done, reject) => {
+  const server = createServer()
+  server.on('error', reject)
+  server.listen(0, '127.0.0.1', () => { const { port } = server.address(); server.close(() => done(port)) })
+})
+const origin = `http://127.0.0.1:${port}`
+const vite = spawn(process.execPath, [resolve(web, 'node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: web, stdio: 'ignore' })
+const scale = Number(process.env.SHOTS_SCALE ?? 1)
+const only = process.env.SHOTS_ONLY?.split(',')
+let browser
+try {
+  for (let i = 0; i < 100; i++) { try { if ((await fetch(origin)).ok) break } catch { /* starting */ } await delay(100) }
+  browser = await chromium.launch({ executablePath, headless: true })
+  for (const theme of ['light', 'dark']) {
+    const shots = [
+      ['welcome', '', async () => {}],
+      ['session', '#session-fixture', async page => page.locator('.agent-body').first().waitFor()],
+      ['project', '#p/project', async page => page.getByText('I’ll split the work', { exact: false }).first().waitFor()],
+      ['thread', '#p/project/writer', async page => page.getByText('Done. The headings are shorter.').first().waitFor()],
+      ['projects', '', async page => page.getByRole('heading', { name: 'Projects' }).waitFor(), 'projects'],
+    ]
+    for (const [name, hash, ready, mode] of shots) {
+      if (only && !only.includes(name)) continue
+      const context = await browser.newContext({ viewport: { width: 1724, height: 978 }, deviceScaleFactor: scale, reducedMotion: 'reduce' })
+      await installFixtures(context)
+      await context.addInitScript(({ workspace, theme, origin, mode }) => {
+        if (location.origin !== origin) return
+        localStorage.setItem('tnega.workspace', workspace)
+        localStorage.setItem('tnega.theme', theme)
+        if (mode) localStorage.setItem('tnega.mode', mode)
+      }, { workspace, theme, origin, mode })
+      const page = await context.newPage()
+      const errors = []
+      page.on('pageerror', error => errors.push(error.message))
+      await page.goto(`${origin}/${hash}`)
+      await ready(page).catch(error => console.log(`not ready ${name}: ${error.message}`))
+      await delay(600)
+      await page.screenshot({ path: resolve(artifacts, `${name}-${theme}.png`) })
+      if (errors.length) console.log(`${name}-${theme} errors: ${errors.join(' | ')}`)
+      console.log(`shot ${name}-${theme}`)
+      await context.close()
+    }
+  }
+} finally {
+  await browser?.close()
+  vite.kill()
+}

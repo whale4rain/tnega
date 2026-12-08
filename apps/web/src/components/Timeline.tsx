@@ -417,17 +417,6 @@ const AgentTurn = memo(function AgentTurn({
 
   return (
     <div className={`agent-turn turn${live ? ' is-live' : ''}${latest ? ' is-latest' : ''}`}>
-      {/* The umbrella disc says who is speaking, once per turn; a subagent's transcript wears its own avatar. */}
-      <div className="agent-avatar turn-disc" aria-hidden>
-        <AgentAvatar
-          id={agent?.id ?? 'main'}
-          role={agent ? agent.role ?? 'agent' : 'coordinator'}
-          size={26}
-          live={live}
-          weather={weather === 'clear' && !live ? undefined : weather}
-          {...(agent?.role === 'coordinator' || !agent ? { title: 'Agent' } : {})}
-        />
-      </div>
       <div className="agent-body">
         {presentation.process.length > 0 && (
           <div className={`tool-group process${processOpen ? ' open' : ''}${live ? ' is-live' : ''}`}>
@@ -471,6 +460,20 @@ const AgentTurn = memo(function AgentTurn({
           </div>
         )}
       </div>
+      {/* The frame (plain.md): replies carry no avatar; the mark sits once under the latest turn, with
+          the weather that says how the agent is doing, as Claude's app ends its last reply. */}
+      {latest && (
+        <div className="agent-avatar turn-mark" aria-hidden>
+          <AgentAvatar
+            id={agent?.id ?? 'main'}
+            role={agent ? agent.role ?? 'agent' : 'coordinator'}
+            size={22}
+            live={live}
+            weather={weather === 'clear' && !live ? undefined : weather}
+            {...(agent?.role === 'coordinator' || !agent ? { title: 'Agent' } : {})}
+          />
+        </div>
+      )}
     </div>
   )
 })

@@ -17,7 +17,7 @@ import { SubagentView } from './SubagentView'
 import { TerminalView } from './TerminalView'
 
 const PROJECT_META: Record<ProjectTabId, { label: string; hint: string }> = {
-  board: { label: 'Board', hint: 'Every thread at a glance' },
+  board: { label: 'Threads', hint: 'Every thread at a glance' },
   library: { label: 'Library', hint: 'Files you added and outputs threads made' },
   routines: { label: 'Routines', hint: 'Recurring work on a schedule' },
 }

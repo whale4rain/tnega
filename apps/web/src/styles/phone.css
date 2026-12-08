@@ -81,12 +81,11 @@ label,
     font-size: 16px;
   }
 
-  /* Chat is the whole screen: the panel fills the width, its top corners round against the
-     ground and its bottom runs to the screen edge. */
+  /* Chat is the whole screen, flush to every edge (plain.md, "The frame"); only the safe area is kept. */
   .app > main,
   .app.sidebar-closed > main {
-    margin: calc(var(--panel-gap) + env(safe-area-inset-top)) 0 0;
-    border-radius: 26px 26px 0 0;
+    margin: env(safe-area-inset-top) 0 0;
+    border-left: 0;
   }
 
   /* Header (52): the sidebar button, the title, then one button each for the run settings, the
@@ -192,6 +191,8 @@ label,
     min-height: 0;
   }
 
+  /* The session's settings step aside while you type, so the composer sits on the keys. */
+  [data-keyboard="open"] .composer-under,
   [data-keyboard="open"] .conversation.is-welcome .welcome-starters,
   [data-keyboard="open"] .conversation.is-welcome .welcome-recent {
     display: none;
