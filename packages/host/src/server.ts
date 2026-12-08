@@ -407,9 +407,12 @@ export async function startWebServer(
         return principal && membersRoot ? { accountId: principal.accountId, login: principal.login, workspace: join(membersRoot, principal.login) } : undefined
       },
       secret: async (workspace: string, name: string) => (await secretVault.vault.remembered(workspace))[name],
-      setting: (name: string) => process.env[name]?.trim() || options.settings?.[name]?.trim() || undefined,
+      setting: (name: string) => (options.settings ? options.settings[name] : process.env[name])?.trim() || undefined,
       addProjectExtensions: (extensions: readonly ProjectExtension[]) => {
         context.projectExtensions = [...(context.projectExtensions ?? []), ...extensions]
+        return () => {
+          context.projectExtensions = (context.projectExtensions ?? []).filter(extension => !extensions.includes(extension))
+        }
       },
     }
     for (const extension of options.extensions) await root.plugin(extension, extensionHost)

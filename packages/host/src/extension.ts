@@ -6,6 +6,10 @@ import type { ProjectExtension, ProjectHost } from '@tnega/project-host'
  * What the server hands each of its extensions: an add-on built outside this
  * repository (Virga's super-agent is one) mounts on the server's root scope
  * with these, instead of the server knowing the add-on.
+ *
+ * An extension runs in the server's process and is trusted like the server:
+ * it may read any folder's remembered secrets. It never sees the keys to the
+ * database or to the sealed secrets through {@link ServerExtensionHost.setting}.
  */
 export interface ServerExtensionHost {
   /** The Postgres the Sessions live in; absent when they are files on this machine. */
@@ -18,13 +22,19 @@ export interface ServerExtensionHost {
   member(req: IncomingMessage): { accountId: string; login: string; workspace: string } | undefined
   /** A secret remembered in a folder (Settings → Secrets), read when asked so a key saved later counts. */
   secret(workspace: string, name: string): Promise<string | undefined>
-  /** A server setting: the process environment, then `server.env` when the CLI started the server. */
+  /**
+   * A server setting: with `startWebServer({ settings })` (the CLI passes
+   * `server.env` with the environment on top) only those, else the process
+   * environment. Blank is absent.
+   */
   setting(name: string): string | undefined
   /**
    * Plugins every Project scope mounts from now on. Call it before anything
-   * can make a Project host (an extension's own effects after a restart may).
+   * can make a Project host (an extension's own effects after a restart may),
+   * inside `ctx.fiber.effect` so the extension's dispose takes them back.
+   * Project hosts made before that keep theirs until they unmount.
    */
-  addProjectExtensions(extensions: readonly ProjectExtension[]): void
+  addProjectExtensions(extensions: readonly ProjectExtension[]): () => void
 }
 
 /**

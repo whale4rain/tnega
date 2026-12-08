@@ -394,6 +394,13 @@ Project extensions. The super-agent lives in
 [Virga](https://github.com/whale4rain/Virga) this way: run `virga server start`
 instead of `tnega server start` on a server that should have it.
 
+Upgrading a server that had `TNEGA_DESK=on`: tnega alone no longer has the
+Desk (it says so when it starts). Point its systemd unit or container at
+`virga server start`; the database, `server.env` and the Desk's data stay as
+they are. Extensions see `server.env` with the environment on top, but never
+`DATABASE_URL`, `TNEGA_MASTER_KEY`, `TNEGA_GATEWAY_DATABASE_URL` or
+`E2B_API_KEY`.
+
 ## Your own computer as a daemon
 
 `tnega daemon` serves folders on your own computer to the server. Ask an

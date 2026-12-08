@@ -24,9 +24,9 @@ it('mounts an extension on the root scope with the server\'s hooks, and unmounts
       name: 'test:addon',
       apply(ctx: Context, host: ServerExtensionHost) {
         seen = host
-        host.addProjectExtensions([{ name: 'test:addon-tools', apply() {} }])
+        ctx.fiber.effect(() => host.addProjectExtensions([{ name: 'test:addon-tools', apply() {} }]), 'addon tools')
         ctx.fiber.effect(() => () => { disposed = true }, 'addon')
-        ctx.get('webServer').registerFeature('addon', () => true)
+        ctx.fiber.effect(() => ctx.get('webServer').registerFeature('addon', () => true), 'addon feature')
       },
     }],
   })
@@ -39,12 +39,14 @@ it('mounts an extension on the root scope with the server\'s hooks, and unmounts
   expect(host.signIn).toBe(false)
   expect(host.databaseUrl).toBeUndefined()
   expect(host.setting('ADDON_ONLY_FILE')).toBe('from file')
-  process.env.ADDON_MODE = 'env'
+  // Given settings are the whole story: the process environment is not read beside them.
+  process.env.ADDON_ONLY_ENV = 'env'
   try {
-    expect(host.setting('ADDON_MODE')).toBe('env')
+    expect(host.setting('ADDON_ONLY_ENV')).toBeUndefined()
   } finally {
-    delete process.env.ADDON_MODE
+    delete process.env.ADDON_ONLY_ENV
   }
+  expect(host.setting('ADDON_MODE')).toBe('file')
   expect(host.setting('ADDON_MISSING')).toBeUndefined()
   expect(await host.secret(workspace, 'NOTHING_SAVED')).toBeUndefined()
 

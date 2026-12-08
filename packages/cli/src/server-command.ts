@@ -400,6 +400,18 @@ export async function stopServer(close: () => Promise<void>, io: Pick<ServerIo, 
   return outcome === 'closed' ? 0 : 1
 }
 
+/** Settings the server keeps to itself: the keys to its database and to every sealed secret. */
+const PRIVATE_SETTINGS: ReadonlySet<string> = new Set(['DATABASE_URL', 'TNEGA_MASTER_KEY', 'TNEGA_GATEWAY_DATABASE_URL', 'E2B_API_KEY'])
+
+/** What server extensions see: `server.env` with the environment on top (a blank value does not count), without the server's own keys. */
+export function extensionSettingsOf(file: Readonly<Record<string, string>>, env: NodeJS.ProcessEnv): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [key, raw] of Object.entries(file)) if (raw.trim()) out[key] = raw.trim()
+  for (const [key, raw] of Object.entries(env)) if (raw?.trim()) out[key] = raw.trim()
+  for (const key of PRIVATE_SETTINGS) delete out[key]
+  return out
+}
+
 /** `--role gateway`: the public edge, with the read-only database login and the gateway's certificate. */
 async function startGateway(dir: string, parsed: Parsed, port: string | undefined, io: ServerIo, env: NodeJS.ProcessEnv): Promise<{ close(): Promise<void> }> {
   const loaded = await loadGatewaySettings(dir, env)
@@ -442,6 +454,8 @@ async function startNode(dir: string, role: 'agent' | 'all', parsed: Parsed, por
       internalUrl: (env.TNEGA_INTERNAL_URL?.trim() || (await readServerEnv(dir)).TNEGA_INTERNAL_URL?.trim()) ?? `https://${settings.host}:${settings.port}`,
     }
     : undefined
+  // Extensions read their own settings from these, as every other setting is read: the environment, then server.env.
+  const extensionSettings = options.extensions?.length ? extensionSettingsOf(settings.file, env) : undefined
   // Agents' commands inherit this process's environment: the keys to the
   // database, to every secret and to the box provider are not theirs.
   for (const key of ['DATABASE_URL', 'TNEGA_MASTER_KEY', 'E2B_API_KEY']) delete env[key]
@@ -454,9 +468,13 @@ async function startNode(dir: string, role: 'agent' | 'all', parsed: Parsed, por
     accounts: { url: settings.databaseUrl, membersRoot: settings.membersRoot, trustProxy: settings.trustProxy },
     ...(machines ? { machines } : {}),
     ...(agentNode ? { agentNode } : {}),
-    ...(options.extensions?.length ? { extensions: options.extensions, settings: settings.file } : {}),
+    ...(options.extensions?.length && extensionSettings ? { extensions: options.extensions, settings: extensionSettings } : {}),
     version: tnegaVersion(),
   })
+  // The Desk moved to Virga (a server extension): a server.env that still turns it on gets no Desk from tnega alone.
+  if (!options.extensions?.length && (env.TNEGA_DESK ?? settings.file.TNEGA_DESK)?.trim() === 'on') {
+    io.err('tnega server: TNEGA_DESK=on is set, but the Desk now lives in Virga (https://github.com/whale4rain/Virga): run `virga server start` instead to keep it\n')
+  }
   if (agentNode) io.out(`tnega agent node listening on ${server.url} (private network, gateways only); gateways reach it at ${agentNode.internalUrl}\n`)
   else io.out(`tnega server listening on ${server.url}; open ${settings.publicUrl}\n`)
   if (machines) io.out(`Sessions run in ${machines.provider.kind} boxes (template ${machines.pool.template}); boxes dial ${machines.pool.serverUrl}\n`)
