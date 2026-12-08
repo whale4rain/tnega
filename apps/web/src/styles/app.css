@@ -2980,8 +2980,7 @@ input[type="radio"]:focus-visible {
   flex: 1;
 }
 
-/* An agent turn (plain.md, "The frame"): plain text across the column, no avatar beside it; the
-   agent's mark sits once under the latest turn. */
+/* An agent turn (plain.md, "The frame"): plain text across the column, with no avatar or mark. */
 .agent-turn {
   display: flex;
   flex-direction: column;
@@ -2993,10 +2992,6 @@ input[type="radio"]:focus-visible {
   padding-top: 0;
 }
 
-.turn-mark {
-  display: flex;
-  height: 22px;
-}
 
 .agent-body {
   display: flex;
@@ -4048,12 +4043,12 @@ input[type="radio"]:focus-visible {
   cursor: text;
   outline: 2px dashed transparent;
   outline-offset: -4px;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-composer);
   transition: outline-color var(--duration-fast), background var(--duration-fast), box-shadow var(--duration-med) var(--ease-out);
 }
 
 .composer-box:focus-within {
-  box-shadow: var(--shadow-sm-hover);
+  box-shadow: var(--shadow-composer-focus);
 }
 
 /* One row: attach on the left, the field, then the model word and send. The buttons sit on the last line. */
@@ -6608,8 +6603,9 @@ button.composer-file:hover {
   white-space: nowrap;
 }
 
+/* Your turn is the one status with a colour: a warm signal light, not heavier ink (Ocean Rain, 12-08). */
 .status-word.status-you {
-  color: var(--text);
+  color: var(--status-you);
   font-weight: 600;
 }
 
