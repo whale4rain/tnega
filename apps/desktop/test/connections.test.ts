@@ -1,109 +1,87 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, test, vi } from 'vitest'
-import { activeServer, addServer, checkServer, isPrivateHost, LOCAL, readConnections, removeServer, saveConnections, serverOrigin, useConnection } from '../src/connections.js'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { MIGRATE_ATTEMPTS, migrateConnections, readSavedServers } from '../src/connections.js'
 import { pageTrust } from '../src/page-trust.js'
 
-describe('server addresses', () => {
-  test('keeps only the origin, and adds https:// when none is typed', () => {
-    expect(serverOrigin(' tnega.example.com/some/page ')).toBe('https://tnega.example.com')
-    expect(serverOrigin('https://tnega.example.com:8443/')).toBe('https://tnega.example.com:8443')
-    expect(serverOrigin('http://192.168.1.20:3080')).toBe('http://192.168.1.20:3080')
-    expect(serverOrigin('http://localhost:3080')).toBe('http://localhost:3080')
-  })
+const local = 'http://127.0.0.1:51234'
+let dir = ''
+let file = ''
 
-  test('refuses plain http to the internet, other schemes and credentials in the address', () => {
-    expect(() => serverOrigin('http://tnega.example.com')).toThrow(/https/)
-    expect(() => serverOrigin('ftp://tnega.example.com')).toThrow(/https/)
-    expect(() => serverOrigin('https://me:secret@tnega.example.com')).toThrow(/password/)
-    expect(() => serverOrigin('')).toThrow(/address/)
-  })
-
-  test('knows private network hosts', () => {
-    for (const host of ['127.0.0.1', '10.1.2.3', '172.16.0.4', '192.168.0.9', '100.64.0.1', '[::1]', 'box.local']) expect(isPrivateHost(host), host).toBe(true)
-    for (const host of ['8.8.8.8', '172.32.0.1', 'tnega.example.com', '[2001:db8::1]']) expect(isPrivateHost(host), host).toBe(false)
-  })
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'tnega-connections-'))
+  file = join(dir, 'connections.json')
 })
+afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
 
-describe('saved connections', () => {
-  test('this computer is the default; a server is added, chosen, renamed and forgotten', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'tnega-connections-'))
-    const file = join(dir, 'connections.json')
-    try {
-      expect(readConnections(file)).toEqual(LOCAL)
-      const { connections: added, server } = addServer(LOCAL, '', 'tnega.example.com')
-      expect(server).toMatchObject({ label: 'tnega.example.com', url: 'https://tnega.example.com' })
-      expect(added.active).toBe('local')
-      const chosen = useConnection(added, server.id)
-      expect(activeServer(chosen)).toEqual(server)
-      saveConnections(file, chosen)
-      expect(readConnections(file)).toEqual(chosen)
-      // The same origin again renames it instead of adding a second.
-      const renamed = addServer(chosen, 'Team', 'https://tnega.example.com/')
-      expect(renamed.connections.servers).toEqual([{ ...server, label: 'Team' }])
-      // Forgetting the shown server goes back to this computer.
-      expect(removeServer(renamed.connections, server.id)).toEqual(LOCAL)
-      expect(() => useConnection(LOCAL, 'missing')).toThrow(/No such server/)
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
+function save(servers: unknown[]) {
+  writeFileSync(file, JSON.stringify({ active: 'a', servers }))
+}
+
+describe('servers saved by the old Connection setting', () => {
+  test('reads the saved servers, and none from a missing or damaged file', () => {
+    expect(readSavedServers(file)).toEqual([])
+    writeFileSync(file, '{broken')
+    expect(readSavedServers(file)).toEqual([])
+    save([{ id: 'a', label: ' Team ', url: 'https://team.example.com/' }, { id: 'b', url: 'ftp://x.example.com' }, { id: 'c' }])
+    expect(readSavedServers(file)).toEqual([{ label: 'Team', url: 'https://team.example.com' }])
+  })
+
+  test("links each one in this computer's host, then sets the file aside", async () => {
+    save([{ id: 'a', label: 'Team', url: 'https://team.example.com' }, { id: 'b', label: '', url: 'https://lab.example.com' }])
+    const fetcher = vi.fn<typeof fetch>(async () => new Response('{}', { status: 200 }))
+    await expect(migrateConnections({ file, localOrigin: local, fetcher })).resolves.toBe('moved')
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    const [url, init] = fetcher.mock.calls[0] ?? []
+    expect(url).toBe(`${local}/api/servers`)
+    expect(init).toMatchObject({ method: 'POST', headers: { 'x-tnega-client': '1' } })
+    expect(JSON.parse(String(init?.body))).toEqual({ url: 'https://team.example.com', label: 'Team' })
+    expect(JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body))).toEqual({ url: 'https://lab.example.com' })
+    expect(existsSync(file)).toBe(false)
+    expect(existsSync(`${file}.moved`)).toBe(true)
+  })
+
+  test('keeps only the servers still waiting for the next start, and lets go after a few starts', async () => {
+    save([{ id: 'a', label: 'Team', url: 'https://team.example.com' }, { id: 'b', label: 'Gone', url: 'https://gone.example.com' }])
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => String(init?.body).includes('gone')
+      ? new Response('{"error":"Could not reach"}', { status: 502 })
+      : new Response('{}', { status: 200 }))
+    await expect(migrateConnections({ file, localOrigin: local, fetcher })).resolves.toBe('retry')
+    // The one that moved is not posted again, so removing it in Settings → Servers sticks.
+    expect(readSavedServers(file)).toEqual([{ label: 'Gone', url: 'https://gone.example.com' }])
+    const offline = vi.fn<typeof fetch>(async () => { throw new Error('ECONNREFUSED') })
+    for (let start = 2; start < MIGRATE_ATTEMPTS; start++) {
+      await expect(migrateConnections({ file, localOrigin: local, fetcher: offline })).resolves.toBe('retry')
     }
+    await expect(migrateConnections({ file, localOrigin: local, fetcher: offline })).resolves.toBe('moved')
+    expect(existsSync(file)).toBe(false)
   })
 
-  test('reads a damaged file as this computer alone, and drops entries it cannot trust', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'tnega-connections-'))
-    const file = join(dir, 'connections.json')
-    try {
-      writeFileSync(file, '{broken')
-      expect(readConnections(file)).toEqual(LOCAL)
-      writeFileSync(file, JSON.stringify({ active: 'gone', servers: [{ id: 'a', label: 'A', url: 'http://8.8.8.8' }, { id: 'b', label: '', url: 'https://b.example.com' }] }))
-      expect(readConnections(file)).toEqual({ active: 'local', servers: [{ id: 'b', label: 'b.example.com', url: 'https://b.example.com' }] })
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
-})
-
-describe('checking a server', () => {
-  test('accepts a host that names itself tnega and refuses anything else', async () => {
-    const answer = (status: number, body: unknown) => vi.fn<typeof fetch>(async () => new Response(JSON.stringify(body), { status }))
-    const ok = answer(200, { name: 'tnega', protocol: 1, version: '0.6.0', features: {} })
-    await expect(checkServer('https://tnega.example.com', ok)).resolves.toEqual({ version: '0.6.0' })
-    expect(ok).toHaveBeenCalledWith('https://tnega.example.com/api/info', expect.objectContaining({ headers: { 'x-tnega-client': '1' }, redirect: 'error' }))
-    // A server whose answer came from somewhere else is not the server that was checked.
-    const moved = vi.fn<typeof fetch>(async () => {
-      const response = new Response(JSON.stringify({ name: 'tnega' }), { status: 200 })
-      Object.defineProperty(response, 'url', { value: 'http://127.0.0.1:3080/api/info' })
-      return response
-    })
-    await expect(checkServer('https://evil.example.com', moved)).rejects.toThrow(/another address/)
-    await expect(checkServer('https://x.example.com', answer(200, { name: 'other' }))).rejects.toThrow(/not a tnega server/)
-    await expect(checkServer('https://x.example.com', answer(404, {}))).rejects.toThrow(/too old/)
-    await expect(checkServer('https://x.example.com', vi.fn<typeof fetch>(async () => { throw new Error('ENOTFOUND') }))).rejects.toThrow(/Could not reach/)
+  test('a guard on this computer (403) is not taken as the server being refused', async () => {
+    save([{ id: 'a', label: 'Team', url: 'https://team.example.com' }])
+    const guarded = vi.fn<typeof fetch>(async () => new Response('{}', { status: 403 }))
+    await expect(migrateConnections({ file, localOrigin: local, fetcher: guarded })).resolves.toBe('retry')
+    expect(existsSync(file)).toBe(true)
   })
 
-  test('times out promptly with a clear message and respects external cancellation', async () => {
-    const stalled = vi.fn<typeof fetch>((_input, init) => new Promise((_resolve, reject) => {
-      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason ?? new Error('aborted')), { once: true })
-    }))
-    await expect(checkServer('https://slow.example.com', stalled, { timeoutMs: 25 })).rejects.toThrow(/timed out/i)
-
-    const controller = new AbortController()
-    const pending = checkServer('https://slow.example.com', stalled, { timeoutMs: 10_000, signal: controller.signal })
-    controller.abort(new Error('cancelled by user'))
-    await expect(pending).rejects.toThrow(/cancelled by user/)
+  test('drops a server the host refuses, and does nothing without a file', async () => {
+    save([{ id: 'a', label: 'Old', url: 'https://old.example.com' }])
+    const refused = vi.fn<typeof fetch>(async () => new Response('{"error":"not a tnega server"}', { status: 400 }))
+    await expect(migrateConnections({ file, localOrigin: local, fetcher: refused })).resolves.toBe('moved')
+    expect(existsSync(file)).toBe(false)
+    const fetcher = vi.fn<typeof fetch>()
+    await expect(migrateConnections({ file, localOrigin: local, fetcher })).resolves.toBe('none')
+    expect(fetcher).not.toHaveBeenCalled()
   })
 })
 
 describe('page trust', () => {
-  test("hands the whole bridge only to this computer's page, a smaller one to the chosen server, and nothing to others", () => {
-    const local = 'http://127.0.0.1:51234'
-    const server = 'https://tnega.example.com'
-    expect(pageTrust(`${local}/#project`, local, server)).toBe('local')
-    expect(pageTrust(`${server}/sessions`, local, server)).toBe('server')
-    expect(pageTrust('https://evil.example.com/', local, server)).toBe('none')
-    expect(pageTrust(`${server}/`, local, undefined)).toBe('none')
-    expect(pageTrust('file:///etc/passwd', '', undefined)).toBe('none')
-    expect(pageTrust('not a url', local, server)).toBe('none')
+  test("hands the bridge only to this computer's page and nothing to any other", () => {
+    expect(pageTrust(`${local}/#project`, local)).toBe('local')
+    expect(pageTrust('https://tnega.example.com/sessions', local)).toBe('none')
+    expect(pageTrust('https://evil.example.com/', local)).toBe('none')
+    expect(pageTrust('file:///etc/passwd', '')).toBe('none')
+    expect(pageTrust('not a url', local)).toBe('none')
   })
 })
