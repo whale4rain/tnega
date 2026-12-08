@@ -35,6 +35,13 @@ try {
       ['welcome', '', async () => {}],
       ['session', '#session-fixture', async page => page.locator('.agent-body').first().waitFor()],
       ['project', '#p/project', async page => page.getByText('I’ll split the work', { exact: false }).first().waitFor()],
+      ['files', '#session-fixture', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        await page.getByRole('button', { name: /^Show workbench/ }).click()
+        await page.getByRole('tab', { name: /^Files/ }).click().catch(() => undefined)
+        await page.locator('.file-tree-row', { hasText: 'docs' }).click()
+        await page.locator('.file-tree-row', { hasText: 'brief.md' }).click()
+      }],
       ['thread', '#p/project/writer', async page => page.getByText('Done. The headings are shorter.').first().waitFor()],
       ['projects', '', async page => page.getByRole('heading', { name: 'Projects' }).waitFor(), 'projects'],
     ]

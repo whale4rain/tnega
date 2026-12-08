@@ -24,13 +24,14 @@ const VISIBLE_SESSIONS = 8
 const VISIBLE_PROJECTS = 8
 /** Rows in Recents before "Show more". */
 const VISIBLE_RECENTS = 12
-/** Sections the person folded: Pinned and Recents (open by default). */
+/** Sections the person folded: Pinned, Folders and Recents (open by default). */
 const COLLAPSED_KEY = 'tnega.sidebar.collapsed'
 /** Folder sections the person opened (closed by default, plain.md "The frame"). */
 const OPENED_KEY = 'tnega.sidebar.opened'
-/** Pinned's and Recents' entries in the collapsed set; no workspace path starts with a NUL. */
+/** Pinned's, Recents' and Folders' entries in the collapsed set; no workspace path starts with a NUL. */
 const PINNED_KEY = '\0pinned'
 const RECENTS_KEY = '\0recents'
+const FOLDERS_KEY = '\0folders'
 /** Message search starts at this many characters; titles filter from the first. */
 const SEARCH_MIN = 2
 /** Coming back to the window refreshes the lists at most this often. */
@@ -298,15 +299,19 @@ export function Sidebar({
     setPicked(first ? new Map([[pickKey(first.path, first.session.id), first]]) : new Map())
     setAnchor(first ? pickKey(first.path, first.session.id) : undefined)
   }
-  /** Toggles one session; with `range` (the group's rows in order) it picks everything from the last pick to it. */
-  const pick = (path: string, session: SessionSummary, range?: SessionSummary[]) => {
+  /**
+   * Toggles one session; with `range` (the rows in order, from any folders) it picks everything from
+   * the last pick to it. A folder's own list passes bare sessions, which are in `path`.
+   */
+  const pick = (path: string, session: SessionSummary, range?: ReadonlyArray<SessionSummary | PickedSession>) => {
     const key = pickKey(path, session.id)
+    const rows = range?.map(item => 'session' in item ? item : { path, session: item })
     setPicked(current => {
       const next = new Map(current)
-      const from = range && anchor ? range.findIndex(item => pickKey(path, item.id) === anchor) : -1
-      if (range && from >= 0) {
-        const to = range.findIndex(item => item.id === session.id)
-        for (const item of range.slice(Math.min(from, to), Math.max(from, to) + 1)) next.set(pickKey(path, item.id), { path, session: item })
+      const from = rows && anchor ? rows.findIndex(item => pickKey(item.path, item.session.id) === anchor) : -1
+      if (rows && from >= 0) {
+        const to = rows.findIndex(item => pickKey(item.path, item.session.id) === key)
+        for (const item of rows.slice(Math.min(from, to), Math.max(from, to) + 1)) next.set(pickKey(item.path, item.session.id), item)
       } else if (next.has(key)) next.delete(key)
       else next.set(key, { path, session })
       return next
@@ -400,9 +405,10 @@ export function Sidebar({
   const recentLimit = allRecents || q ? recents.length : Math.max(VISIBLE_RECENTS, openRecent + 1)
   const hiddenRecents = recents.length - recentLimit
   const recentsOpen = !collapsed.has(RECENTS_KEY) || Boolean(q)
+  const foldersOpen = !collapsed.has(FOLDERS_KEY)
   const recentsLoading = workspace !== undefined && listsFor(workspace).loading && recents.length === 0
   const clickRecent = (event: MouseEvent, path: string, session: SessionSummary) => {
-    if (selecting) pick(path, session, event.shiftKey ? recents.slice(0, recentLimit).filter(item => item.path === path).map(item => item.session) : undefined)
+    if (selecting) pick(path, session, event.shiftKey ? recents.slice(0, recentLimit) : undefined)
     // Ctrl or Cmd + click starts a selection with this row, as in a file list.
     else if ((event.ctrlKey || event.metaKey) && onDeleteSessions) startSelecting({ path, session })
     else onSelectSession(path, session.id)
@@ -542,8 +548,9 @@ export function Sidebar({
         )}
         {/* Folders step aside while searching: Recents holds every match. */}
         {!q && (
-          <section className="sidebar-section sidebar-folders" aria-label="Folders">
-            <h2 className="sidebar-group-head">Folders</h2>
+          <section className={`sidebar-section sidebar-folders${foldersOpen ? ' open' : ''}`} aria-label="Folders">
+            <SectionHead label="Folders" open={foldersOpen} onToggle={() => toggle(FOLDERS_KEY)} />
+            {foldersOpen && (<>
             {workspaces.length === 0 && <p className="sidebar-empty">Open a folder to start working in it.</p>}
             {ordered.map(path => (
               <WorkspaceGroup
@@ -584,6 +591,7 @@ export function Sidebar({
               </div>
             ))}
             <button type="button" className="workspace-more folder-add" onClick={onAddWorkspace}>Open a folder…</button>
+            </>)}
           </section>
         )}
         {(recents.length > 0 || recentsLoading || (!q && workspaces.length > 0)) && (

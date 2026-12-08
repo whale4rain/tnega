@@ -42,9 +42,8 @@
   transition: visibility 0s linear calc(var(--duration-panel) + 60ms);
 }
 
-/* The panel: the conversation's tone, round corners and the same floating panel shadow (foundations.md,
-   Elevation); the cards and the selected tab inside it stand one tone up with the small step. Its 6px inset keeps the cards concentric:
-   --radius-2xl (22) − 6 = --radius-xl (16). */
+/* The panel (plain.md, "The frame"): the chat's tone, flush in its column with no corners or shadow;
+   tools that need a frame (files, diff, terminal) keep a card inside it. */
 .wb-frame {
   display: flex;
   flex-direction: column;
@@ -766,7 +765,7 @@
     transition: transform var(--duration-panel) var(--ease-out), visibility 0s linear var(--duration-panel);
   }
 
-  /* On Windows/Linux the floating panel starts under the title bar: the header stays whole across the
+  /* On Windows/Linux the side panel starts under the title bar: the header stays whole across the
      window, keeps its actions beside the window controls, and no panel edge cuts through it. */
   .desktop-chrome:not(.window-controls-left) .workbench {
     top: var(--header-h);

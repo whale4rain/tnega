@@ -28,7 +28,7 @@ import { LinkContext, type LinkHandlers } from '../../lib/links'
 import { navigateBrowser } from '../../lib/browser-live'
 import { fileOpenKind } from '../../lib/file-open'
 import { FileActionsContext } from '../FileMenu'
-import { BOARD_KEY, closeDoc, openDoc, openTool, select, toggle, type WorkbenchState } from '../../lib/workbench'
+import { BOARD_KEY, closeDoc, openDoc, openSideChat, openTool, select, toggle, type WorkbenchState } from '../../lib/workbench'
 import type { WorkbenchProject } from '../workbench/Workbench'
 import { PromptBox } from '../Composer'
 import { ApprovalCard } from '../Conversation'
@@ -430,6 +430,7 @@ export function ProjectView({
                 trigger={<MoreHorizontal size={16} />}
                 items={[
                   { key: 'pause', label: state.project.paused ? 'Resume project' : 'Pause all work', onSelect: () => void pause() },
+                  { key: 'temporary', label: 'Temporary chat', onSelect: () => onWorkbench(current => openSideChat(current)) },
                 ]}
               />
             </div>

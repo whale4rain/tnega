@@ -1683,12 +1683,6 @@ input[type="radio"]:focus-visible {
   color: var(--text-3);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  opacity: 0;
-  transition: opacity var(--duration-fast);
-}
-
-.nav-search:hover .sidebar-search-key {
-  opacity: 1;
 }
 
 /* A section's label with its chevron after it ("Pinned ⌄"); the whole label folds the section. */
@@ -1696,7 +1690,7 @@ input[type="radio"]:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 24px;
+  height: var(--control-sm);
   padding: 0 6px;
   margin-left: -6px;
   border-radius: var(--radius-sm);
@@ -1948,7 +1942,7 @@ input[type="radio"]:focus-visible {
   padding: 0 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: var(--surface);
+  background: transparent;
   color: var(--text);
   font-size: var(--text-md);
 }
@@ -2204,20 +2198,6 @@ input[type="radio"]:focus-visible {
 }
 
 /* The folder as a sunken chip beside the title (umbrella/conversation.md, Header). */
-.conv-folder {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 160px;
-  padding: 3px 10px;
-  border-radius: var(--radius-full);
-  background: var(--surface-sunken);
-  color: var(--text-2);
-  font-size: var(--text-sm);
-  line-height: 18px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 .conv-tag {
   display: inline-flex;
@@ -2254,8 +2234,7 @@ input[type="radio"]:focus-visible {
   flex: none;
 }
 
-/* Header controls form two groups, run settings then session tools, set apart by space alone:
-   no pill outline around them (2026-10-10), so the icons read as one quiet row. */
+/* The header's tools at its end: words set apart by space alone (plain.md, "The frame"). */
 .header-group {
   display: flex;
   align-items: center;
@@ -2263,7 +2242,6 @@ input[type="radio"]:focus-visible {
   height: var(--control);
 }
 
-.header-group .session-controls { gap: 0; }
 
 /* The Workbench pill (plain.md): the word, the changed-file count, then the busiest status word. */
 .work-pill {
@@ -3001,8 +2979,8 @@ input[type="radio"]:focus-visible {
   flex: 1;
 }
 
-/* An agent turn (Umbrella conversation.md): the umbrella disc once, top-aligned with the first line,
-   and every part of the turn hanging from one left edge, 12 apart. */
+/* An agent turn (plain.md, "The frame"): plain text across the column, no avatar beside it; the
+   agent's mark sits once under the latest turn. */
 .agent-turn {
   display: flex;
   flex-direction: column;
@@ -5988,6 +5966,7 @@ input[type="radio"]:focus-visible {
 .desktop-chrome .conv-header-actions,
 .desktop-chrome .wb-titlebar button,
 .desktop-chrome .conv-title,
+.desktop-chrome .conv-title-row .menu-root,
 .desktop-chrome .conv-subtitle,
 .desktop-chrome .wb-rail,
 .desktop-chrome .wb-header button,

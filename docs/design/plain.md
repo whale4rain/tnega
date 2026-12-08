@@ -33,10 +33,10 @@ There is no line under a top row. The title is the page's only heading; the fold
 From the top:
 
 1. **Brand row.**
-2. **Navigation**: three rows, each a 16px lucide icon and a word, 34px tall, flush with the rows below: **New session** (`SquarePen`), **Search** (`Search`, with the shortcut in mono `--text-3` at the end), **Projects** (`FolderKanban`; it opens the Projects page, where New project lives). **Desk** joins them when the server has one (`Inbox`). These are the only icons in the sidebar, and the only place where an icon stands in front of a word (see the allowed list).
+2. **Navigation**: three rows, each a 16px lucide icon and a word, 34px tall, flush with the rows below: **New session** (`SquarePen`), **Search** (`Search`, with the shortcut in mono `--text-3` at the end; hidden on phones), **Projects** (`FolderKanban`; it opens the Projects page, where New project lives). **Desk** joins them when the server has one (`Inbox`). These are the only icons in the sidebar, and the only place where an icon stands in front of a word (see the allowed list).
 3. **Your turn**, when anything waits on you. Not foldable.
 4. **Pinned**: the projects, foldable.
-5. **Folders**: one foldable section per folder, **closed by default**, named by the folder (and the server it is on). Its header's `…` holds New session here, New project here, Select sessions and Remove from list. The last row of the section list is **Open a folder…**.
+5. **Folders**: one foldable section per folder, **closed by default**, named by the folder (and the server it is on). Its header's `…` holds New session here, New project here, Select sessions and Remove from list. Temporary chat is in the header of a new session and in the session's and the project's `…` menus. The last row of the section list is **Open a folder…**.
 6. **Recents**: every session from every folder, newest first, one row each: the title and, at the end, the status word. Twelve rows, then "Show more". The open session is always shown.
 7. **Footer**: **Settings**, the update button when there is one, and Light / Dark.
 
@@ -45,7 +45,7 @@ A section label is `--text-sm` 600 `--text-3` with a chevron after it (down when
 ### Chat column
 
 - The column is `--reading-width` wide (780px by default) and centred in the space left over by the two side columns.
-- Your messages are bubbles at the right (`--surface-sunken`, `--radius-lg`); the agent's replies are plain text across the column, **with no avatar**. Tool steps stay the quiet sentences described in "Steps in a turn".
+- Your messages are bubbles at the right (`--surface-sunken`, `--radius-lg`); the agent's replies are plain text across the column, **with no avatar beside them**. The agent's mark appears once, under the latest reply, carrying its weather, the way Claude's app ends its last reply with its mark. Tool steps stay the quiet sentences described in "Steps in a turn".
 - A day starts with a centred quiet date between two hairlines ("Today", "Yesterday", "Sunday, 6 Dec").
 - The new-session welcome keeps its greeting and centred composer.
 
@@ -72,7 +72,7 @@ Use a lucide icon only for these, at 14–16 px, `stroke-width` 1.75, colour `cu
 | Plus | The attach button in the composer only | Familiar in every chat app |
 | Check | Inside a checkbox and beside the chosen menu item | It is the state, not a label |
 | Back, forward, reload, + | The Workbench browser's own toolbar (and its new-tab button) | It is a browser; these are the browser's controls |
-| Chevron left / right | Paging slides in a preview | Same as the disclosure: it is the motion itself |
+| Chevron left / right | Paging slides in a preview; chevron left before **Threads** to go back from a thread in the side panel | Same as the disclosure: it is the motion itself |
 | Square pen, search, folder board, inbox | The sidebar's navigation rows only (New session, Search, Projects, Desk), before the word | Claude's frame: a short, fixed list read by shape at a glance; the word stays |
 
 Everything else is a word. In particular there are **no icons**:

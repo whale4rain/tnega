@@ -1003,8 +1003,8 @@ export function Conversation({
           Sidebar
         </button>
         {/* The frame (plain.md): the title, then the session's own menu right after it; the tools at the end. */}
-        <div className="conv-title-wrap" title={workspace}>
-          <div className="conv-title-row">
+        <div className="conv-title-wrap">
+          <div className="conv-title-row" title={workspace}>
             {summary ? <EditableTitle value={title} onSave={rename} /> : <h1 className="conv-title">{title}</h1>}
             {summary && (
               <Menu
@@ -1017,6 +1017,7 @@ export function Conversation({
                   { key: 'copy-link', label: 'Copy session link', onSelect: () => copyToClipboard(sessionLink(workspace, summary.id)) },
                   { key: 'copy-id', label: 'Copy session ID', onSelect: () => copyToClipboard(summary.id) },
                   { key: 'compact', label: 'Compact context', onSelect: () => void compact(), disabled: live || entries.length === 0 },
+                  ...(onTemporaryChat ? [{ key: 'temporary', label: 'Temporary chat', onSelect: onTemporaryChat }] : []),
                   'separator',
                   { key: 'delete', label: 'Delete session', danger: true, onSelect: () => void remove(), disabled: live },
                 ]}

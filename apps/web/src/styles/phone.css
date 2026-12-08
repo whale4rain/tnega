@@ -88,8 +88,8 @@ label,
     border-left: 0;
   }
 
-  /* Header (52): the sidebar button, the title, then one button each for the run settings, the
-     Workbench and the rest. Nothing else; the folder chip gives way. */
+  /* Header (52): the sidebar button, the title and its menu, then the Workbench. The session's
+     settings are one Session button under the composer. */
   .conv-header {
     height: 52px;
     gap: 2px;
