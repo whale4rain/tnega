@@ -47,7 +47,7 @@ A section label is `--text-sm` 600 `--text-3` with a chevron after it (down when
 - The column is `--reading-width` wide (780px by default) and centred in the space left over by the two side columns.
 - Your messages are bubbles at the right (`--surface-sunken`, `--radius-lg`); the agent's replies are plain text across the column, **with no avatar or mark** (Ocean Rain, 12-08: "remove the cloud"). That a run is going shows in the status word and the composer's Stop button. Tool steps stay the quiet sentences described in "Steps in a turn".
 - A day starts with a centred quiet date between two hairlines ("Today", "Yesterday", "Sunday, 6 Dec").
-- The new-session welcome keeps its greeting and centred composer.
+- The new-session page follows Claude's: no title row; the brand cloud and one line of greeting in the serif (`--font-serif`, Fraunces 400, one tone) right above the composer; the session's settings under it; then **Recent sessions** as three cards (title, then a status word or when). No starter chips.
 
 ### Composer
 

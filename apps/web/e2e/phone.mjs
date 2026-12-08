@@ -234,13 +234,13 @@ try {
       })
     })
 
-    await check(`${theme}: an empty session wraps starters and keeps hero + composer on screen with keyboard open`, async () => {
+    await check(`${theme}: an empty session stacks its recent sessions and keeps the greeting + composer on screen with keyboard open`, async () => {
       await page.getByRole('button', { name: 'Show sidebar' }).tap()
       await page.getByRole('button', { name: 'New session', exact: true }).tap()
       await page.locator('.welcome-hero').waitFor()
       await noOverflow(page)
-      const starterClip = await page.locator('.welcome-starters').evaluate(el => el.scrollWidth > el.clientWidth + 1)
-      assert.equal(starterClip, false, 'Welcome starters should wrap cleanly without horizontal clipping')
+      const recentClip = await page.locator('.welcome-recent-cards').evaluate(el => el.scrollWidth > el.clientWidth + 1)
+      assert.equal(recentClip, false, 'Recent sessions should stack without horizontal clipping')
       await page.screenshot({ path: resolve(artifacts, `welcome-${theme}.png`) })
       // Simulate iOS Safari keyboard (420px visible height above keyboard, panned 100px).
       await page.evaluate(() => {
@@ -254,7 +254,7 @@ try {
       const hero = await page.locator('.welcome-hero').boundingBox()
       const composer = await page.locator('.composer-box').boundingBox()
       assert(header && hero && composer, 'Header, hero, and composer should all be visible')
-      assert(hero.height > 60 && hero.y >= header.y + header.height - 1, `Hero should stay visible under header: ${JSON.stringify({ header, hero })}`)
+      assert(hero.height > 24 && hero.y >= header.y + header.height - 1, `Hero should stay visible under header: ${JSON.stringify({ header, hero })}`)
       assert(composer.y >= hero.y + hero.height - 1, `Composer should stay below hero, not pushed into header: ${JSON.stringify({ hero, composer })}`)
       assert(composer.y + composer.height <= 100 + 420 + 1, `Composer stays above keyboard: ${JSON.stringify(composer)}`)
       await page.screenshot({ path: resolve(artifacts, `welcome-keyboard-${theme}.png`) })

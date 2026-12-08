@@ -18,6 +18,8 @@
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Noto Sans SC Variable", "Cascadia Code", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
   /* Umbrella titles: Geist at 700 with tight tracking, sturdy like the handle (tnega-design §6.1). A few words only. */
   --font-display: "Geist Variable", "Geist", "Noto Sans SC Variable", ui-sans-serif, -apple-system, "Segoe UI Variable Display", "Segoe UI", sans-serif;
+  /* The greeting on a new session only (plain.md, "Chat column"). */
+  --font-serif: "Fraunces Variable", "Noto Serif SC", Georgia, serif;
   --display-weight: 700;
   --display-tracking: -0.025em;
 

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render } from '@testing-library/react'
 import { createElement } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { SessionSummary } from '../lib/types'
-import { WelcomeHero, WelcomeRecent, WelcomeStarters } from './Welcome'
+import { WelcomeHero, WelcomeRecent } from './Welcome'
 
 afterEach(cleanup)
 
@@ -11,16 +11,9 @@ it('greets you by the time of day in one line', () => {
   const view = render(createElement(WelcomeHero, { agentType: 'general', now: new Date(2026, 10, 12, 9) }))
   expect(view.getByRole('heading').textContent).toBe('Good morning. What’s on your mind?')
   expect(view.container.querySelector('p')).toBeNull()
-})
-
-it('sends a starter as the first message, and not while sending is blocked', () => {
-  const onPick = vi.fn()
-  const view = render(createElement(WelcomeStarters, { agentType: 'coding', onPick, disabled: false }))
-  fireEvent.click(view.getByRole('button', { name: 'Hunt a bug' }))
-  expect(onPick).toHaveBeenCalledWith(expect.stringContaining('Look for likely bugs'))
-
-  view.rerender(createElement(WelcomeStarters, { agentType: 'coding', onPick, disabled: true }))
-  expect(view.getByRole('button', { name: 'Hunt a bug' }).hasAttribute('disabled')).toBe(true)
+  // The mark sits in the greeting's line, as Claude's app does; no tile above it.
+  expect(view.getByRole('heading').querySelector('.welcome-mark')).toBeTruthy()
+  expect(view.container.querySelector('.welcome-umbrella')).toBeNull()
 })
 
 function session(id: string, title: string, updatedAt: number): SessionSummary {
@@ -36,7 +29,7 @@ it('offers the three latest sessions in this folder and opens the one you pick',
     onOpen,
     now,
   }))
-  expect(view.getByRole('heading').textContent).toBe('Pick up where you left off')
+  expect(view.getByRole('heading').textContent).toBe('Recent sessions')
   expect(view.getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual([
     'Fix login, 2h ago',
     'Untitled session, 1d ago',

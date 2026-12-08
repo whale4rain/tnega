@@ -2566,84 +2566,44 @@ input[type="radio"]:focus-visible {
   color: var(--text);
 }
 
-/* Starters (welcome-and-empty.md): sunken pills, 34 tall, 13.5 text, 20 below the composer. */
-.welcome-starters {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-  margin-top: 20px;
-}
-
-.welcome-starter {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: var(--nav-pill-h);
-  padding: 0 14px;
-  border-radius: var(--radius-full);
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--border);
-  color: var(--text-2);
-  font-size: var(--text-md);
-  font-weight: 500;
-  white-space: nowrap;
-  transition: background var(--duration-fast), color var(--duration-fast), transform var(--duration-fast);
-}
-
-.welcome-starter:hover:not(:disabled) {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-
-.welcome-starter:active:not(:disabled) {
-  transform: scale(0.98);
-}
-
-.welcome-starter:focus-visible {
-  outline: 2px solid var(--border-focus);
-  outline-offset: 2px;
-}
-
-.welcome-starter:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-/* Pick up where you left off: up to three rows (40, radius 12): title, then a status word or when. */
+/* Recent sessions (plain.md, "Chat column"): a quiet label, then three cards side by side. */
 .welcome-recent {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
   width: 100%;
-  max-width: 520px;
-  margin: 48px auto 0;
+  margin: 56px auto 0;
 }
 
 .welcome-recent-label {
-  margin: 0 0 8px;
-  padding: 0 12px;
-  color: var(--text-3);
-  font-size: var(--text-sm);
-  font-weight: 600;
+  margin: 0 0 10px;
+  padding: 0 4px;
+  color: var(--text-2);
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+
+.welcome-recent-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .welcome-recent-row {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 40px;
-  padding: 0 12px;
-  border-radius: calc(var(--radius-md) + 2px);
-  color: var(--text-2);
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 96px;
+  padding: 14px 16px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text);
   font-size: var(--text-md);
   text-align: left;
-  transition: background var(--duration-fast), color var(--duration-fast);
+  transition: background var(--duration-fast), border-color var(--duration-fast);
 }
 
 .welcome-recent-row:hover {
-  background: var(--surface-hover);
-  color: var(--text);
+  border-color: var(--border-strong);
 }
 
 .welcome-recent-row:focus-visible {
@@ -2651,31 +2611,18 @@ input[type="radio"]:focus-visible {
   outline-offset: 2px;
 }
 
-/* Waiting on you: the only row in full ink, lifted one tier. */
-.welcome-recent-row.needs-you {
-  background: var(--surface-raised);
-  color: var(--text);
-  font-weight: 600;
-}
-
 .welcome-recent-title {
-  flex: 1;
-  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-weight: 500;
+  line-height: 1.35;
 }
 
 .welcome-recent-time {
-  flex: none;
   color: var(--text-3);
   font-size: var(--text-sm);
-  font-weight: 400;
-}
-
-.welcome-recent-row.needs-you .welcome-recent-time {
-  color: var(--text);
-  font-weight: 600;
 }
 
 /* --- welcome: an empty session ------------------------------------------
@@ -2726,18 +2673,29 @@ input[type="radio"]:focus-visible {
 }
 
 .welcome-greeting {
-  max-width: 24em;
-  margin: 20px 0 0;
-  font-family: var(--font-display);
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 100%;
+  margin: 0 0 4px;
+  color: var(--text);
+  font-family: var(--font-serif);
   font-size: var(--text-3xl);
-  font-weight: var(--display-weight);
-  letter-spacing: var(--display-tracking);
+  font-weight: 400;
+  letter-spacing: -0.01em;
   line-height: 1.15;
   text-wrap: balance;
 }
 
-.welcome-ask {
-  color: var(--text-2);
+/* The brand cloud in the greeting's line, still (no tile, no float). */
+.welcome-mark {
+  flex: none;
+  width: 1.05em;
+  height: 1.05em;
+}
+
+.welcome-mark-body {
+  fill: var(--text);
 }
 
 /* The Swiss sliced cloud on a crisp raised squircle tile (64px). */
@@ -6965,14 +6923,5 @@ input[type="checkbox"].switch::after {
 .office-file:hover:not(:disabled) {
   background: var(--surface-raised);
   box-shadow: var(--shadow-sm-hover);
-}
-
-.welcome-recent-row {
-  transition: background var(--duration-fast), box-shadow var(--duration-med) var(--ease-out);
-}
-
-.welcome-recent-row:hover {
-  background: var(--surface);
-  box-shadow: var(--shadow-xs);
 }
 

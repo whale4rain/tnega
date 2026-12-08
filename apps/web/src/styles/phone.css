@@ -193,7 +193,6 @@ label,
 
   /* The session's settings step aside while you type, so the composer sits on the keys. */
   [data-keyboard="open"] .composer-under,
-  [data-keyboard="open"] .conversation.is-welcome .welcome-starters,
   [data-keyboard="open"] .conversation.is-welcome .welcome-recent {
     display: none;
   }
@@ -229,7 +228,7 @@ label,
   }
 
   /* Welcome: tighter hero and recent spacing so the composition fits a phone without pushing the
-     hero off-screen, and starters wrap cleanly instead of clipping at the right edge. */
+     hero off-screen, and recent sessions stack. */
   .conversation.is-welcome .conv-scroll > .conv-column {
     padding-bottom: 16px;
   }
@@ -246,25 +245,23 @@ label,
   }
 
   .welcome-greeting {
-    margin-top: 14px;
+    gap: 10px;
     font-size: var(--text-2xl);
   }
 
-  .welcome-starters {
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 8px;
-    margin: 14px 0 0;
-    padding: 0;
-  }
-
-  .welcome-starter {
-    flex: none;
-    height: 40px;
-  }
-
+  /* Recent sessions: one card per row, shorter. */
   .welcome-recent {
     margin-top: 24px;
+  }
+
+  .welcome-recent-cards {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .welcome-recent-row {
+    min-height: 0;
+    gap: 6px;
   }
 
   /* Notices: the sentence takes the row beside its disc and close; the action drops under it

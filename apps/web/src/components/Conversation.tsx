@@ -7,7 +7,7 @@ import { ComputerHint } from './ComputerHint'
 
 import { MxcHint } from './MxcHint'
 import { useHost } from '../lib/host'
-import { WelcomeHero, WelcomeRecent, WelcomeStarters } from './Welcome'
+import { WelcomeHero, WelcomeRecent } from './Welcome'
 import { copyToClipboard, errorText, useScrollPinning, useStableCallback } from '../lib/hooks'
 import { inTitleBar } from '../lib/desktop-chrome'
 import { confirmDialog } from '../lib/dialogs'
@@ -100,7 +100,7 @@ export function Conversation({
   onSessionCreated: (summary: SessionSummary) => void
   onSessionsChanged: () => void
   onSessionDeleted: (id: string) => void
-  /** This workspace's sessions, for "Pick up where you left off" on a new session. */
+  /** This workspace's sessions, for "Recent sessions" on a new session. */
   recentSessions?: readonly SessionSummary[]
   onOpenSession?: (id: string) => void
   onOpenSettings: () => void
@@ -1005,7 +1005,8 @@ export function Conversation({
         {/* The frame (plain.md): the title, then the session's own menu right after it; the tools at the end. */}
         <div className="conv-title-wrap">
           <div className="conv-title-row" title={workspace}>
-            {summary ? <EditableTitle value={title} onSave={rename} /> : <h1 className="conv-title">{title}</h1>}
+            {/* A new session's page has no title row, as in Claude's app; the heading stays for screen readers. */}
+            {summary ? <EditableTitle value={title} onSave={rename} /> : <h1 className={`conv-title${empty ? ' visually-hidden' : ''}`}>{title}</h1>}
             {summary && (
               <Menu
                 label="Session actions"
@@ -1150,7 +1151,6 @@ export function Conversation({
           <div className="composer-under">
             <SessionControls settings={settings} onSettingsChange={patch => void changeSettings(patch)} locked={live || Boolean(busy)} accessLocked={Boolean(busy)} sheet={narrow} />
           </div>
-          {empty && <WelcomeStarters agentType={settings.agentType} onPick={prompt => void send(prompt)} disabled={Boolean(disabledReason)} />}
           {empty && !sessionId && onOpenSession && <WelcomeRecent sessions={recentSessions} onOpen={onOpenSession} />}
         </div>
       </div>
