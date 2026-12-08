@@ -1379,8 +1379,7 @@ input[type="radio"]:focus-visible {
   transition: transform var(--duration-fast);
 }
 
-.workspace-group.open .workspace-chevron,
-.sidebar-section.open .workspace-chevron {
+.workspace-group.open .workspace-chevron {
   transform: rotate(90deg);
 }
 
