@@ -153,14 +153,17 @@ disabled.
 
 ### From the desktop app
 
-**Settings → Connection → Add a server** takes the server's address (HTTPS, or
-plain HTTP only on this computer or a private network) and checks that it
-answers as a tnega server (`GET /api/info`). The window then shows the server's
-own page, where you sign in. The tnega on your computer keeps running while a
-server is shown, with its sessions, routines and folders; choose **This
-computer** to come back. A server's page gets nothing that reaches your
-computer: no folder dialog, no opening files in your apps, no in-app browser
-view.
+**Settings → Servers → Add server** takes the server's address (HTTPS, or
+plain HTTP only on this computer or a private network), checks that it answers
+as a tnega server (`GET /api/info`) and asks you to sign in. Its sessions then
+list in the sidebar next to your computer's, under the server's name; the token
+stays in the tnega on your computer and never reaches the page. **Open its own
+page** opens the server in your browser, for the pages that only it has (people
+and devices under Settings → Server, the Desk).
+
+Servers saved by the old Settings → Connection move to Settings → Servers the
+first time the new version starts (one that cannot be reached is tried again on
+the next two starts); sign in to each once.
 
 On a server, *Open a workspace* browses folders on the server, with *New
 folder*. A member sees their own folder and the folders in it. The Workbench

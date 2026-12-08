@@ -55,8 +55,7 @@ tnega server (sign-in guard, Postgres, boxes)
    forwarded, never pages (which would run on this host's origin) and never
    `/api/auth/*` (the token must not mint other tokens or pairing codes, or
    be signed out by a page). A 401 forgets the token only if it is still
-   the one that request used. `https://` is required except on private networks, as in the
-   desktop Connection setting.
+   the one that request used. `https://` is required except on private networks.
 
 ## Why this shape
 
@@ -68,11 +67,19 @@ tnega server (sign-in guard, Postgres, boxes)
   already organised by workspace; adding the machine to the workspace name
   makes routing one function.
 
+## Desktop Connection (M2, done)
+
+The desktop app's Settings → Connection, which swapped the whole window to a
+server, is gone. Each server in Settings → Servers has **Open its own page**
+(the system browser) for what only the server's page has: Server admin and the
+Desk. The window only ever shows this computer's page, so the preload has one
+bridge and one trust level. Servers saved in `connections.json` are linked in
+this computer's host on the next start, before the page loads (at most 5 s),
+and the file becomes `connections.json.moved`; only servers that could not be
+reached stay in it, tried again for up to three starts.
+
 ## Not done yet (next milestones)
 
-- **M2: desktop Connection.** Settings → Connection still swaps the whole
-  window to a server. Keep it for server-only pages (Server admin, Desk) as
-  "Open the server's own page", fed from the same list, or retire it.
 - **M3: open a folder on a server** from the Open a folder dialog (its folder
   browser through `serverApi`), and pairing codes as a sign-in option.
 - **M4: offline polish.** Show cached session titles for an away server

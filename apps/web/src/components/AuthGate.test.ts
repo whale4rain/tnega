@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createElement } from 'react'
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../lib/api'
 import { AuthGate } from './AuthGate'
@@ -9,50 +9,30 @@ afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   vi.useRealTimers()
-  Reflect.deleteProperty(globalThis, 'tnegaDesktop')
   history.replaceState(null, '', '/')
 })
 
-function stubDesktop(page: 'local' | 'server') {
-  const use = vi.fn(async (id: string) => ({ state: { active: id, servers: [] } }))
-  Reflect.set(globalThis, 'tnegaDesktop', {
-    connection: page,
-    connections: { state: vi.fn(async () => ({ active: page === 'server' ? 's1' : 'local', servers: [] })), add: vi.fn(), remove: vi.fn(), use },
-  })
-  return use
-}
-
-it('renders the connecting splash on desktop local page and lets the user cancel back to this computer', async () => {
-  const use = stubDesktop('local')
-  const session = vi.spyOn(api, 'authSession')
-  history.replaceState(null, '', '/?connecting=Team%20server')
-
+it('goes straight to the app on a local host, which has no sign-in', async () => {
+  vi.spyOn(api, 'authSession').mockRejectedValue(new ApiError(404, 'Not found'))
+  vi.spyOn(api, 'info').mockRejectedValue(new ApiError(404, 'Not found'))
   const view = render(createElement(AuthGate, null, createElement('p', null, 'the app')))
-  expect(view.getByRole('heading', { name: 'Connecting to Team server…' })).toBeTruthy()
-  expect(session).not.toHaveBeenCalled()
-
-  fireEvent.click(view.getByRole('button', { name: 'Back to this computer' }))
-  await waitFor(() => expect(use).toHaveBeenCalledWith('local'))
+  expect(await view.findByText('the app')).toBeTruthy()
 })
 
-it('shows Back to this computer immediately when a remote server fails auth check with 502 or network error', async () => {
-  const use = stubDesktop('server')
-  vi.spyOn(api, 'authSession').mockRejectedValue(new ApiError(502, 'Bad Gateway'))
-
+it('asks to sign in when the server answers 401', async () => {
+  vi.spyOn(api, 'authSession').mockRejectedValue(new ApiError(401, 'Sign in'))
   const view = render(createElement(AuthGate, null, createElement('p', null, 'the app')))
-  expect(await view.findByRole('heading', { name: "Can't reach the tnega server" })).toBeTruthy()
-  expect(view.getByText('Bad Gateway')).toBeTruthy()
-
-  fireEvent.click(view.getByRole('button', { name: 'Back to this computer' }))
-  await waitFor(() => expect(use).toHaveBeenCalledWith('local'))
+  expect(await view.findByRole('heading', { name: 'Sign in to tnega' })).toBeTruthy()
 })
 
-it('offers Back to this computer while waiting on a slow remote server page', async () => {
-  const use = stubDesktop('server')
-  vi.spyOn(api, 'authSession').mockImplementation(() => new Promise(() => {}))
-
+it('says the server is unreachable when it does not answer in time, and offers no switch elsewhere', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(api, 'authSession').mockImplementation(signal => new Promise((_, reject) => {
+    signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+  }))
   const view = render(createElement(AuthGate, null, createElement('p', null, 'the app')))
-  const button = view.getByRole('button', { name: 'Back to this computer' })
-  fireEvent.click(button)
-  await waitFor(() => expect(use).toHaveBeenCalledWith('local'))
+  await act(async () => { await vi.advanceTimersByTimeAsync(8_100) })
+  expect(view.getByRole('heading', { name: "Can't reach the tnega server" })).toBeTruthy()
+  expect(view.getByRole('button', { name: 'Retry' })).toBeTruthy()
+  expect(view.queryByRole('button', { name: 'Back to this computer' })).toBeNull()
 })
