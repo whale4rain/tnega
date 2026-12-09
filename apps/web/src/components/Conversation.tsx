@@ -7,8 +7,8 @@ import { ComputerHint } from './ComputerHint'
 
 import { MxcHint } from './MxcHint'
 import { useHost } from '../lib/host'
-import { WelcomeHero, WelcomeRecent, WelcomeStarters } from './Welcome'
-import { copyToClipboard, errorText, folderName, useScrollPinning, useStableCallback } from '../lib/hooks'
+import { WelcomeHero, WelcomeRecent } from './Welcome'
+import { copyToClipboard, errorText, useScrollPinning, useStableCallback } from '../lib/hooks'
 import { inTitleBar } from '../lib/desktop-chrome'
 import { confirmDialog } from '../lib/dialogs'
 import { MAX_IMAGES_PER_MESSAGE } from '../lib/attachments'
@@ -83,6 +83,7 @@ export function Conversation({
   onOpenPath,
   onOpenChange,
   onToggleWorkbench,
+  onTemporaryChat,
   onAside,
   workbenchOpen = false,
   changeCount,
@@ -99,7 +100,7 @@ export function Conversation({
   onSessionCreated: (summary: SessionSummary) => void
   onSessionsChanged: () => void
   onSessionDeleted: (id: string) => void
-  /** This workspace's sessions, for "Pick up where you left off" on a new session. */
+  /** This workspace's sessions, for "Recent sessions" on a new session. */
   recentSessions?: readonly SessionSummary[]
   onOpenSession?: (id: string) => void
   onOpenSettings: () => void
@@ -112,6 +113,8 @@ export function Conversation({
   onOpenChange?: (path: string) => void
   /** Show or hide the Workbench (files, changes, terminal, browser). */
   onToggleWorkbench?: () => void
+  /** Opens a temporary chat in the side panel; offered in the header of a new session. */
+  onTemporaryChat?: () => void
   /** `/btw`: ask on the side, in the temporary chat, about this session (when there is one). */
   onAside?: (question: string, session?: { id: string; title: string }) => void
   workbenchOpen?: boolean
@@ -999,21 +1002,43 @@ export function Conversation({
           aria-hidden={sidebarOpen || undefined} tabIndex={sidebarOpen ? -1 : undefined}>
           Sidebar
         </button>
+        {/* The frame (plain.md): the title, then the session's own menu right after it; the tools at the end. */}
         <div className="conv-title-wrap">
-          <div className="conv-title-row">
-            {summary ? <EditableTitle value={title} onSave={rename} /> : <h1 className="conv-title">{title}</h1>}
+          <div className="conv-title-row" title={workspace}>
+            {/* A new session's page has no title row, as in Claude's app; the heading stays for screen readers. */}
+            {summary ? <EditableTitle value={title} onSave={rename} /> : <h1 className={`conv-title${empty ? ' visually-hidden' : ''}`}>{title}</h1>}
+            {summary && (
+              <Menu
+                label="Session actions"
+                align="start"
+                className="header-more"
+                trigger={<MoreHorizontal size={16} />}
+                items={[
+                  { key: 'fork', label: 'Fork entire session', onSelect: () => void fork(), disabled: live },
+                  { key: 'copy-link', label: 'Copy session link', onSelect: () => copyToClipboard(sessionLink(workspace, summary.id)) },
+                  { key: 'copy-id', label: 'Copy session ID', onSelect: () => copyToClipboard(summary.id) },
+                  { key: 'compact', label: 'Compact context', onSelect: () => void compact(), disabled: live || entries.length === 0 },
+                  ...(onTemporaryChat ? [{ key: 'temporary', label: 'Temporary chat', onSelect: onTemporaryChat }] : []),
+                  'separator',
+                  { key: 'delete', label: 'Delete session', danger: true, onSelect: () => void remove(), disabled: live },
+                ]}
+              />
+            )}
           </div>
-          <div className="conv-subtitle">
-            <span className="conv-folder" title={workspace}>{folderName(workspace)}</span>
-            {summary?.parentSessionId && <span className="conv-tag">Forked</span>}
-            {goal && <GoalPill goal={goal} />}
-          </div>
+          {(summary?.parentSessionId || goal) && (
+            <div className="conv-subtitle">
+              {summary?.parentSessionId && <span className="conv-tag">Forked</span>}
+              {goal && <GoalPill goal={goal} />}
+            </div>
+          )}
         </div>
         {inTitleBar(titleSlot, <div className="conv-header-actions">
-          <div className="header-group">
-            <SessionControls settings={settings} onSettingsChange={patch => void changeSettings(patch)} locked={live || Boolean(busy)} accessLocked={Boolean(busy)} sheet={narrow} />
-          </div>
           <div className="header-group header-tools">
+          {!sessionId && onTemporaryChat && (
+            <button type="button" className="text-button header-word" onClick={onTemporaryChat} title="A chat beside this one that isn't saved">
+              Temporary chat
+            </button>
+          )}
           {sessionId && <BackgroundJobs key={`${workspace}:${sessionId}`} workspace={workspace} sessionId={sessionId} onOpenBrowser={onBrowserActivity} />}
           {context && context.limit > 0 && <ContextMeter context={context} metrics={metrics} usage={usage} />}
           {onToggleWorkbench && (
@@ -1022,22 +1047,6 @@ export function Conversation({
               count={changeCount}
               busiest={waiting ? 'you' : live ? 'working' : undefined}
               onToggle={onToggleWorkbench}
-            />
-          )}
-          {summary && (
-            <Menu
-              label="Session actions"
-              align="end"
-              className="header-more"
-              trigger={<MoreHorizontal size={16} />}
-              items={[
-                { key: 'fork', label: 'Fork entire session', onSelect: () => void fork(), disabled: live },
-                { key: 'copy-link', label: 'Copy session link', onSelect: () => copyToClipboard(sessionLink(workspace, summary.id)) },
-                { key: 'copy-id', label: 'Copy session ID', onSelect: () => copyToClipboard(summary.id) },
-                { key: 'compact', label: 'Compact context', onSelect: () => void compact(), disabled: live || entries.length === 0 },
-                'separator',
-                { key: 'delete', label: 'Delete session', danger: true, onSelect: () => void remove(), disabled: live },
-              ]}
             />
           )}
           </div>
@@ -1138,7 +1147,10 @@ export function Conversation({
             autoFocusKey={sessionId ?? 'draft'}
             resetKey={`${workspace}:${sessionId ?? 'draft'}`}
           />
-          {empty && <WelcomeStarters agentType={settings.agentType} onPick={prompt => void send(prompt)} disabled={Boolean(disabledReason)} />}
+          {/* Who the agent is and what it may do, under the text they shape (plain.md, "Composer"). */}
+          <div className="composer-under">
+            <SessionControls settings={settings} onSettingsChange={patch => void changeSettings(patch)} locked={live || Boolean(busy)} accessLocked={Boolean(busy)} sheet={narrow} />
+          </div>
           {empty && !sessionId && onOpenSession && <WelcomeRecent sessions={recentSessions} onOpen={onOpenSession} />}
         </div>
       </div>

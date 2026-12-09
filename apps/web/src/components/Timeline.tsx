@@ -1,7 +1,6 @@
 import { ChevronRight } from 'lucide-react'
 import { memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Choice, type ChoiceOption } from './Menu'
-import { turnWeather } from '../lib/weather'
 import { useCopy } from '../lib/hooks'
 import type { ProcessView } from '../lib/process-view'
 import type { Block, Entry, SubagentView, ToolView } from '../lib/timeline'
@@ -52,10 +51,11 @@ export interface TimelineSky {
  * a queue change) must not walk them again. Pass stable `actions`, `agent` and
  * `sky` objects for this to hold.
  */
-export const Timeline = memo(function Timeline({ entries, running, actions, agent, sky, outcomeFirst = false, processView = 'steps', onProcessViewChange }: {
+export const Timeline = memo(function Timeline({ entries, running, actions, outcomeFirst = false, processView = 'steps', onProcessViewChange }: {
   entries: readonly Entry[]
   running: boolean
   actions: TimelineActions
+  /** Kept for callers; replies carry no avatar or weather mark any more (plain.md, "The frame"). */
   agent?: TimelineAgent | undefined
   sky?: TimelineSky | undefined
   /** Show each turn's answer and fold its steps (project threads). */
@@ -66,8 +66,6 @@ export const Timeline = memo(function Timeline({ entries, running, actions, agen
   onProcessViewChange?: ((value: ProcessView) => void) | undefined
 }) {
   const lastAgent = findLastAgent(entries)
-  // Tracked here, not per turn: the finished turn is re-keyed when durable events reload.
-  const justFinished = useJustFinished(running)
   const lastUser = findLastUser(entries)
   return (
     <div className="timeline">
@@ -87,7 +85,7 @@ export const Timeline = memo(function Timeline({ entries, running, actions, agen
             const next = entries[index + 1]
             // A form in this turn was answered by the message after it, or still waits when nothing came after.
             const answer = next?.kind === 'user' && parseAction(next.text) ? next.text : undefined
-            return <AgentTurn key={entry.id} entry={entry} live={running && index === entries.length - 1} actions={actions} agent={agent} sky={entry.id === lastAgent ? sky : undefined} latest={entry.id === lastAgent} justFinished={entry.id === lastAgent && justFinished} outcomeFirst={outcomeFirst} processView={processView} onProcessViewChange={onProcessViewChange} answerable={!running && index === entries.length - 1} answer={answer} />
+            return <AgentTurn key={entry.id} entry={entry} live={running && index === entries.length - 1} actions={actions} latest={entry.id === lastAgent} outcomeFirst={outcomeFirst} processView={processView} onProcessViewChange={onProcessViewChange} answerable={!running && index === entries.length - 1} answer={answer} />
           }
           case 'compaction':
             return <CompactionMarker key={entry.id} summary={entry.summary} tokensBefore={entry.tokensBefore} />
@@ -324,29 +322,12 @@ function findLastAgent(entries: readonly Entry[]): string | undefined {
   return undefined
 }
 
-/** True for a few seconds after a run stops. */
-function useJustFinished(running: boolean): boolean {
-  const wasRunning = useRef(running)
-  const [fresh, setFresh] = useState(false)
-  useEffect(() => {
-    const finished = wasRunning.current && !running
-    wasRunning.current = running
-    if (!finished) return
-    setFresh(true)
-    const timer = setTimeout(() => setFresh(false), 3_200)
-    return () => clearTimeout(timer)
-  }, [running])
-  return fresh
-}
 
 const AgentTurn = memo(function AgentTurn({
   entry,
   live,
   actions,
-  agent,
-  sky,
   latest = false,
-  justFinished = false,
   outcomeFirst = false,
   processView = 'steps',
   onProcessViewChange,
@@ -356,11 +337,8 @@ const AgentTurn = memo(function AgentTurn({
   entry: Extract<Entry, { kind: 'agent' }>
   live: boolean
   actions: TimelineActions
-  agent?: TimelineAgent | undefined
-  sky?: TimelineSky | undefined
   /** The newest reply keeps its actions in view; older ones show them on hover. */
   latest?: boolean
-  justFinished?: boolean
   outcomeFirst?: boolean
   /** While the turn streams: every step, or one progress line (see `Timeline`). */
   processView?: ProcessView
@@ -370,9 +348,6 @@ const AgentTurn = memo(function AgentTurn({
   /** The user message right after this turn, when it answered one of its forms. */
   answer?: string | undefined
 }) {
-  const weather = sky || live || justFinished || entry.status === 'error'
-    ? turnWeather(entry, { live, justFinished, ...(sky?.waiting ? { waiting: true } : {}), ...(sky?.contextRatio !== undefined ? { contextRatio: sky.contextRatio } : {}) })
-    : undefined
   // Sent files and forms are part of the answer, not steps: they show under it.
   const replies = replyItems(entry.blocks)
   const shown = replies.length ? { ...entry, blocks: entry.blocks.filter(block => !(block.kind === 'tool' && isReplyTool(block.tool))) } : entry
@@ -417,17 +392,6 @@ const AgentTurn = memo(function AgentTurn({
 
   return (
     <div className={`agent-turn turn${live ? ' is-live' : ''}${latest ? ' is-latest' : ''}`}>
-      {/* The umbrella disc says who is speaking, once per turn; a subagent's transcript wears its own avatar. */}
-      <div className="agent-avatar turn-disc" aria-hidden>
-        <AgentAvatar
-          id={agent?.id ?? 'main'}
-          role={agent ? agent.role ?? 'agent' : 'coordinator'}
-          size={26}
-          live={live}
-          weather={weather === 'clear' && !live ? undefined : weather}
-          {...(agent?.role === 'coordinator' || !agent ? { title: 'Agent' } : {})}
-        />
-      </div>
       <div className="agent-body">
         {presentation.process.length > 0 && (
           <div className={`tool-group process${processOpen ? ' open' : ''}${live ? ' is-live' : ''}`}>

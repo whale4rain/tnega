@@ -81,16 +81,15 @@ label,
     font-size: 16px;
   }
 
-  /* Chat is the whole screen: the panel fills the width, its top corners round against the
-     ground and its bottom runs to the screen edge. */
+  /* Chat is the whole screen, flush to every edge (plain.md, "The frame"); only the safe area is kept. */
   .app > main,
   .app.sidebar-closed > main {
-    margin: calc(var(--panel-gap) + env(safe-area-inset-top)) 0 0;
-    border-radius: 26px 26px 0 0;
+    margin: env(safe-area-inset-top) 0 0;
+    border-left: 0;
   }
 
-  /* Header (52): the sidebar button, the title, then one button each for the run settings, the
-     Workbench and the rest. Nothing else; the folder chip gives way. */
+  /* Header (52): the sidebar button, the title and its menu, then the Workbench. The session's
+     settings are one Session button under the composer. */
   .conv-header {
     height: 52px;
     gap: 2px;
@@ -192,7 +191,8 @@ label,
     min-height: 0;
   }
 
-  [data-keyboard="open"] .conversation.is-welcome .welcome-starters,
+  /* The session's settings step aside while you type, so the composer sits on the keys. */
+  [data-keyboard="open"] .composer-under,
   [data-keyboard="open"] .conversation.is-welcome .welcome-recent {
     display: none;
   }
@@ -228,7 +228,7 @@ label,
   }
 
   /* Welcome: tighter hero and recent spacing so the composition fits a phone without pushing the
-     hero off-screen, and starters wrap cleanly instead of clipping at the right edge. */
+     hero off-screen, and recent sessions stack. */
   .conversation.is-welcome .conv-scroll > .conv-column {
     padding-bottom: 16px;
   }
@@ -245,25 +245,23 @@ label,
   }
 
   .welcome-greeting {
-    margin-top: 14px;
+    gap: 10px;
     font-size: var(--text-2xl);
   }
 
-  .welcome-starters {
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 8px;
-    margin: 14px 0 0;
-    padding: 0;
-  }
-
-  .welcome-starter {
-    flex: none;
-    height: 40px;
-  }
-
+  /* Recent sessions: one card per row, shorter. */
   .welcome-recent {
     margin-top: 24px;
+  }
+
+  .welcome-recent-cards {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .welcome-recent-row {
+    min-height: 0;
+    gap: 6px;
   }
 
   /* Notices: the sentence takes the row beside its disc and close; the action drops under it

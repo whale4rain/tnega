@@ -77,7 +77,9 @@ function Popover({ open, popover, side, align, className, role, label, onKeyDown
   if (!sheet) return list
   return createPortal(
     <div className="menu-sheet-layer">
-      <div className="menu-sheet-scrim" onPointerDown={event => { event.preventDefault(); onClose() }} />
+      {/* Closes on the click, not the press: closing on the press took the scrim away under the finger,
+          and the tap's click then landed on whatever was beneath it (a link in the transcript). */}
+      <div className="menu-sheet-scrim" onPointerDown={event => event.preventDefault()} onClick={onClose} />
       {list}
     </div>,
     document.body,

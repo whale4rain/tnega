@@ -165,7 +165,7 @@ export const Composer = memo(function Composer({
 
 /**
  * Session-level settings that rarely change during a conversation: who the agent is and
- * what it may do. They live in the conversation header, out of the composer's way.
+ * what it may do. They sit in a quiet row under the composer (plain.md, "Composer").
  */
 export function SessionControls({
   settings,
@@ -217,8 +217,8 @@ export function SessionControls({
         options={AGENT_OPTIONS}
         onChange={agentType => onSettingsChange({ agentType })}
         disabled={locked}
-        side="bottom"
-        align="end"
+        side="top"
+        align="start"
         plain
       />
       <Choice
@@ -227,8 +227,8 @@ export function SessionControls({
         options={PERMISSION_OPTIONS}
         onChange={permission => onSettingsChange({ permission })}
         disabled={accessLocked}
-        side="bottom"
-        align="end"
+        side="top"
+        align="start"
         plain
       />
       <Choice
@@ -237,8 +237,8 @@ export function SessionControls({
         options={APPROVAL_OPTIONS.map(option => ({ ...option, short: APPROVAL_SHORT[option.value] }))}
         onChange={approvalMode => onSettingsChange({ approvalMode })}
         disabled={accessLocked}
-        side="bottom"
-        align="end"
+        side="top"
+        align="start"
         plain
       />
     </div>

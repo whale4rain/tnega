@@ -80,7 +80,7 @@ export function BoardPanel({
   }
 
   return (
-    <div className="wb-view board" aria-label="Board">
+    <div className="wb-view board" aria-label="Threads">
       <div className="wb-card wb-flow wb-scroll board-scroll">
         <header className="board-head">
           <h2 className="board-title">{state.project.name}</h2>

@@ -5,34 +5,6 @@ import { BRAND_CLOUD, BRAND_CLOUD_CUTS } from '../lib/avatar'
 import { recentSessions, welcomeGreeting } from '../lib/welcome'
 import { StatusWord, type StatusKind } from './StatusWord'
 
-interface Starter {
-  title: string
-  prompt: string
-}
-
-const CODING_STARTERS: Starter[] = [
-  { title: 'Map the codebase', prompt: 'Give me a tour of this codebase: the main modules, how they fit together, and where to start reading.' },
-  { title: 'Hunt a bug', prompt: 'Look for likely bugs or edge cases that are not handled in this project, and explain the most important ones.' },
-  { title: 'Strengthen tests', prompt: 'Find the parts of this project with the weakest test coverage and propose focused tests for them.' },
-  { title: 'Review recent work', prompt: 'Review the most recent changes in this workspace and point out anything risky or unclear.' },
-]
-
-const WORK_STARTERS: Starter[] = [
-  { title: 'Summarize data', prompt: 'Find the CSV or Excel files in this workspace and build a summary workbook with totals by category, using formulas.' },
-  { title: 'Write a report', prompt: 'Read the documents in this workspace and write a concise report as a Word document.' },
-  { title: 'Build a deck', prompt: 'Turn the main findings in this workspace into a short slide deck of five to seven slides.' },
-  { title: 'Tidy a table', prompt: 'Find messy tabular data in this workspace, clean it up, and save a tidy Excel workbook next to it.' },
-]
-
-const GENERAL_STARTERS: Starter[] = [
-  { title: 'Explore this folder', prompt: 'Look around this workspace and summarize what is in it.' },
-  { title: 'Draft a README', prompt: 'Draft a friendly README for this folder based on what it contains.' },
-  { title: 'Brainstorm', prompt: 'Suggest five practical improvements to the contents of this workspace, most valuable first.' },
-  { title: 'Explain a concept', prompt: 'Explain how an AI agent uses tools, step by step, with a small concrete example.' },
-]
-
-const STARTERS: Record<AgentType, Starter[]> = { coding: CODING_STARTERS, work: WORK_STARTERS, general: GENERAL_STARTERS }
-
 /** Stagger for the welcome's entrance: each piece arrives a beat after the one above it. */
 function beat(index: number): CSSProperties {
   return { animationDelay: `${index * 70}ms` }
@@ -61,37 +33,36 @@ export function WelcomeUmbrella() {
   )
 }
 
-/** The top of an empty session: the umbrella and one line of greeting. */
+/** The brand cloud alone, small and still, to sit in a line of text. */
+function WelcomeMark() {
+  const mask = `welcome-mark-${useId().replace(/:/g, '')}`
+  return (
+    <svg className="welcome-mark" viewBox="0 0 64 64" focusable="false" aria-hidden>
+      <defs>
+        <mask id={mask}>
+          <path d={BRAND_CLOUD} fill="white" />
+          {BRAND_CLOUD_CUTS.ys.map(y => (
+            <rect key={y} x="0" y={y} width="64" height={BRAND_CLOUD_CUTS.height} fill="black" />
+          ))}
+        </mask>
+      </defs>
+      <rect className="welcome-mark-body" width="64" height="64" mask={`url(#${mask})`} />
+    </svg>
+  )
+}
+
+/**
+ * The top of an empty session, as Claude's app greets you (plain.md, "Chat column"): the mark and
+ * one line of greeting in the serif, in a single tone, right above the composer.
+ */
 export function WelcomeHero({ agentType, now = new Date() }: { agentType: AgentType; now?: Date }) {
   const { hello, ask } = welcomeGreeting(now.getHours(), agentType)
   return (
     <div className="welcome-hero">
-      <div className="welcome-beat" style={beat(0)}><WelcomeUmbrella /></div>
-      <h2 className="welcome-greeting welcome-beat" style={beat(1)}>
-        <span>{hello}</span> <span className="welcome-ask">{ask}</span>
+      <h2 className="welcome-greeting welcome-beat" style={beat(0)}>
+        <WelcomeMark />
+        <span>{hello} {ask}</span>
       </h2>
-    </div>
-  )
-}
-
-/** Ready-made first messages, under the composer of an empty session: one quiet row of words, no icons (plain.md). */
-export function WelcomeStarters({ agentType, onPick, disabled }: { agentType: AgentType; onPick: (prompt: string) => void; disabled: boolean }) {
-  return (
-    <div className="welcome-starters" role="group" aria-label="Ways to start">
-      {STARTERS[agentType].map((starter, index) => (
-        <button
-          key={starter.title}
-          type="button"
-          className="welcome-starter welcome-beat"
-          style={beat(3 + index)}
-          disabled={disabled}
-          title={starter.prompt}
-          aria-label={starter.title}
-          onClick={() => onPick(starter.prompt)}
-        >
-          {starter.title}
-        </button>
-      ))}
     </div>
   )
 }
@@ -104,15 +75,17 @@ function recentState(session: SessionSummary, when: string): { kind: StatusKind;
 }
 
 /**
- * The last few sessions in this folder, one row each: one waiting on you rises to the top and says
- * "Your turn"; a running one says "Working"; the rest say when. Nothing when there are none.
+ * Recent sessions, under the composer: three cards side by side, as Claude's app shows recent
+ * work. Each is the title, then at its foot a status word or when it last moved. One waiting on
+ * you comes first and says "Your turn". Nothing when there are none.
  */
 export function WelcomeRecent({ sessions, onOpen, now = Date.now() }: { sessions: readonly SessionSummary[]; onOpen: (id: string) => void; now?: number }) {
   const recent = recentSessions(sessions)
   if (recent.length === 0) return null
   return (
-    <section className="welcome-recent welcome-beat" style={beat(8)} aria-labelledby="welcome-recent-label">
-      <h3 id="welcome-recent-label" className="welcome-recent-label">Pick up where you left off</h3>
+    <section className="welcome-recent welcome-beat" style={beat(2)} aria-labelledby="welcome-recent-label">
+      <h3 id="welcome-recent-label" className="welcome-recent-label">Recent sessions</h3>
+      <div className="welcome-recent-cards">
       {recent.map(session => {
         const title = session.title || 'Untitled session'
         const when = relativeTime(session.updatedAt, now)
@@ -132,6 +105,7 @@ export function WelcomeRecent({ sessions, onOpen, now = Date.now() }: { sessions
           </button>
         )
       })}
+      </div>
     </section>
   )
 }

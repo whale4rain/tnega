@@ -46,7 +46,7 @@ function renderSidebar(overrides: Partial<Parameters<typeof Sidebar>[0]> = {}) {
   return { props, view: render(createElement(Sidebar, props)) }
 }
 
-it('pins every project above workspace groups ordered by their latest session', async () => {
+it('pins every project, lists every session in Recents newest first, and keeps folders closed until opened', async () => {
   vi.spyOn(api, 'sessions').mockResolvedValue({ sessions: [session('b1', '/b', 5)] })
   vi.spyOn(projectApi, 'list').mockResolvedValue({ projects: [project('pb', 9)] })
   const { props, view } = renderSidebar()
@@ -61,9 +61,18 @@ it('pins every project above workspace groups ordered by their latest session', 
   expect(pinned.querySelector('.session-dot')).toBeNull()
   expect(pinned.querySelector('.project-icon')).toBeNull()
   expect(pinned.querySelectorAll('.status-word')).toHaveLength(0)
-  // The workspace with the newest session comes first; groups hold sessions only.
-  const groups = view.container.querySelectorAll('.workspace-group')
+
+  // Recents holds every folder's sessions in one list, newest first.
+  const recents = view.getByRole('region', { name: 'Recents' })
+  await waitFor(() => expect([...recents.querySelectorAll('.session-title > span:last-child')].map(node => node.textContent))
+    .toEqual(['Session b1', 'Session a1', 'Session a2']))
+
+  // Folders are closed rows, the one with the newest session first, until opened.
+  const folders = view.getByRole('region', { name: 'Folders' })
+  const groups = folders.querySelectorAll('.workspace-group')
   expect([...groups].map(group => group.querySelector('.workspace-name')?.textContent)).toEqual(['b', 'a'])
+  expect(folders.querySelectorAll('.session-item')).toHaveLength(0)
+  fireEvent.click(view.getByRole('button', { name: 'a', expanded: false }))
   expect([...groups[1]!.querySelectorAll('.session-title > span:last-child')].map(node => node.textContent))
     .toEqual(['Session a1', 'Session a2'])
 
@@ -88,7 +97,7 @@ it('starts a new session in the default folder and names it plainly', () => {
   expect(view.queryByRole('menuitem', { name: 'Remove from list' })).toBeNull()
 })
 
-it('remembers collapsed workspaces and keeps archived projects behind "archived"', async () => {
+it('remembers opened folders and folded sections, and keeps archived projects behind "archived"', async () => {
   vi.spyOn(api, 'sessions').mockResolvedValue({ sessions: [] })
   vi.spyOn(projectApi, 'list').mockResolvedValue({ projects: [] })
   const { view } = renderSidebar({ projects: [project('live', 2), project('old', 1, true)] })
@@ -97,12 +106,14 @@ it('remembers collapsed workspaces and keeps archived projects behind "archived"
   fireEvent.click(view.getByText('1 archived'))
   expect(view.getByText('Project old')).toBeTruthy()
 
-  const toggle = view.getAllByRole('button', { expanded: true }).find(button => button.textContent === 'b')!
-  fireEvent.click(toggle)
-  expect(JSON.parse(localStorage.getItem('tnega.sidebar.collapsed') ?? '[]')).toEqual(['/b'])
+  fireEvent.click(view.getByRole('button', { name: 'b', expanded: false }))
+  expect(JSON.parse(localStorage.getItem('tnega.sidebar.opened') ?? '[]')).toEqual(['/b'])
+  fireEvent.click(view.getByRole('button', { name: 'Recents', expanded: true }))
+  expect(view.queryByText('Session a1')).toBeNull()
   cleanup()
   const again = renderSidebar().view
-  expect(again.getAllByRole('button', { expanded: false }).map(button => button.textContent)).toContain('b')
+  expect(again.getByRole('button', { name: 'b', expanded: true })).toBeTruthy()
+  expect(again.getByRole('button', { name: 'Recents', expanded: false })).toBeTruthy()
 })
 
 it('collapses Pinned, shows a few projects before "more", and archives or deletes from the row menu', async () => {
@@ -179,21 +190,21 @@ it('keeps showing a workspace\'s lists while the app loads them after a switch',
   expect(view.getByText('Session b1')).toBeTruthy()
 })
 
-it('starts with one New session pill; the + holds New project, Temporary chat and Open a folder', () => {
+it('starts from three rows like Claude\'s sidebar: New session, Search and Projects; folders open from their own list', () => {
   vi.spyOn(api, 'sessions').mockResolvedValue({ sessions: [] })
   vi.spyOn(projectApi, 'list').mockResolvedValue({ projects: [] })
-  const onTemporaryChat = vi.fn()
-  const { props, view } = renderSidebar({ workspaces: ['/a', '/scratch'], defaultWorkspace: '/scratch', onTemporaryChat })
-  expect(view.queryByRole('button', { name: 'New project' })).toBeNull()
-  fireEvent.click(view.getByRole('button', { name: 'More ways to start' }))
-  fireEvent.click(view.getByRole('menuitem', { name: /New project/ }))
-  expect(props.onNewProject).toHaveBeenCalledWith('/a')
-  fireEvent.click(view.getByRole('button', { name: 'More ways to start' }))
-  fireEvent.click(view.getByRole('menuitem', { name: /Temporary chat/ }))
-  expect(onTemporaryChat).toHaveBeenCalled()
-  fireEvent.click(view.getByRole('button', { name: 'More ways to start' }))
-  fireEvent.click(view.getByRole('menuitem', { name: /Open a folder/ }))
+  const onOpenProjects = vi.fn()
+  const { props, view } = renderSidebar({ workspaces: ['/a', '/scratch'], defaultWorkspace: '/scratch', onOpenProjects })
+  const start = view.getByRole('navigation', { name: 'Start' })
+  expect([...start.querySelectorAll('.nav-row')].map(row => row.textContent?.replace(/(Ctrl\+|⌘)K$/, ''))).toEqual(['New session', '', 'Projects'])
+  expect(view.getByRole('textbox', { name: 'Search sessions and projects' }).getAttribute('placeholder')).toBe('Search')
+  fireEvent.click(view.getByRole('button', { name: 'Projects' }))
+  expect(onOpenProjects).toHaveBeenCalled()
+  fireEvent.click(view.getByRole('button', { name: 'Open a folder…' }))
   expect(props.onAddWorkspace).toHaveBeenCalled()
+  fireEvent.click(view.getByRole('button', { name: 'a options' }))
+  fireEvent.click(view.getByRole('menuitem', { name: 'New project' }))
+  expect(props.onNewProject).toHaveBeenCalledWith('/a')
   fireEvent.click(view.getByRole('button', { name: 'New session' }))
   expect(props.onNewSession).toHaveBeenCalledWith('/scratch')
 })
@@ -419,5 +430,6 @@ it('says a server is away instead of showing its group as empty', async () => {
     projects: [],
     sources: [{ server: { id: 's1', label: 'Lab', url: 'https://lab.example', signIn: true, signedIn: true }, state: 'away', workspaces: [remote] }],
   })
+  fireEvent.click(await view.findByRole('button', { name: 'ada on Lab, offline' }))
   expect(await view.findByText("Can't reach Lab right now.")).toBeTruthy()
 })

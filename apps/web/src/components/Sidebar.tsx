@@ -1,4 +1,4 @@
-import { Check, ChevronRight, MoreHorizontal, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, FolderKanban, MoreHorizontal, Search, SquarePen, X } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { useMediaQuery } from '../lib/panels'
 import { useSwipeClose } from '../lib/swipe'
@@ -21,9 +21,16 @@ import { sourceOf, stateText, type ServerSource } from '../lib/servers'
 const MOD = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'
 const VISIBLE_SESSIONS = 8
 const VISIBLE_PROJECTS = 8
+/** Rows in Recents before "Show more". */
+const VISIBLE_RECENTS = 12
+/** Sections the person folded: Pinned, Folders and Recents (open by default). */
 const COLLAPSED_KEY = 'tnega.sidebar.collapsed'
-/** Pinned's entry in the collapsed set; no workspace path starts with a NUL. */
+/** Folder sections the person opened (closed by default, plain.md "The frame"). */
+const OPENED_KEY = 'tnega.sidebar.opened'
+/** Pinned's, Recents' and Folders' entries in the collapsed set; no workspace path starts with a NUL. */
 const PINNED_KEY = '\0pinned'
+const RECENTS_KEY = '\0recents'
+const FOLDERS_KEY = '\0folders'
 /** Message search starts at this many characters; titles filter from the first. */
 const SEARCH_MIN = 2
 /** Coming back to the window refreshes the lists at most this often. */
@@ -43,9 +50,9 @@ interface WorkspaceLists {
   loading: boolean
 }
 
-function readCollapsed(): Set<string> {
+function readSet(key: string): Set<string> {
   try {
-    const stored: unknown = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]')
+    const stored: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
     return new Set(Array.isArray(stored) ? stored.filter((item): item is string => typeof item === 'string') : [])
   } catch {
     return new Set()
@@ -53,21 +60,23 @@ function readCollapsed(): Set<string> {
 }
 
 /**
- * The sidebar has two parts: Pinned, every project from every workspace, and
- * below it one collapsible group of sessions per workspace, the most recently
- * active workspace first. Both collapse and show a few rows before "N more".
- * A session row is a status light and a title; a project row is a project icon, its
- * name, and at the end its status light and pull request mark when it has
- * them. Times and workspaces are in the tooltip.
+ * The sidebar, laid out like Claude's app (plain.md, "The frame"): the brand row; three
+ * navigation rows (New session, Search, Projects); then the
+ * sections: Your turn (anything that waits on you), Pinned (every project from every
+ * folder), Folders (one section per folder, closed until opened, with its own menu), and
+ * Recents (every session from every folder, newest first). Settings and Light / Dark sit in
+ * the footer.
  *
  * The current workspace's lists come from the app (they stay live) once they
  * have loaded for it; the others, and the current one until then, come from
  * the sidebar's own copy, so moving to another workspace never blanks a list.
  * Opening the sidebar and coming back to the window refresh every list.
  *
- * Search filters titles at once and, from two characters, also finds sessions
- * by what was said in them; those rows show the matching line. "Select" turns
- * the session lights into checkboxes for deleting several sessions at once.
+ * Search is the Search row itself: typing filters titles at once and, from two
+ * characters, also finds sessions by what was said in them; those rows show the
+ * matching line. While searching, Recents holds every match and the folder
+ * sections step aside. "Select" turns rows into checkboxes for deleting several
+ * sessions at once.
  */
 export function Sidebar({
   workspaces,
@@ -87,7 +96,6 @@ export function Sidebar({
   onSelectProject,
   onNewSession,
   onNewProject,
-  onTemporaryChat,
   onForkSession,
   onDeleteSession,
   onDeleteSessions,
@@ -99,6 +107,7 @@ export function Sidebar({
   theme,
   onThemeChange,
   onCollapse,
+  onOpenProjects,
   updates,
   open = true,
   sources = [],
@@ -123,8 +132,6 @@ export function Sidebar({
   onSelectProject: (workspace: string, id: string) => void
   onNewSession: (workspace: string) => void
   onNewProject: (workspace: string) => void
-  /** Open the temporary chat beside the open view; absent where there is none. */
-  onTemporaryChat?: (() => void) | undefined
   onForkSession: (workspace: string, id: string) => void
   /** Resolves true when the session was deleted. */
   onDeleteSession: (workspace: string, session: SessionSummary) => Promise<boolean>
@@ -142,6 +149,8 @@ export function Sidebar({
   theme: ThemePreference
   onThemeChange: (theme: ThemePreference) => void
   onCollapse: () => void
+  /** Opens the Projects page; the Projects row is left out without it. */
+  onOpenProjects?: (() => void) | undefined
   /** Desktop self-update; absent in the browser. */
   updates?: DesktopUpdates | undefined
   /**
@@ -155,19 +164,24 @@ export function Sidebar({
   onOpenServers?: () => void
 }) {
   const [query, setQuery] = useState('')
-  const [collapsed, setCollapsed] = useState(readCollapsed)
+  const [collapsed, setCollapsed] = useState(() => readSet(COLLAPSED_KEY))
+  const [opened, setOpened] = useState(() => readSet(OPENED_KEY))
   const [others, setOthers] = useState<Record<string, WorkspaceLists>>({})
   const searchBox = useRef<HTMLInputElement>(null)
 
-  const toggle = (path: string) => setCollapsed(current => {
+  const flip = (key: string, storage: string, set: typeof setCollapsed) => set(current => {
     const next = new Set(current)
-    if (next.has(path)) next.delete(path)
-    else next.add(path)
+    if (next.has(key)) next.delete(key)
+    else next.add(key)
     try {
-      localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]))
+      localStorage.setItem(storage, JSON.stringify([...next]))
     } catch { /* storage is optional */ }
     return next
   })
+  /** Folds Pinned or Recents. */
+  const toggle = (key: string) => flip(key, COLLAPSED_KEY, setCollapsed)
+  /** Opens or closes a folder's section. */
+  const toggleFolder = (path: string) => flip(path, OPENED_KEY, setOpened)
 
   const load = (path: string) => {
     setOthers(current => ({ ...current, [path]: { sessions: current[path]?.sessions ?? [], projects: current[path]?.projects ?? [], loading: true } }))
@@ -283,15 +297,19 @@ export function Sidebar({
     setPicked(first ? new Map([[pickKey(first.path, first.session.id), first]]) : new Map())
     setAnchor(first ? pickKey(first.path, first.session.id) : undefined)
   }
-  /** Toggles one session; with `range` (the group's rows in order) it picks everything from the last pick to it. */
-  const pick = (path: string, session: SessionSummary, range?: SessionSummary[]) => {
+  /**
+   * Toggles one session; with `range` (the rows in order, from any folders) it picks everything from
+   * the last pick to it. A folder's own list passes bare sessions, which are in `path`.
+   */
+  const pick = (path: string, session: SessionSummary, range?: ReadonlyArray<SessionSummary | PickedSession>) => {
     const key = pickKey(path, session.id)
+    const rows = range?.map(item => 'session' in item ? item : { path, session: item })
     setPicked(current => {
       const next = new Map(current)
-      const from = range && anchor ? range.findIndex(item => pickKey(path, item.id) === anchor) : -1
-      if (range && from >= 0) {
-        const to = range.findIndex(item => item.id === session.id)
-        for (const item of range.slice(Math.min(from, to), Math.max(from, to) + 1)) next.set(pickKey(path, item.id), { path, session: item })
+      const from = rows && anchor ? rows.findIndex(item => pickKey(item.path, item.session.id) === anchor) : -1
+      if (rows && from >= 0) {
+        const to = rows.findIndex(item => pickKey(item.path, item.session.id) === key)
+        for (const item of rows.slice(Math.min(from, to), Math.max(from, to) + 1)) next.set(pickKey(item.path, item.session.id), item)
       } else if (next.has(key)) next.delete(key)
       else next.set(key, { path, session })
       return next
@@ -369,6 +387,31 @@ export function Sidebar({
     .sort((a, b) => b.at - a.at || a.index - b.index)
     .map(item => item.path)
 
+  // Recents: every session from every folder that is not in Your turn, newest first (plain.md, "The frame").
+  const [allRecents, setAllRecents] = useState(false)
+  const recents = workspaces
+    .flatMap(path => {
+      const snippets = snippetsFor(path)
+      return listsFor(path).sessions
+        .filter(session => !session.waiting && (matchesTitle(session, q) || Boolean(snippets?.has(session.id))))
+        .map(session => ({ path, session, snippet: q && !matchesTitle(session, q) ? snippets?.get(session.id) : undefined }))
+    })
+    .sort((a, b) => b.session.updatedAt - a.session.updatedAt)
+  const isOpenSession = (path: string, id: string) => path === workspace && mode === 'sessions' && id === selectedId
+  // A few rows, then "Show more"; the open session is always in view.
+  const openRecent = recents.findIndex(({ path, session }) => isOpenSession(path, session.id))
+  const recentLimit = allRecents || q ? recents.length : Math.max(VISIBLE_RECENTS, openRecent + 1)
+  const hiddenRecents = recents.length - recentLimit
+  const recentsOpen = !collapsed.has(RECENTS_KEY) || Boolean(q)
+  const foldersOpen = !collapsed.has(FOLDERS_KEY)
+  const recentsLoading = workspace !== undefined && listsFor(workspace).loading && recents.length === 0
+  const clickRecent = (event: MouseEvent, path: string, session: SessionSummary) => {
+    if (selecting) pick(path, session, event.shiftKey ? recents.slice(0, recentLimit) : undefined)
+    // Ctrl or Cmd + click starts a selection with this row, as in a file list.
+    else if ((event.ctrlKey || event.metaKey) && onDeleteSessions) startSelecting({ path, session })
+    else onSelectSession(path, session.id)
+  }
+
   // Whether the search found anything at all, to say so when it didn't.
   const anyMatch = shownPinned.length > 0 || yourTurn > 0 || workspaces.some(path => {
     const snippets = snippetsFor(path)
@@ -381,7 +424,7 @@ export function Sidebar({
 
   // The list ends on a hard line under the footer: fade it out instead. The top
   // edge keeps its hard cut because the group labels stick to it while scrolling.
-  const sessionList = useRef<HTMLElement>(null)
+  const sessionList = useRef<HTMLDivElement>(null)
   useScrollFade(sessionList, 'bottom')
 
   // On a phone the sidebar is a sheet from the left: swipe it back to close (lib/swipe.ts).
@@ -402,40 +445,41 @@ export function Sidebar({
         </span>
       </div>
 
-      <div className="sidebar-start">
-        <button type="button" className="sidebar-new" onClick={() => { if (newTarget) onNewSession(newSessionTarget ?? newTarget) }} disabled={!newTarget} title="New session (Ctrl+Shift+O)">
-          <span>New session</span>
+      <nav className="sidebar-nav" aria-label="Start">
+        <button type="button" className="nav-row" onClick={() => { if (newTarget) onNewSession(newSessionTarget ?? newTarget) }} disabled={!newTarget} title="New session (Ctrl+Shift+O)">
+          <SquarePen size={16} strokeWidth={1.75} aria-hidden />
+          <span className="nav-row-label">New session</span>
         </button>
-        <Menu
-          label="More ways to start"
-          align="end"
-          className="sidebar-plus text-button"
-          trigger="More"
-          items={[
-            { key: 'project', label: 'New project', disabled: !newTarget, onSelect: () => { if (newTarget) onNewProject(newTarget) } },
-            ...(onTemporaryChat ? [{ key: 'temporary', label: 'Temporary chat', onSelect: onTemporaryChat }] : []),
-            'separator' as const,
-            { key: 'folder', label: 'Open a folder…', onSelect: onAddWorkspace },
-          ]}
-        />
-      </div>
+        <label className={`nav-row nav-search${query ? ' has-query' : ''}`}>
+          <Search size={16} strokeWidth={1.75} aria-hidden />
+          <input
+            ref={searchBox}
+            value={query}
+            onChange={event => setQuery(event.target.value)}
+            onKeyDown={event => {
+              if (event.key !== 'Escape') return
+              event.preventDefault()
+              if (query) setQuery('')
+              else event.currentTarget.blur()
+            }}
+            placeholder="Search"
+            aria-label="Search sessions and projects"
+            title="Search titles and messages"
+          />
+          {query
+            ? <button type="button" className="icon-button tiny" aria-label="Clear search" onClick={() => setQuery('')}><X size={12} /></button>
+            : <kbd className="sidebar-search-key" aria-hidden>{MOD}K</kbd>}
+        </label>
+        {onOpenProjects && (
+          <button type="button" className={`nav-row${mode === 'projects' && !selectedProjectId ? ' active' : ''}`} onClick={onOpenProjects}
+            aria-current={mode === 'projects' && !selectedProjectId ? 'page' : undefined} title="Every project, and New project">
+            <FolderKanban size={16} strokeWidth={1.75} aria-hidden />
+            <span className="nav-row-label">Projects</span>
+          </button>
+        )}
+      </nav>
 
-      <label className="sidebar-search">
-        <input
-          ref={searchBox}
-          value={query}
-          onChange={event => setQuery(event.target.value)}
-          onKeyDown={event => { if (event.key === 'Escape' && query) { event.preventDefault(); setQuery('') } }}
-          placeholder="Search"
-          aria-label="Search sessions and projects"
-          title="Search titles and messages"
-        />
-        {query
-          ? <button type="button" className="icon-button tiny" aria-label="Clear search" onClick={() => setQuery('')}><X size={12} /></button>
-          : <kbd className="sidebar-search-key" aria-hidden>{MOD}K</kbd>}
-      </label>
-
-      <nav className="session-list workspace-tree scroll-fade" ref={sessionList}>
+      <div className="session-list workspace-tree scroll-fade" ref={sessionList}>
         {yourTurn > 0 && (
           <section className="sidebar-section your-turn" aria-label="Your turn">
             <h2 className="sidebar-group-head">Your turn <span className="count">{yourTurn}</span></h2>
@@ -456,7 +500,7 @@ export function Sidebar({
                 key={`${path}\0${session.id}`}
                 session={session}
                 path={path}
-                active={path === workspace && mode === 'sessions' && session.id === selectedId}
+                active={isOpenSession(path, session.id)}
                 query={q}
                 snippet={snippet}
                 waited={waitedFor(session.updatedAt)}
@@ -469,12 +513,7 @@ export function Sidebar({
         )}
         {shownPinned.length > 0 && (
           <section className={`sidebar-section${pinnedOpen ? ' open' : ''}`} aria-label="Pinned">
-            <div className="workspace-head">
-              <button type="button" className="workspace-toggle" onClick={() => toggle(PINNED_KEY)} aria-expanded={pinnedOpen}>
-                <ChevronRight size={12} className="workspace-chevron" aria-hidden />
-                <span className="workspace-name">Pinned</span>
-              </button>
-            </div>
+            <SectionHead label="Pinned" open={pinnedOpen} onToggle={() => toggle(PINNED_KEY)} />
             {pinnedOpen && visiblePinned.map(({ path, project }) => (
               <ProjectRow
                 key={`${path}\0${project.id}`}
@@ -499,48 +538,89 @@ export function Sidebar({
             )}
           </section>
         )}
-        {workspaces.length === 0 && <p className="sidebar-empty">Open a folder to start working in it.</p>}
-        {ordered.map(path => (
-          <WorkspaceGroup
-            key={path}
-            path={path}
-            label={path === defaultWorkspace ? 'No folder' : undefined}
-            server={sourceOf(sources, path)}
-            removable={path !== defaultWorkspace && !sourceOf(sources, path)}
-            current={path === workspace}
-            open={!collapsed.has(path) || Boolean(q)}
-            lists={listsFor(path)}
-            query={q}
-            snippets={snippetsFor(path)}
-            selecting={selecting}
-            isPicked={id => picked.has(pickKey(path, id))}
-            onPick={(session, range) => pick(path, session, range)}
-            onPickAll={sessions => pickAll(path, sessions)}
-            onStartSelecting={onDeleteSessions ? session => startSelecting(session ? { path, session } : undefined) : undefined}
-            selectedSession={path === workspace && mode === 'sessions' ? selectedId : undefined}
-            onToggle={() => toggle(path)}
-            onSelectSession={id => onSelectSession(path, id)}
-            onNewSession={() => onNewSession(path)}
-            onNewProject={() => onNewProject(path)}
-            onFork={id => onForkSession(path, id)}
-            onDelete={session => void onDeleteSession(path, session).then(deleted => {
-              if (deleted && path !== workspace) load(path)
+        {/* Folders step aside while searching: Recents holds every match. */}
+        {!q && (
+          <section className={`sidebar-section sidebar-folders${foldersOpen ? ' open' : ''}`} aria-label="Folders">
+            <SectionHead label="Folders" open={foldersOpen} onToggle={() => toggle(FOLDERS_KEY)} />
+            {foldersOpen && (<>
+            {workspaces.length === 0 && <p className="sidebar-empty">Open a folder to start working in it.</p>}
+            {ordered.map(path => (
+              <WorkspaceGroup
+                key={path}
+                path={path}
+                label={path === defaultWorkspace ? 'No folder' : undefined}
+                server={sourceOf(sources, path)}
+                removable={path !== defaultWorkspace && !sourceOf(sources, path)}
+                current={path === workspace}
+                open={opened.has(path)}
+                lists={listsFor(path)}
+                query={q}
+                snippets={snippetsFor(path)}
+                selecting={selecting}
+                isPicked={id => picked.has(pickKey(path, id))}
+                onPick={(session, range) => pick(path, session, range)}
+                onPickAll={sessions => pickAll(path, sessions)}
+                onStartSelecting={onDeleteSessions ? session => startSelecting(session ? { path, session } : undefined) : undefined}
+                selectedSession={path === workspace && mode === 'sessions' ? selectedId : undefined}
+                onToggle={() => toggleFolder(path)}
+                onSelectSession={id => onSelectSession(path, id)}
+                onNewSession={() => onNewSession(path)}
+                onNewProject={() => onNewProject(path)}
+                onFork={id => onForkSession(path, id)}
+                onDelete={session => void onDeleteSession(path, session).then(deleted => {
+                  if (deleted && path !== workspace) load(path)
+                })}
+                onRemove={() => onRemoveWorkspace(path)}
+              />
+            ))}
+            {sources.filter(source => source.workspaces.length === 0 && source.state !== 'ready').map(source => (
+              <div key={source.server.id} className="server-note" title={source.error ?? source.server.url}>
+                <span className="server-note-name">{source.server.label}</span>
+                <span className="server-note-state">{stateText(source.state)}</span>
+                {source.state === 'signed-out' && onOpenServers && (
+                  <button type="button" className="button ghost small" aria-label={`Sign in to ${source.server.label}`} onClick={onOpenServers}>Sign in</button>
+                )}
+              </div>
+            ))}
+            <button type="button" className="workspace-more folder-add" onClick={onAddWorkspace}>Open a folder…</button>
+            </>)}
+          </section>
+        )}
+        {(recents.length > 0 || recentsLoading || (!q && workspaces.length > 0)) && (
+          <section className={`sidebar-section sidebar-recents${recentsOpen ? ' open' : ''}`} aria-label="Recents">
+            <SectionHead label={q ? 'Sessions' : 'Recents'} open={recentsOpen} onToggle={q ? undefined : () => toggle(RECENTS_KEY)} />
+            {recentsOpen && recentsLoading && <div className="session-skeleton"><i /><i /></div>}
+            {recentsOpen && !recentsLoading && !q && recents.length === 0 && <p className="sidebar-empty">No sessions yet.</p>}
+            {recentsOpen && recents.slice(0, recentLimit).map(({ path, session, snippet }) => {
+              const pickedRow = selecting && picked.has(pickKey(path, session.id))
+              return (
+                <SessionRow
+                  key={`${path}\0${session.id}`}
+                  session={session}
+                  path={path}
+                  active={isOpenSession(path, session.id)}
+                  selecting={selecting}
+                  picked={pickedRow}
+                  query={q}
+                  snippet={snippet}
+                  onClick={event => clickRecent(event, path, session)}
+                  onFork={() => onForkSession(path, session.id)}
+                  onStartSelecting={onDeleteSessions ? () => startSelecting({ path, session }) : undefined}
+                  onDelete={() => void onDeleteSession(path, session).then(deleted => { if (deleted && path !== workspace) load(path) })}
+                />
+              )
             })}
-            onRemove={() => onRemoveWorkspace(path)}
-          />
-        ))}
-        {!q && sources.filter(source => source.workspaces.length === 0 && source.state !== 'ready').map(source => (
-          <div key={source.server.id} className="server-note" title={source.error ?? source.server.url}>
-            <span className="server-note-name">{source.server.label}</span>
-            <span className="server-note-state">{stateText(source.state)}</span>
-            {source.state === 'signed-out' && onOpenServers && (
-              <button type="button" className="button ghost small" aria-label={`Sign in to ${source.server.label}`} onClick={onOpenServers}>Sign in</button>
+            {recentsOpen && hiddenRecents > 0 && (
+              <button type="button" className="workspace-more" onClick={() => setAllRecents(true)}>Show more</button>
             )}
-          </div>
-        ))}
+            {recentsOpen && allRecents && !q && recents.length > VISIBLE_RECENTS && (
+              <button type="button" className="workspace-more" onClick={() => setAllRecents(false)}>Show less</button>
+            )}
+          </section>
+        )}
         {q && searchingMessages && <p className="sidebar-empty" role="status">Searching messages…</p>}
         {q && !searchingMessages && !anyMatch && <p className="sidebar-empty" role="status">Nothing matches “{query.trim()}”.</p>}
-      </nav>
+      </div>
 
       {selecting && (
         <div className="sidebar-select-bar" role="toolbar" aria-label="Selected sessions">
@@ -560,6 +640,22 @@ export function Sidebar({
         <ThemeSwitch value={theme} onChange={onThemeChange} />
       </div>
     </aside>
+  )
+}
+
+/**
+ * A section's label, as in Claude's sidebar: the word, then a chevron that points down while the
+ * section is open and right while it is folded. Without `onToggle` it is a plain label.
+ */
+function SectionHead({ label, open, onToggle }: { label: string; open: boolean; onToggle?: (() => void) | undefined }) {
+  if (!onToggle) return <h2 className="sidebar-group-head">{label}</h2>
+  return (
+    <h2 className="sidebar-group-head">
+      <button type="button" className="section-toggle" onClick={onToggle} aria-expanded={open}>
+        <span>{label}</span>
+        {open ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}
+      </button>
+    </h2>
   )
 }
 

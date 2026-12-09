@@ -362,7 +362,7 @@ try {
       await main.getByRole('heading', { name: 'Writing site', exact: true }).waitFor()
 
       await check(`${theme}: the Board names the project, lists what needs you and opens threads`, async () => {
-        await page.getByRole('tab', { name: /^Board/ }).click()
+        await page.getByRole('tab', { name: /^Threads/ }).click()
         await page.locator('.board-title').first().waitFor()
         await page.getByRole('region', { name: 'Your turn' }).first().waitFor()
         await noOverflow(page)
@@ -380,7 +380,7 @@ try {
         assert.equal(ring, 'none', 'The open thread is ringed')
         assert.match(await card.evaluate(element => element.closest('.thread-card').className), /\bactive\b/)
         await page.screenshot({ path: resolve(artifacts, `thread-${theme}.png`) })
-        await page.getByRole('button', { name: 'Board (back)', exact: true }).click()
+        await page.getByRole('button', { name: 'Back to threads', exact: true }).click()
         await page.locator('.board-title').first().waitFor()
         await page.getByRole('button', { name: 'Close Content Writer', exact: true }).click()
         assert.equal(await card.getAttribute('aria-pressed'), 'false')

@@ -18,6 +18,8 @@
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Noto Sans SC Variable", "Cascadia Code", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
   /* Umbrella titles: Geist at 700 with tight tracking, sturdy like the handle (tnega-design §6.1). A few words only. */
   --font-display: "Geist Variable", "Geist", "Noto Sans SC Variable", ui-sans-serif, -apple-system, "Segoe UI Variable Display", "Segoe UI", sans-serif;
+  /* The greeting on a new session only (plain.md, "Chat column"). */
+  --font-serif: "Fraunces Variable", "Noto Serif SC", Georgia, serif;
   --display-weight: 700;
   --display-tracking: -0.025em;
 
@@ -184,6 +186,9 @@
   --shadow-panel: 0 0 0 1px rgba(14, 14, 14, 0.04), 0 1px 3px rgba(14, 14, 14, 0.05), 0 18px 40px -22px rgba(14, 14, 14, 0.16);
   --shadow-md: 0 0 0 1px rgba(14, 14, 14, 0.06), 0 4px 12px -2px rgba(14, 14, 14, 0.07), 0 20px 44px -14px rgba(14, 14, 14, 0.22);
   --shadow-lg: 0 0 0 1px rgba(14, 14, 14, 0.06), 0 10px 24px -8px rgba(14, 14, 14, 0.12), 0 36px 80px -24px rgba(14, 14, 14, 0.34);
+  /* The composer (plain.md, "Composer"): a wide, faint lift with no hard edge under it. */
+  --shadow-composer: 0 0 0 1px rgba(14, 14, 14, 0.045), 0 1px 2px rgba(14, 14, 14, 0.03), 0 8px 28px -10px rgba(14, 14, 14, 0.09);
+  --shadow-composer-focus: 0 0 0 1px rgba(14, 14, 14, 0.07), 0 1px 3px rgba(14, 14, 14, 0.04), 0 12px 36px -12px rgba(14, 14, 14, 0.13);
   --disc: #b6b6b6;
   --pen: var(--text);
   --scrim: rgba(18, 26, 40, 0.3);
@@ -268,6 +273,8 @@
   --shadow-panel: 0 0 0 1px rgba(255, 255, 255, 0.05), 0 1px 3px rgba(0, 0, 0, 0.45), 0 20px 48px -20px rgba(0, 0, 0, 0.7);
   --shadow-md: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 12px -2px rgba(0, 0, 0, 0.45), 0 22px 52px -14px rgba(0, 0, 0, 0.75);
   --shadow-lg: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 10px 24px -8px rgba(0, 0, 0, 0.5), 0 36px 88px -24px rgba(0, 0, 0, 0.85);
+  --shadow-composer: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.2), 0 8px 28px -10px rgba(0, 0, 0, 0.45);
+  --shadow-composer-focus: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 1px 3px rgba(0, 0, 0, 0.24), 0 12px 36px -12px rgba(0, 0, 0, 0.55);
   --disc: #3a3a3d;
   --pen: var(--text);
   --scrim: rgba(4, 6, 10, 0.62);
@@ -735,6 +742,8 @@
 :root,
 [data-theme],
 [data-palette] {
+  /* "Your turn" (plain.md, Status words): the palette's warm signal colour. */
+  --status-you: var(--warn);
   --series-system: var(--syntax-comment);
   --series-tools: var(--syntax-number);
   --series-user: var(--syntax-string);
