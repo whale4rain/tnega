@@ -16,7 +16,7 @@ pull requests and moves entries into a version only when it ships.
 
 | Version | Audited range | Commits |
 | --- | --- | ---: |
-| 0.5.8 | [`v0.5.7...v0.5.8`](https://github.com/whale4rain/tnega/compare/v0.5.7...v0.5.8) | 183 |
+| 0.5.8 | [`v0.5.7...v0.5.8`](https://github.com/whale4rain/tnega/compare/v0.5.7...v0.5.8) | 200 |
 | 0.5.8-beta.3 | [`v0.5.8-beta.2...v0.5.8-beta.3`](https://github.com/whale4rain/tnega/compare/v0.5.8-beta.2...v0.5.8-beta.3) | 25 |
 | 0.5.8-beta.2 | [`v0.5.8-beta.1...v0.5.8-beta.2`](https://github.com/whale4rain/tnega/compare/v0.5.8-beta.1...v0.5.8-beta.2) | 20 |
 | 0.5.8-beta.1 | [`v0.5.7...v0.5.8-beta.1`](https://github.com/whale4rain/tnega/compare/v0.5.7...v0.5.8-beta.1) | 50 |
@@ -77,16 +77,16 @@ compare links provide a convenient browser view of the boundaries.
 
 ## Unreleased
 
-## [0.5.8](https://github.com/whale4rain/tnega/releases/tag/v0.5.8) — 2026-12-08
+## [0.5.8](https://github.com/whale4rain/tnega/releases/tag/v0.5.8) — 2026-12-10
 
 Includes `0.5.8-beta.1`, `0.5.8-beta.2` and `0.5.8-beta.3`.
 
 ### Features
 
-- **Plain design language.** The Web and desktop UI move from Umbrella to Plain (`docs/design/plain.md`): controls are named with words instead of icons, a row's status is one word at its end (`Your turn`, `Working`, `Queued`, `Done`, `Failed`), and lucide icons are kept to a short allowed list. `StatusLight` and `PenMark` are removed. The Swiss geometric sliced cloud stays as the brand mark, main Agent avatar, favicon and desktop icon.
+- **Plain design language.** The Web and desktop UI move from Umbrella to Plain (`docs/design/plain.md`), rebuilt on a flush sidebar, chat, and side panel layout parted by hairlines: the sidebar lists **New session**, **Search**, **Projects**, **Pinned**, **Folders**, and **Recents**; the new-session page shows an inline greeting with recent cards; the session `…` menu sits beside the title; **Agent**, **Access**, and **Approvals** sit under a softened composer; **Projects** has its own page with **Threads**; and controls are named with words instead of icons. A row's status is one word at its end (warm `Your turn`, `Working`, `Queued`, `Done`, `Failed`), and lucide icons are kept to a short allowed list. `StatusLight`, reply avatars/marks, and `PenMark` are removed. The Swiss geometric sliced cloud stays as the brand mark, main Agent avatar, favicon and desktop icon.
 - **Works on phones.** In phone browsers and mobile web views the composer sits on the keyboard, the header stays put, Back and an edge swipe close the top dialog, menu sheet, sidebar or Workbench, the Workbench sheet can be dragged down, and touch targets are larger. Session controls split into **Mode**, **Model**, **Effort**, **Access** and **Approvals**, folded into one **Session settings** sheet on phones, with screen-aware menus and stacked, Tab-trapped dialogs.
-- **Server sessions next to this computer's.** **Settings → Servers** adds, signs in to and removes tnega servers; their workspaces appear in the same sidebar as local ones, marked with the server's name and shown as offline when it cannot be reached. The desktop app can also connect to one server under **Settings → Connection**. `GET /api/info` reports what a host offers, and `GET`/`POST /api/folders` browse and create folders inside a workspace.
-- **Super-agent Desk (server, opt-in).** With `TNEGA_DESK=on` on a signed-in Postgres server, each account gets a Desk. It hears GitHub mentions through a signed webhook, gates them against your Policy, runs each accepted Work in its own Project thread and box, follows the Work's pull request and CI, and replies on the issue. Admission tables, Policy notices and a Forecast ("would accept") review are in place. The **Desk** screen (Today, Work, Forecast, Sources, Rules) appears in the sidebar when the server offers it. Slack and Feishu (or Lark) Sources are behind `TNEGA_DESK_SOURCES=slack,feishu` and have been tested against mocks only.
+- **Server sessions next to this computer's.** **Settings → Servers** adds, signs in to and removes tnega servers; their workspaces appear in the same sidebar as local ones, marked with the server's name and shown as offline when it cannot be reached. In the desktop app, each linked server can also open its own page from **Settings → Servers** (existing saved connections migrate automatically before the page loads). `GET /api/info` reports what a host offers, and `GET`/`POST /api/folders` browse and create folders inside a workspace.
+- **Server extension hooks.** `@tnega/host` (`ServerExtension` / `ServerExtensionHost` and `startWebServer({ extensions, settings })`) and `@tnega/cli/server-command` (`runServerCommand(..., { extensions })`, with `ServerSettings.file` carrying `server.env` for extensions) provide generic hooks for server extensions, and Project `kind` is now an open label that extensions choose.
 - **Several server processes.** `tnega server start --role gateway|agent|all` splits a public gateway tier, which holds no keys and checks tokens, from private agent nodes reached over mTLS (`tnega server init --gateway` makes the certificates and a read-only database login). Ownership of each workspace's box is a lease in Postgres (`ctx.leases`); daemons dial a gateway and are passed to the node that owns their box. A run's stream stays open when its node stops and resumes on the next owner, an agent node drains on `SIGTERM` (`TNEGA_DRAIN_SECONDS`), and failed sign-ins are counted in Postgres for all nodes.
 - **Boxes doze and share host budgets.** gVisor box hosts admit boxes by memory (`TNEGA_BOX_MEMORY_MB`) and active slots (`TNEGA_BOX_SLOTS`) instead of a fixed three. A box is frozen between tool calls and thawed on its next call while its daemon link stays open. Box pool state, idle clocks and phase metrics live in Postgres. `pnpm try:boxes bench` measures freeze, thaw, checkpoint and restore costs on a host.
 - **Go daemon (`tnega-daemon`).** A static Go build of `tnega daemon` with the same protocol and flags, including `--pipes`. Choose it locally with `--go` / `TNEGA_DAEMON_IMPL=go`, or for boxes with `TNEGA_BOX_DAEMON=go` when the template includes it. `--browser` and `--computer` stay on the Node daemon.
@@ -103,13 +103,14 @@ Includes `0.5.8-beta.1`, `0.5.8-beta.2` and `0.5.8-beta.3`.
 - `boxd` pins folders without symlink-swap races, reuses a running box's pin and removes pins safely after unmount.
 - On phones the welcome screen keeps its greeting when the keyboard opens, turn actions keep their labels on one line, and the Workbench file tree uses the whole card when no file is open.
 - Replies stream at an even pace without half-written Markdown; Settings no longer steals focus or marks saved model forms as changed; the desktop updater falls back to the GitHub feed when `app-update.yml` is missing.
-- The Desk's Repository field works in browsers that compile `pattern` with the `v` flag.
+- The title-bar `…` menu is reachable in the desktop drag region, Temporary chat is reachable from the session and project menus, foldable **Folders** keep chevrons closed inside an open section, and menu sheets close on click so taps do not land beneath.
 
 ### Other
 
-- New packages: `packages/control/leases` (+ `leases-pg`, `leases-memory`), `packages/gateway/*` (`mtls`, `routing`, `gateway`, `owner-guard`), `packages/desk/*`, `packages/server-links` and `packages/daemon/daemon-go`.
+- New packages: `packages/control/leases` (+ `leases-pg`, `leases-memory`), `packages/gateway/*` (`mtls`, `routing`, `gateway`, `owner-guard`), `packages/server-links` and `packages/daemon/daemon-go`.
+- The super-agent Desk moved out to `whale4rain/Virga` (`TNEGA_DESK` and `TNEGA_DESK_SOURCES` are removed from tnega; run `virga server start`).
 - Server upgrade notes: gVisor hosts now size box admission by memory; set `TNEGA_BOX_MEMORY_MB` / `TNEGA_BOX_SLOTS` to override. Rebuild the E2B template or gVisor rootfs to get MCP in boxes and the Go daemon; older images keep working without them. A one-process server keeps working as `--role all`.
-- Docs: Plain design language (`docs/design/plain.md`) with phone rules, ADR 0019 and the super-agent Desk plan, the v2 gateway and box scheduling plan, and the cloud and local sessions plan. The Umbrella specs under `docs/design/umbrella/` are kept for history.
+- Docs: Plain design language (`docs/design/plain.md`) with phone rules and the Claude-style app frame additions to Plain, the v2 gateway and box scheduling plan, and the cloud and local sessions plan. The Umbrella specs under `docs/design/umbrella/` are kept for history.
 - GitHub Actions remains paused to manual runs: pushing the tag does not start **Release** by itself.
 
 ## [0.5.8-beta.3](https://github.com/whale4rain/tnega/releases/tag/v0.5.8-beta.3) — 2026-11-29
