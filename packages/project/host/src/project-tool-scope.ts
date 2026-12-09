@@ -33,7 +33,7 @@ const THREAD_HIDDEN: ReadonlySet<string> = new Set([
 ])
 
 export type ProjectAgentRole =
-  /** `extra`: tools a project extension admits to the coordinator (the Desk's routing tools). */
+  /** `extra`: tools a project extension admits to the coordinator (a server extension's routing tools). */
   | { kind: 'coordinator'; extra?: ReadonlySet<string> }
   /** `hidden`: coordinator-only tools of project extensions. */
   | { kind: 'thread'; canSpawn: boolean; hidden?: ReadonlySet<string> }

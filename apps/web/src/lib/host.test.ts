@@ -7,7 +7,7 @@ afterEach(() => { vi.restoreAllMocks() })
 it('reads what a server offers a member: no folder dialog, no terminal, folders to browse', async () => {
   vi.spyOn(api, 'info').mockResolvedValue({ name: 'tnega', protocol: 1, version: '0.6.0', features: { folderPicker: false, folderList: true, terminal: false, browser: false, signIn: true } })
   const host = await loadHost()
-  expect(host).toEqual({ server: true, version: '0.6.0', features: { folderPicker: false, folderList: true, terminal: false, browser: false, signIn: true, desk: false } })
+  expect(host).toEqual({ server: true, version: '0.6.0', features: { folderPicker: false, folderList: true, terminal: false, browser: false, signIn: true } })
   expect(folderChoice(host, false)).toBe('browse')
 })
 

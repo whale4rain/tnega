@@ -37,19 +37,22 @@ export interface ProjectRecord {
   paused?: boolean
   coordinatorId: string
   /**
-   * What the project is for. Absent is an ordinary project; `desk` is an
-   * account's Desk (docs/plans/super-agent-backend.md): its work comes from
-   * outside Sources as well as from the person. Set at creation, never changed.
+   * What the project is for. Absent is an ordinary project; a server
+   * extension that owns a kind of project (Virga's `desk`) names it here and
+   * picks its projects out by it. Set at creation, never changed.
    */
   kind?: ProjectKind
   createdAt: number
   updatedAt: number
 }
 
-export type ProjectKind = 'desk'
+/** A short label an extension gives its projects: letters, digits and dashes, starting with a letter. */
+export type ProjectKind = string
+
+const PROJECT_KIND = /^[a-z][a-z0-9-]{0,31}$/u
 
 export function isProjectKind(value: unknown): value is ProjectKind {
-  return value === 'desk'
+  return typeof value === 'string' && PROJECT_KIND.test(value)
 }
 
 export interface ProjectPatch {

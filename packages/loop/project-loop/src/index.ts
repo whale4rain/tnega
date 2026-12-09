@@ -29,7 +29,7 @@ export interface ProjectLoopConfig {
   sweepIntervalMs?: number
   /**
    * More ways a coordinator's tool call settles what started its turn, from
-   * project extensions (the Desk's `work_route` settles a Desk `signal`).
+   * project extensions (Virga's `work_route` settles a `signal` from outside).
    * A settled turn's closing words stay out of the main conversation.
    */
   settles?: SettleRule

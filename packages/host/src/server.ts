@@ -1,4 +1,4 @@
-import { accountsCapability, serverLinksCapability, agentNodeCapability, ownedDaemonAdmit, agentNodeTlsOptions, fromGateway, type NodeTls, BOX_WORKSPACE, GITHUB_TOKEN_SECRET, boxLinkMachine, boxMachine, boxWorkbench, controlCapability, deskCapability, deskProjectExtensions, deskSourcesFrom, type DeskExtraSource, memberLoginOf, daemonDoorCapability, machinesCapability, openSecretVault, stateCapability, stateSpecFromEnv, type AccountsCapabilitySpec, type MachinesCapabilitySpec, type StateCapabilitySpec } from '@tnega/runtime'
+import { accountsCapability, serverLinksCapability, agentNodeCapability, ownedDaemonAdmit, agentNodeTlsOptions, fromGateway, type NodeTls, BOX_WORKSPACE, GITHUB_TOKEN_SECRET, boxLinkMachine, boxMachine, boxWorkbench, controlCapability, memberLoginOf, daemonDoorCapability, machinesCapability, openSecretVault, stateCapability, stateSpecFromEnv, type AccountsCapabilitySpec, type MachinesCapabilitySpec, type StateCapabilitySpec } from '@tnega/runtime'
 import { githubApiForge, githubApiLookup, hasProjectState, prepareThreadClone, threadCloneDir, threadCloneOwner, knownProjectWorkspaces, projectRoutineWakes } from '@tnega/project-host'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createServer as createTlsServer } from 'node:https'
@@ -33,6 +33,8 @@ import { pluginRoutes } from '@tnega/plugin-host'
 import { projectApi } from '@tnega/project-http'
 import { daemonRoutes } from '@tnega/daemon-routes'
 import { Context } from '@tnega/core'
+import type { ProjectExtension } from '@tnega/project-host'
+import type { ServerExtension, ServerExtensionHost } from './extension.js'
 import type { ResidentAgentEntry, ProjectHostEntry, ServerContext } from './context.js'
 import { CHATGPT_DEFAULT_MODEL, applyNetwork, handleApi, projectHostFor, registerApiRoutes, rejectsApiRequest } from './routes.js'
 import { webServer, type WebServerService } from '@tnega/web-kit'
@@ -64,13 +66,12 @@ export interface WebServerOptions {
    */
   machines?: MachinesCapabilitySpec
   /**
-   * The super-agent Desk (needs `accounts` and Postgres). `tnega server start`
-   * passes `TNEGA_DESK=on` from `server.env` or the environment; without the
-   * option the process environment decides.
+   * Add-ons built outside this repository (Virga's super-agent is one),
+   * mounted on the root scope in order; see {@link ServerExtension}.
    */
-  desk?: boolean
-  /** Desk Source kinds besides GitHub (`slack`, `feishu`, `lark`); without it `TNEGA_DESK_SOURCES` decides. */
-  deskSources?: readonly DeskExtraSource[]
+  extensions?: readonly ServerExtension[]
+  /** Server settings the extensions read before the environment's (`tnega server start` passes `server.env`). */
+  settings?: Readonly<Record<string, string>>
   /** Runtime assets for hosts which bundle the server away from its worker/WASM. */
   ptcRuntime?: PtcRuntimeQuickjsConfig
   port?: number
@@ -393,23 +394,28 @@ export async function startWebServer(
     // only for the people who run it, and not at all when the work runs in boxes.
     ...(options.accounts ? { machineTools: (req: IncomingMessage) => runsServerMachine(web.attributes(req).principal?.role, Boolean(options.machines)) } : {}),
   })
-  // The super-agent Desk (SA0 + SA1, docs/plans/super-agent-backend.md): opt-in while it is young.
-  // It needs sign-in (one Desk per account) and the control loop on Postgres.
-  if (options.accounts && context.effects && state.sessions.kind === 'postgres' && (options.desk ?? process.env.TNEGA_DESK === 'on')) {
-    const membersRoot = options.accounts.membersRoot
-    // Before the engine starts: a Desk effect from before a restart may make a Project host at once.
-    context.projectExtensions = deskProjectExtensions(() => root.get('desk'))
-    await root.plugin(deskCapability, {
-      url: state.sessions.url,
-      host: (workspace: string) => projectHostFor(context, workspace),
-      owner: (req: IncomingMessage) => {
+  // Add-ons mount after sign-in, state and the control loop, and before the
+  // Project routes, so their Project extensions reach every Project host.
+  if (options.extensions?.length) {
+    const membersRoot = options.accounts?.membersRoot
+    const extensionHost: ServerExtensionHost = {
+      ...(state.sessions.kind === 'postgres' ? { databaseUrl: state.sessions.url } : {}),
+      signIn: Boolean(options.accounts),
+      projectHost: (workspace: string) => projectHostFor(context, workspace),
+      member: (req: IncomingMessage) => {
         const principal = web.attributes(req).principal
-        return principal ? { accountId: principal.accountId, workspace: join(membersRoot, principal.login) } : undefined
+        return principal && membersRoot ? { accountId: principal.accountId, login: principal.login, workspace: join(membersRoot, principal.login) } : undefined
       },
-      githubToken: (workspace: string) => githubToken(secretVault.vault, workspace)(),
-      extraSources: options.deskSources ?? deskSourcesFrom(process.env.TNEGA_DESK_SOURCES),
       secret: async (workspace: string, name: string) => (await secretVault.vault.remembered(workspace))[name],
-    })
+      setting: (name: string) => (options.settings ? options.settings[name] : process.env[name])?.trim() || undefined,
+      addProjectExtensions: (extensions: readonly ProjectExtension[]) => {
+        context.projectExtensions = [...(context.projectExtensions ?? []), ...extensions]
+        return () => {
+          context.projectExtensions = (context.projectExtensions ?? []).filter(extension => !extensions.includes(extension))
+        }
+      },
+    }
+    for (const extension of options.extensions) await root.plugin(extension, extensionHost)
   }
   await root.plugin(projectApi, { host: (workspace: string) => projectHostFor(context, workspace) })
   if (context.effects) {
