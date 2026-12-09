@@ -46,7 +46,7 @@ export type BoxMessageKind =
   /** 活动通知：例如用户给 Thread 留言时给协调者一条可追溯的通知。 */
   | 'notice'
   /**
-   * Something from outside the project (a Desk Source such as GitHub): a
+   * Something from outside the project (from a server extension, e.g. a GitHub webhook): a
    * request for the coordinator to decide, or a new message for the thread
    * running that work. Its sender is never the user, so it is no approval.
    */

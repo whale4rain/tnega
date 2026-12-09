@@ -105,7 +105,7 @@ export interface ProjectHostOptions {
   idleUnmountMs?: number
   /**
    * Plugins mounted into every project scope, after its tools and before its
-   * loop starts (the Desk mounts its routing and Work tools this way). They
+   * loop starts (a server extension such as Virga's Desk mounts its tools this way). They
    * decide from the record whether the project is theirs.
    */
   extensions?: readonly ProjectExtension[]

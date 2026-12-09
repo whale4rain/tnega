@@ -33,7 +33,7 @@ There is no line under a top row. The title is the page's only heading; the fold
 From the top:
 
 1. **Brand row.**
-2. **Navigation**: three rows, each a 16px lucide icon and a word, 34px tall, flush with the rows below: **New session** (`SquarePen`), **Search** (`Search`, with the shortcut in mono `--text-3` at the end; hidden on phones), **Projects** (`FolderKanban`; it opens the Projects page, where New project lives). **Desk** joins them when the server has one (`Inbox`). These are the only icons in the sidebar, and the only place where an icon stands in front of a word (see the allowed list).
+2. **Navigation**: three rows, each a 16px lucide icon and a word, 34px tall, flush with the rows below: **New session** (`SquarePen`), **Search** (`Search`, with the shortcut in mono `--text-3` at the end; hidden on phones), **Projects** (`FolderKanban`; it opens the Projects page, where New project lives). These are the only icons in the sidebar, and the only place where an icon stands in front of a word (see the allowed list).
 3. **Your turn**, when anything waits on you. Not foldable.
 4. **Pinned**: the projects, foldable.
 5. **Folders**: one foldable section per folder, **closed by default**, named by the folder (and the server it is on). Its header's `…` holds New session here, New project here, Select sessions and Remove from list. Temporary chat is in the header of a new session and in the session's and the project's `…` menus. The last row of the section list is **Open a folder…**.
@@ -73,7 +73,7 @@ Use a lucide icon only for these, at 14–16 px, `stroke-width` 1.75, colour `cu
 | Check | Inside a checkbox and beside the chosen menu item | It is the state, not a label |
 | Back, forward, reload, + | The Workbench browser's own toolbar (and its new-tab button) | It is a browser; these are the browser's controls |
 | Chevron left / right | Paging slides in a preview; chevron left before **Threads** to go back from a thread in the side panel | Same as the disclosure: it is the motion itself |
-| Square pen, search, folder board, inbox | The sidebar's navigation rows only (New session, Search, Projects, Desk), before the word | Claude's frame: a short, fixed list read by shape at a glance; the word stays |
+| Square pen, search, folder board | The sidebar's navigation rows only (New session, Search, Projects), before the word | Claude's frame: a short, fixed list read by shape at a glance; the word stays |
 
 Everything else is a word. In particular there are **no icons**:
 

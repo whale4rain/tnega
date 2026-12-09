@@ -62,7 +62,6 @@
     "@tnega/accounts-routes": "workspace:*",
     "@tnega/daemon": "workspace:*",
     "@tnega/daemon-protocol": "workspace:*",
-    "@tnega/desk-threads": "workspace:*",
     "@tnega/effects-pg": "workspace:*"
   }
 }

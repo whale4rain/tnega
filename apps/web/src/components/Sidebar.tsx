@@ -1,10 +1,9 @@
-import { Check, ChevronDown, ChevronRight, FolderKanban, Inbox, MoreHorizontal, Search, SquarePen, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, FolderKanban, MoreHorizontal, Search, SquarePen, X } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { useMediaQuery } from '../lib/panels'
 import { useSwipeClose } from '../lib/swipe'
 import { PullRequestMark } from './PullRequestMark'
 import { api } from '../lib/api'
-import { useHost } from '../lib/host'
 import { sessionLink } from '@tnega/client/session-link'
 import { copyToClipboard, folderName, relativeTime, useScrollFade, type ThemePreference } from '../lib/hooks'
 import { projectApi } from '../lib/project-api'
@@ -62,7 +61,7 @@ function readSet(key: string): Set<string> {
 
 /**
  * The sidebar, laid out like Claude's app (plain.md, "The frame"): the brand row; three
- * navigation rows (New session, Search, Projects, and Desk where there is one); then the
+ * navigation rows (New session, Search, Projects); then the
  * sections: Your turn (anything that waits on you), Pinned (every project from every
  * folder), Folders (one section per folder, closed until opened, with its own menu), and
  * Recents (every session from every folder, newest first). Settings and Light / Dark sit in
@@ -164,7 +163,6 @@ export function Sidebar({
   /** Where to sign in to a linked server or link one: Settings → Servers. */
   onOpenServers?: () => void
 }) {
-  const host = useHost()
   const [query, setQuery] = useState('')
   const [collapsed, setCollapsed] = useState(() => readSet(COLLAPSED_KEY))
   const [opened, setOpened] = useState(() => readSet(OPENED_KEY))
@@ -478,12 +476,6 @@ export function Sidebar({
             <FolderKanban size={16} strokeWidth={1.75} aria-hidden />
             <span className="nav-row-label">Projects</span>
           </button>
-        )}
-        {host.features.desk && (
-          <a className="nav-row" href="#desk" title="Desk: work tnega heard and took on for you">
-            <Inbox size={16} strokeWidth={1.75} aria-hidden />
-            <span className="nav-row-label">Desk</span>
-          </a>
         )}
       </nav>
 

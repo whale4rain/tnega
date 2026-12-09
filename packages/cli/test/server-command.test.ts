@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CliError } from '../src/commands.js'
-import { assertSafeListen, loadGatewaySettings, loadServerSettings, runServerCommand, stopServer, type ServerIo } from '../src/server-command.js'
+import { assertSafeListen, extensionSettingsOf, loadGatewaySettings, loadServerSettings, runServerCommand, stopServer, type ServerIo } from '../src/server-command.js'
 import { assertDomain, caddyfile, composeFile, formatEnvFile, parseEnvFile, SERVER_DOCKERFILE } from '../src/server-deploy.js'
 
 const dirs: string[] = []
@@ -36,12 +36,19 @@ describe('server settings', () => {
     await expect(loadServerSettings(await tempDir(), {})).rejects.toThrow(/DATABASE_URL/)
   })
 
-  it('turns the Desk on from the settings file, as the systemd unit only runs tnega server start', async () => {
+  it('keeps the whole settings file for server extensions, as the systemd unit only runs the server command', async () => {
     const dir = await tempDir()
-    await writeFile(join(dir, 'server.env'), formatEnvFile({ DATABASE_URL: 'postgresql://x/y', TNEGA_MASTER_KEY: 'k', TNEGA_DESK: 'on' }, 'test'))
-    expect((await loadServerSettings(dir, {})).desk).toBe(true)
-    expect((await loadServerSettings(dir, { TNEGA_DESK: 'off' })).desk).toBe(false)
-    expect((await loadServerSettings(await tempDir(), { DATABASE_URL: 'postgresql://x/y', TNEGA_MASTER_KEY: 'k' })).desk).toBe(false)
+    await writeFile(join(dir, 'server.env'), formatEnvFile({ DATABASE_URL: 'postgresql://x/y', TNEGA_MASTER_KEY: 'k', VIRGA_SOURCES: 'slack' }, 'test'))
+    expect((await loadServerSettings(dir, {})).file).toMatchObject({ VIRGA_SOURCES: 'slack' })
+  })
+
+  it('gives extensions server.env under the environment, never the server\'s own keys', () => {
+    const seen = extensionSettingsOf(
+      { DATABASE_URL: 'postgresql://x/y', TNEGA_MASTER_KEY: 'k', VIRGA_SOURCES: 'slack', VIRGA: 'on' },
+      { VIRGA_SOURCES: 'feishu', VIRGA: '  ', E2B_API_KEY: 'e2b', TNEGA_GATEWAY_DATABASE_URL: 'postgresql://g' },
+    )
+    expect(seen).toMatchObject({ VIRGA_SOURCES: 'feishu', VIRGA: 'on' })
+    for (const key of ['DATABASE_URL', 'TNEGA_MASTER_KEY', 'E2B_API_KEY', 'TNEGA_GATEWAY_DATABASE_URL']) expect(seen[key]).toBeUndefined()
   })
 
   it('serves plain HTTP only on loopback unless a TLS proxy is in front or it was asked for', async () => {
