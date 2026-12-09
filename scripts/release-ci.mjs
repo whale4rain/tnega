@@ -53,18 +53,14 @@ export function platformArtifacts(version) {
   return {
     npm: [`tnega-${version}.tgz`],
     windows: [`Tnega-Setup-${version}.exe`, `Tnega-Setup-${version}.exe.blockmap`, feeds.windows],
-    'mac-arm64': mac('arm64'),
-    'mac-x64': mac('x64'),
+    'mac-arm64': [...mac('arm64'), feeds.mac],
     linux: [`Tnega-${version}-x86_64.AppImage`, `Tnega-${version}-amd64.deb`, feeds.linux],
   }
 }
 function artifactNames(version) {
-  const { feeds } = releaseVersion(version)
   const groups = platformArtifacts(version)
-  // Both Mac jobs write half of the Mac feed; `bundle` joins them into one.
-  return [...groups.npm, ...groups.windows, ...groups['mac-arm64'], ...groups['mac-x64'], feeds.mac, ...groups.linux]
+  return [...groups.npm, ...groups.windows, ...groups['mac-arm64'], ...groups.linux]
 }
-const macPart = (feed, arch) => `${feed}.${arch}.part`
 
 /** The subset of electron-builder's update feed YAML that the release reads and writes. */
 export function parseFeed(text) {
@@ -121,7 +117,7 @@ export function verifyBundle(dir, version, commit) {
   const tar = readFileSync(join(dir, groups.npm[0]))
   if (`sha512-${digest(tar, 'sha512', 'base64')}` !== manifest.npmIntegrity) throw new Error('npm integrity mismatch')
   verifyFeed(dir, feeds.windows, version, [groups.windows[0]])
-  verifyFeed(dir, feeds.mac, version, [groups['mac-arm64'][1], groups['mac-x64'][1]])
+  verifyFeed(dir, feeds.mac, version, [groups['mac-arm64'][1]])
   verifyFeed(dir, feeds.linux, version, [groups.linux[0], groups.linux[1]])
   return manifest
 }
@@ -141,10 +137,13 @@ export function stagePlatform(platform, version, from, to) {
     return join(from, found[0])
   }
   for (const name of groups[platform]) {
-    const source = platform === 'linux' && name === feeds.linux ? builderFeed('linux') : join(from, name)
+    const source = platform === 'linux' && name === feeds.linux
+      ? builderFeed('linux')
+      : platform === 'mac-arm64' && name === feeds.mac
+        ? builderFeed('mac')
+        : join(from, name)
     copyFileSync(source, join(to, name))
   }
-  if (platform.startsWith('mac-')) copyFileSync(builderFeed('mac'), join(to, macPart(feeds.mac, platform.slice(4))))
 }
 
 export function checkAssets(assets, manifest) {
@@ -193,16 +192,13 @@ async function main() {
     const metadata = checkTag(argument)
     console.log(`Tag v${metadata.version} is ready for CI`)
   } else if (command === 'stage') {
-    // Usage: stage <windows|mac-arm64|mac-x64|linux> v<version>
+    // Usage: stage <windows|mac-arm64|linux> v<version>
     const { version } = checkTag(process.argv[4])
     stagePlatform(argument, version, join(root, 'apps/desktop/release'), join(root, '.tnega/release-ci'))
     console.log(`Staged ${argument} artifacts for v${version}`)
   } else if (command === 'bundle') {
-    const { version, feeds } = checkTag(argument)
+    const { version } = checkTag(argument)
     const dir = join(root, '.tnega/release-ci')
-    const parts = ['arm64', 'x64'].map(arch => join(dir, macPart(feeds.mac, arch)))
-    writeFileSync(join(dir, feeds.mac), mergeFeeds(parts.map(part => readFileSync(part, 'utf8'))))
-    for (const part of parts) rmSync(part)
     const files = artifactNames(version).map(name => {
       const bytes = readFileSync(join(dir, name))
       return { name, size: bytes.length, sha256: digest(bytes) }

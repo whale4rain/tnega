@@ -69,8 +69,8 @@ files are preserved, so upgrades only add missing instructions.
 | --- | --- | --- |
 | `tnega` npm package (`dist/`) | npm registry | `npm install -g tnega` |
 | `Tnega-Setup-<v>.exe` + `.blockmap` | GitHub release `v<v>` on `whale4rain/tnega` | new Windows installs |
-| `Tnega-<v>-arm64.dmg`, `Tnega-<v>-x64.dmg` | same GitHub release | new macOS installs (Apple silicon, Intel) |
-| `Tnega-<v>-mac-arm64.zip`, `Tnega-<v>-mac-x64.zip` + `.blockmap` | same GitHub release | the macOS update check (listed in the Mac feed) |
+| `Tnega-<v>-arm64.dmg` | same GitHub release | new macOS installs (Apple silicon) |
+| `Tnega-<v>-mac-arm64.zip` + `.blockmap` | same GitHub release | the macOS update check (listed in the Mac feed) |
 | `Tnega-<v>-x86_64.AppImage`, `Tnega-<v>-amd64.deb` | same GitHub release | new Linux installs; installed Linux clients update from them |
 | `latest.yml`, `latest-mac.yml`, `latest-linux.yml` | same GitHub release | installed clients: `electron-updater` reads its platform's feed to find, download and verify the new installer |
 | `beta.yml`, `beta-mac.yml`, `beta-linux.yml` | GitHub prerelease `v<x.y.z-beta.N>` | clients that selected Preview (pre) |
@@ -158,7 +158,7 @@ on GitHub-hosted runners. See [npm's Trusted Publishing documentation](https://d
    and packaged with `--publish never`; its feed is generated from the exact
    installer, and npm is packed with `--ignore-scripts` from the checked build.
    In parallel, the `desktop` jobs package the same commit on macOS 15 Apple
-   silicon, macOS 15 Intel and Ubuntu 24.04 runners (native modules such as
+   silicon and Ubuntu 24.04 runners (native modules such as
    node-pty and koffi only install for the runner's own architecture). They do
    not rerun the suite; Windows is the test gate. Each one launches its
    packaged app (`apps/desktop/scripts/smoke-packaged.mjs`) before staging, so
@@ -171,8 +171,7 @@ on GitHub-hosted runners. See [npm's Trusted Publishing documentation](https://d
    `.deb` the way a user would, launches them (and the AppImage), checks the
    window loads, the window buttons are on the right side and a terminal
    works, and keeps the packages and screenshots as run artifacts.
-4. A `bundle` job collects every platform's files, joins the two Mac feed
-   halves into one `latest-mac.yml` / `beta-mac.yml`, checks that every feed
+4. A `bundle` job collects every platform's files, checks that every feed
    names its installers' exact sizes and SHA512, and retains the fixed
    tarball/installer/blockmap/feed bytes with a manifest
    containing the tag commit, sizes, SHA256 and npm SHA512 integrity. The

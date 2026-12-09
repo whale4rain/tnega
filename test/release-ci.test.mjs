@@ -56,10 +56,8 @@ function writeBundle(dir, version) {
   for (const name of Object.values(groups).flat()) contents.set(name, `bytes of ${name}`)
   contents.set(feeds.windows, feedFor(version, [[groups.windows[0], contents.get(groups.windows[0])]]))
   contents.set(feeds.linux, feedFor(version, groups.linux.slice(0, 2).map(name => [name, contents.get(name)])))
-  contents.set(feeds.mac, mergeFeeds(['arm64', 'x64'].map(arch => {
-    const [dmg, zip] = groups[`mac-${arch}`]
-    return feedFor(version, [[zip, contents.get(zip)], [dmg, contents.get(dmg)]])
-  })))
+  const [dmg, zip] = groups['mac-arm64']
+  contents.set(feeds.mac, feedFor(version, [[zip, contents.get(zip)], [dmg, contents.get(dmg)]]))
   const files = [...contents].map(([name, bytes]) => {
     writeFileSync(join(dir, name), bytes)
     return { name, size: bytes.length, sha256: hash(bytes) }
@@ -87,9 +85,9 @@ test('every platform ships with a feed that names its exact installer bytes', ()
     const { groups, feeds } = writeBundle(dir, version)
     assert.deepEqual(feeds, { windows: 'beta.yml', mac: 'beta-mac.yml', linux: 'beta-linux.yml' })
     assert.deepEqual(groups.linux, ['Tnega-0.5.0-beta.1-x86_64.AppImage', 'Tnega-0.5.0-beta.1-amd64.deb', 'beta-linux.yml'])
-    assert.doesNotThrow(() => verifyFeed(dir, feeds.mac, version, [groups['mac-arm64'][1], groups['mac-x64'][1]]))
+    assert.doesNotThrow(() => verifyFeed(dir, feeds.mac, version, [groups['mac-arm64'][1]]))
     const mac = parseFeed(readFileSync(join(dir, feeds.mac), 'utf8'))
-    assert.deepEqual(mac.entries.map(entry => entry.url), [groups['mac-arm64'][1], groups['mac-arm64'][0], groups['mac-x64'][1], groups['mac-x64'][0]])
+    assert.deepEqual(mac.entries.map(entry => entry.url), [groups['mac-arm64'][1], groups['mac-arm64'][0]])
     assert.equal(mac.path, groups['mac-arm64'][1])
     // A feed that leaves out an architecture, or points at other bytes, cannot ship.
     assert.throws(() => verifyFeed(dir, feeds.mac, version, ['Tnega-0.5.0-beta.1-mac-universal.zip']), /does not list/)
@@ -105,12 +103,13 @@ test('staging takes electron-builder\'s latest-* feed for either channel and kee
   try {
     const version = '0.5.0-beta.1'
     const groups = platformArtifacts(version)
-    for (const name of [...groups['mac-arm64'], ...groups.linux.slice(0, 2)]) writeFileSync(join(from, name), name)
+    for (const name of [...groups['mac-arm64'].slice(0, 3), ...groups.linux.slice(0, 2)]) writeFileSync(join(from, name), name)
     writeFileSync(join(from, 'latest-mac.yml'), 'mac feed')
     writeFileSync(join(from, 'latest-linux.yml'), 'linux feed')
     stagePlatform('mac-arm64', version, from, to)
     stagePlatform('linux', version, from, to)
-    assert.deepEqual(readdirSync(to).sort(), [...groups['mac-arm64'], ...groups.linux, 'beta-mac.yml.arm64.part'].sort())
+    assert.deepEqual(readdirSync(to).sort(), [...groups['mac-arm64'], ...groups.linux].sort())
+    assert.equal(readFileSync(join(to, 'beta-mac.yml'), 'utf8'), 'mac feed')
     assert.equal(readFileSync(join(to, 'beta-linux.yml'), 'utf8'), 'linux feed')
     writeFileSync(join(from, 'beta-linux.yml'), 'second feed')
     assert.throws(() => stagePlatform('linux', version, from, to), /one linux update feed/)

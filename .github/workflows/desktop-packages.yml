@@ -39,9 +39,6 @@ jobs:
           - platform: mac-arm64
             runner: macos-15
             builder: --mac --arm64
-          - platform: mac-x64
-            runner: macos-15-intel
-            builder: --mac --x64
           - platform: linux
             runner: ubuntu-24.04
             builder: --linux --x64

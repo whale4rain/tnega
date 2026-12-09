@@ -4,6 +4,7 @@ import { Context } from '@tnega/core'
 import { accountsPg, bootstrapAccountTables, type SqlClient } from '@tnega/accounts-pg'
 import { bootstrapSchema } from '@tnega/session-store-pg'
 import { bootstrapSecretTables } from '@tnega/secrets-pg'
+import { leaseKeys } from '@tnega/leases'
 import { boxKeyOfDaemon } from '@tnega/machine-pool'
 import { GATEWAY_DB_ROLE, provisionGatewayRole } from '../src/index.js'
 
@@ -64,6 +65,6 @@ it('lets the gateway\'s login find a box daemon\'s key even when boxes came afte
   const account = '22222222-2222-4222-8222-222222222222'
   await db.query(`insert into machine (id, account_id, workspace, provider, next_device_id) values (gen_random_uuid(), $1::uuid, '/srv/mia', 'gvisor', $2::uuid)`, [account, device])
   await db.exec(`set role ${GATEWAY_DB_ROLE}`)
-  expect(await boxKeyOfDaemon(sql, device)).toBe(`box:${account}//srv/mia/`)
+  expect(await boxKeyOfDaemon(sql, device)).toBe(leaseKeys.box(account, '/srv/mia'))
   await expect(db.query('select egress_hash from machine')).rejects.toThrow(/permission denied/u)
 })

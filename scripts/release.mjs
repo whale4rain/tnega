@@ -85,7 +85,7 @@ if (command === 'version') {
   writeVersion(desktopPackage, argument)
   const notes = resolve(root, `docs/releases/v${argument}.md`)
   if (!existsSync(notes)) {
-    writeFileSync(notes, `# Tnega v${argument}\n\n## Features\n\n- \n\n## Fixes\n\n- \n\n## Other\n\n- \n\n## Install\n\n\`\`\`bash\nnpm install -g tnega@${argument}\n\`\`\`\n\nDesktop: download **Tnega-Setup-${argument}.exe** (Windows), **Tnega-${argument}-arm64.dmg** / **Tnega-${argument}-x64.dmg** (macOS, Apple silicon / Intel) or **Tnega-${argument}-x86_64.AppImage** / **Tnega-${argument}-amd64.deb** (Linux) from this release. Installed Windows and Linux clients update themselves (Settings → Check for updates); macOS builds are unsigned, so they point to the new download instead.\n`)
+    writeFileSync(notes, `# Tnega v${argument}\n\n## Features\n\n- \n\n## Fixes\n\n- \n\n## Other\n\n- \n\n## Install\n\n\`\`\`bash\nnpm install -g tnega@${argument}\n\`\`\`\n\nDesktop: download **Tnega-Setup-${argument}.exe** (Windows), **Tnega-${argument}-arm64.dmg** (macOS, Apple silicon) or **Tnega-${argument}-x86_64.AppImage** / **Tnega-${argument}-amd64.deb** (Linux) from this release. Installed Windows and Linux clients update themselves (Settings → Check for updates); macOS builds are unsigned, so they point to the new download instead.\n`)
   }
   console.log(`version ${argument}; write the notes in docs/releases/v${argument}.md`)
   console.log(`publish CLI with: npm publish --tag ${metadata.npmTag}`)

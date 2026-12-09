@@ -1,6 +1,6 @@
 import { resolve } from 'node:path'
 import { expect, it } from 'vitest'
-import type { NodeInfo } from '@tnega/leases'
+import { leaseKeys, type NodeInfo } from '@tnega/leases'
 import { ownerKey, placeKey, servingNodes } from '../src/index.js'
 
 const node = (id: string, extra: Partial<NodeInfo> = {}): NodeInfo => ({ id, internalUrl: `https://${id}:8766`, role: 'agent', draining: false, ...extra })
@@ -9,7 +9,7 @@ it('keys a workspace request by the person\'s box for that workspace', () => {
   const folder = resolve('/srv/members/mia/app')
   const key = ownerKey(new URL(`http://x/api/sessions/s1/runs?workspace=${encodeURIComponent(folder)}`), 'acc-1')
   // The box pool's key for the person's own box in that folder: a run and its box meet on one node.
-  expect(key).toBe(`box:acc-1/${folder}/`)
+  expect(key).toBe(leaseKeys.box('acc-1', folder))
   expect(ownerKey(new URL(`http://x/api/files?workspace=${encodeURIComponent(folder)}`), 'acc-1')).toBe(key)
   // Another spelling of the same folder is the same key, so it reaches the same node.
   expect(ownerKey(new URL(`http://x/api/files?workspace=${encodeURIComponent(`${folder}/`)}`), 'acc-1')).toBe(key)

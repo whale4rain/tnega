@@ -16,7 +16,7 @@ pull requests and moves entries into a version only when it ships.
 
 | Version | Audited range | Commits |
 | --- | --- | ---: |
-| 0.5.8 | [`v0.5.7...v0.5.8`](https://github.com/whale4rain/tnega/compare/v0.5.7...v0.5.8) | 200 |
+| 0.5.8 | [`v0.5.7...v0.5.8`](https://github.com/whale4rain/tnega/compare/v0.5.7...v0.5.8) | 201 |
 | 0.5.8-beta.3 | [`v0.5.8-beta.2...v0.5.8-beta.3`](https://github.com/whale4rain/tnega/compare/v0.5.8-beta.2...v0.5.8-beta.3) | 25 |
 | 0.5.8-beta.2 | [`v0.5.8-beta.1...v0.5.8-beta.2`](https://github.com/whale4rain/tnega/compare/v0.5.8-beta.1...v0.5.8-beta.2) | 20 |
 | 0.5.8-beta.1 | [`v0.5.7...v0.5.8-beta.1`](https://github.com/whale4rain/tnega/compare/v0.5.7...v0.5.8-beta.1) | 50 |
