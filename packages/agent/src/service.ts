@@ -1212,8 +1212,11 @@ export class AgentService {
       : undefined
     const keepTokens = budget.keepTokens
       ?? Math.max(1, Math.floor(limit * DEFAULT_CONTEXT_RETAIN_RATIO))
+    // The span is fixed before the summary is written, and the compaction
+    // shadows exactly that span, so the summary's index matches the log.
+    const span = await session.compactionSpan({ keepTokens })
     const compactMessages = budget.summarize
-      ? await budget.summarize(messages, usage)
+      ? await budget.summarize(messages, usage, { events: span })
       : [{ role: 'system' as const, content: defaultContextSummary(messages, usage) }]
     const summary = compactMessages
       .map(message => `${message.role}: ${message.content}`)
@@ -1241,7 +1244,7 @@ export class AgentService {
       ...copyMessages(compactMessages),
     ]
     await session.compact({
-      keepTokens,
+      ...(span.length ? { through: span.at(-1)!.seq } : { keepTokens }),
       summary,
       tokensBefore: usage.tokens,
       messages: checkpointMessages,

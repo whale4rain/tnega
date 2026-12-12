@@ -27,6 +27,7 @@ import { loopGuard, type LoopGuardConfig } from '@tnega/loop-guard'
 import { toolComputer, type ComputerApprovalMode } from '@tnega/tool-computer'
 import { computerTiers, type ComputerTier } from '@tnega/computer-tiers'
 import { toolJobs } from '@tnega/tool-jobs'
+import { toolRecall } from '@tnega/tool-recall'
 import { toolMemory } from '@tnega/tool-memory'
 import { toolPtc } from '@tnega/tool-ptc'
 import { toolSendFile } from '@tnega/tool-send-file'
@@ -199,6 +200,11 @@ export interface RuntimeSpec {
     provider?: boolean
     resolveSession?: (agentId?: string) => SessionLog | undefined
   }
+  /**
+   * Mount `recall`, which reads back what compaction took out of the context;
+   * on by default with the builtin tools. Its Session defaults to the jobs one.
+   */
+  recall?: boolean | { resolveSession?: (agentId?: string) => SessionLog | undefined }
   /** Mount the PTC runtime and its tool. */
   ptc?: false | {
     mode?: 'native' | 'both' | 'ptc'
@@ -625,6 +631,11 @@ export const runtimeCapabilities: Plugin = {
       await ctx.plugin(toolJobs, {
         resolveSession: spec.jobs.resolveSession ?? (() => ctx.get('session', false)),
       })
+    }
+    if (spec.recall ?? builtinOn) {
+      const own = typeof spec.recall === 'object' ? spec.recall.resolveSession : undefined
+      const jobs = spec.jobs ? spec.jobs.resolveSession : undefined
+      await ctx.plugin(toolRecall({ resolveSession: own ?? jobs ?? (() => ctx.get('session', false)) }))
     }
     if (spec.ptc) await ctx.plugin(ptcCapability, spec.ptc)
     if (spec.computer) await ctx.plugin(computerCapability, spec.machine ? { ...spec.computer, machine: spec.machine } : spec.computer)

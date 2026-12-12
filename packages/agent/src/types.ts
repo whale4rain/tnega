@@ -5,6 +5,7 @@ import type {
   ModelAttachment,
   ModelMessage,
   ModelUsage,
+  SessionEvent,
   SessionLog,
 } from '@tnega/session'
 import type { ToolDefinition, ToolResult } from '@tnega/tools'
@@ -210,9 +211,19 @@ export type AgentContextNearEndJudge = (
   usage: ContextUsage,
 ) => boolean | Promise<boolean>
 
+/**
+ * What a compaction replaces: the durable surface events it will shadow, in
+ * surface order (a previous compaction's checkpoint first, when there is
+ * one). Their seqs never change, so a summary can point back at them.
+ */
+export interface AgentCompactionSpan {
+  events: readonly SessionEvent[]
+}
+
 export type AgentContextSummarizer = (
   messages: readonly ModelMessage[],
   usage: ContextUsage,
+  span: AgentCompactionSpan,
 ) => readonly ModelMessage[] | Promise<readonly ModelMessage[]>
 
 export interface AgentContextCompactEvent {

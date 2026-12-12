@@ -1,5 +1,6 @@
 import type { AgentContextBudget, LLMAdapter } from '@tnega/agent'
 import type { ModelMessage } from '@tnega/session'
+import { buildCompactionIndex, indexSection, splitIndex } from './compaction-index.js'
 import { buildCompactionPrompt, serializeMessages, SUMMARIZATION_SYSTEM_PROMPT, truncateSummaryText } from './compaction-prompt.js'
 
 /** How a compaction summary is marked in the model's context. */
@@ -21,15 +22,19 @@ export function autoContextBudget(options: {
 }): AgentContextBudget {
   return {
     ...(options.contextWindow !== undefined ? { limit: options.contextWindow } : {}),
-    summarize: async messages => {
+    summarize: async (messages, _usage, span) => {
       const { conversation, previousSummary } = splitSummary(messages)
+      // The model updates only the narrative; the index is rebuilt from the
+      // log below, carrying the earlier index forward.
+      const previous = previousSummary === undefined ? undefined : splitIndex(previousSummary)
       const completion = await options.llm().complete([
         { role: 'system', content: SUMMARIZATION_SYSTEM_PROMPT },
-        { role: 'user', content: buildCompactionPrompt(conversation, previousSummary) },
+        { role: 'user', content: buildCompactionPrompt(conversation, previous?.narrative) },
       ], [], {})
       const summary = completion.content?.trim()
       if (!summary) throw new Error('compaction returned no summary')
-      return [{ role: 'system', content: `${SUMMARY_PREFIX}${summary}` }]
+      const index = buildCompactionIndex(span.events, previous?.index)
+      return [{ role: 'system', content: `${SUMMARY_PREFIX}${summary}${indexSection(index)}` }]
     },
     nearEnd: async messages => {
       const { conversation } = splitSummary(messages)

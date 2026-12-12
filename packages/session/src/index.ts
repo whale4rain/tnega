@@ -549,6 +549,13 @@ export interface SessionConfig {
 export interface CompactOptions {
   keep?: number
   keepTokens?: number
+  /**
+   * Shadow the surface head through this surface node's seq, instead of
+   * measuring a kept suffix: the span a summary was written for (see
+   * `compactionSpan`). A node no longer on the surface makes the compaction
+   * a no-op.
+   */
+  through?: number
   summary?: string
   tokensBefore?: number
   messages?: ModelMessage[]
@@ -1332,6 +1339,37 @@ export function repairUnclosed(
   return synthetic
 }
 
+/**
+ * Where a compaction cuts the surface: the index of the first kept node.
+ * With `through`, the span is the surface head up to and including that
+ * node, or `undefined` when it is no longer on the surface. Otherwise the
+ * kept suffix comes from `keep` / `keepTokens`, and the retained tail must
+ * open on a fresh user turn: shadowing an assistant step while keeping its
+ * tool results would leave an orphan tool message at the head of the
+ * transcript. The next user boundary is preferred; when the candidate sits
+ * inside the final turn, that whole turn is kept instead of cut.
+ */
+export function compactSplit(surfaceEvents: readonly SessionEvent[], options: CompactOptions): number | undefined {
+  if (options.through !== undefined) {
+    const index = surfaceEvents.findIndex(event => event.seq === options.through)
+    return index < 0 ? undefined : index + 1
+  }
+  const keep = resolveCompactKeep(surfaceEvents, options)
+  let split = Math.max(0, surfaceEvents.length - keep)
+  if (split < surfaceEvents.length && surfaceEvents[split]!.type !== 'user/message') {
+    let next = split
+    while (next < surfaceEvents.length && surfaceEvents[next]!.type !== 'user/message') next += 1
+    if (next < surfaceEvents.length) {
+      split = next
+    } else {
+      let lastUser = surfaceEvents.length - 1
+      while (lastUser >= 0 && surfaceEvents[lastUser]!.type !== 'user/message') lastUser -= 1
+      split = lastUser >= 0 ? lastUser : surfaceEvents.length
+    }
+  }
+  return split
+}
+
 export function resolveCompactKeep(
   events: readonly SessionEvent[],
   options: CompactOptions,
@@ -1751,24 +1789,10 @@ export class SessionLog {
         .map(seq => bySeq.get(seq))
         .filter((event): event is SessionEvent => event !== undefined)
 
-      const keep = resolveCompactKeep(surfaceEvents, options)
-      let split = Math.max(0, surfaceEvents.length - keep)
-      // The retained tail must open on a fresh user turn: shadowing an
-      // assistant step while keeping its tool results would leave an orphan
-      // tool message at the head of the transcript. Prefer the next user
-      // boundary; when the candidate sits inside the final turn, keep that
-      // whole turn instead of cutting it.
-      if (split < surfaceEvents.length && surfaceEvents[split]!.type !== 'user/message') {
-        let next = split
-        while (next < surfaceEvents.length && surfaceEvents[next]!.type !== 'user/message') next += 1
-        if (next < surfaceEvents.length) {
-          split = next
-        } else {
-          let lastUser = surfaceEvents.length - 1
-          while (lastUser >= 0 && surfaceEvents[lastUser]!.type !== 'user/message') lastUser -= 1
-          split = lastUser >= 0 ? lastUser : surfaceEvents.length
-        }
-      }
+      const split = compactSplit(surfaceEvents, options)
+      // A compaction planned against an earlier surface (its summary was
+      // written in the background) must still find its boundary there.
+      if (split === undefined) return this._events.length
       const shadowed = surfaceEvents.slice(0, split)
       if (!options.messages?.length) return this._events.length
 
@@ -1798,6 +1822,22 @@ export class SessionLog {
         ...(options.keep !== undefined ? { keep: options.keep } : {}),
       }))
       return this._events.length
+    })
+  }
+
+  /**
+   * The surface events a compaction with these options would shadow, without
+   * compacting: what a summarizer reads, and what `through` then names.
+   */
+  compactionSpan(options: Pick<CompactOptions, 'keep' | 'keepTokens'> = {}): Promise<SessionEvent[]> {
+    return this._run(async () => {
+      await this._ensureLoaded()
+      const events = this._events
+      const bySeq = new Map(events.map(event => [event.seq, event] as const))
+      const surfaceEvents = foldSurface(events).nodes
+        .map(seq => bySeq.get(seq))
+        .filter((event): event is SessionEvent => event !== undefined)
+      return clone(surfaceEvents.slice(0, compactSplit(surfaceEvents, options) ?? 0))
     })
   }
 
