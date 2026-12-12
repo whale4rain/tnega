@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { agent, type AgentPreStepEvent, type AgentService, type LLMAdapter } from '@tnega/agent'
+import { agent, systemPrompt, type AgentService, type LLMAdapter } from '@tnega/agent'
 import { Context } from '@tnega/core'
 import { memoryLocal } from '@tnega/memory-local'
 import { SessionLog } from '@tnega/session'
@@ -19,6 +19,7 @@ async function setup() {
   directories.push(cwd)
   const root = new Context()
   await root.plugin(tools)
+  await root.plugin(systemPrompt)
   await root.plugin(memoryLocal, { cwd, globalFile: join(cwd, 'global.md') })
   await root.plugin(toolMemory)
   const session = new SessionLog(join(cwd, '.tnega', 'sessions', 'test.jsonl'))
@@ -26,51 +27,30 @@ async function setup() {
   return { root, session }
 }
 
-it('loads both scopes into a replayable request prefix while preserving durable system history', async () => {
+it('puts both memory scopes in the assembled prompt frame', async () => {
   const { root, session } = await setup()
   try {
     await root.memory.rememberGlobal('Prefers Chinese')
     await root.memory.writeProject('- Run pnpm lint')
-    await session.append('system/message', { content: 'Coding persona' })
-    const event: AgentPreStepEvent = {
-      index: 0,
-      messages: [{ role: 'system', content: 'Coding persona' }, { role: 'user', content: 'Hi' }],
-      claimedMessages: [{ role: 'user', content: 'Hi' }],
-    }
-    const result = await root.waterfallAsync('agent/pre-step', event, async (payload: AgentPreStepEvent) => payload)
-    expect(result?.messages[0]?.content).toContain('Prefers Chinese')
-    expect(result?.messages[0]?.content).toContain('Run pnpm lint')
-    expect(result?.messages[1]).toEqual({ role: 'system', content: 'Coding persona' })
-    expect((await session.deriveMessages())[0]?.content).toBe('Coding persona')
+    const text = (await root.get('systemPrompt').assemble()).text
+    expect(text).toContain('Prefers Chinese')
+    expect(text).toContain('Run pnpm lint')
+    expect(text.split('Persistent memory:')).toHaveLength(2)
   } finally {
     await session.close()
     await root.fiber.dispose()
   }
 })
 
-it('shares the request header with other dynamic contexts without duplicating memory across steps', async () => {
+it('keeps the frame byte for byte across steps and runs when memory changes', async () => {
   const { root, session } = await setup()
   try {
     await root.memory.writeProject('- Use pnpm')
-    await session.append('system/message', { content: 'Coding persona' })
-    const prefix = '<workspace-user-instructions>\n"Use Chinese"\n</workspace-user-instructions>'
-    const wrapper = await root.plugin({ name: 'workspace-context', apply(ctx: Context) {
-      ctx.on('agent/pre-step', (event: AgentPreStepEvent, next: () => unknown) => {
-        for (let index = 0; event.messages[index]?.role === 'system'; index += 1) {
-          const message = event.messages[index]!
-          message.content = message.content.replace(prefix, '').trim()
-          if (!message.content) { event.messages.splice(index, 1); index -= 1 }
-        }
-        event.messages.unshift({ role: 'system', content: prefix })
-        event.requestHeaderOwnsSystem = true
-        return next()
-      }, { prepend: true })
-    } })
     const requests: string[][] = []
     const llm: LLMAdapter = { async complete(messages) {
       requests.push(messages.map(message => message.content))
-      return requests.length === 1
-        ? { content: '', toolCalls: [{ id: 'goal', name: 'check', arguments: {} }], finishReason: 'tool_calls' }
+      return requests.length % 2 === 1
+        ? { content: '', toolCalls: [{ id: `check-${requests.length}`, name: 'check', arguments: {} }], finishReason: 'tool_calls' }
         : { content: 'done', finishReason: 'stop' }
     } }
     const registry: ToolsService = root.get('tools')
@@ -78,12 +58,17 @@ it('shares the request header with other dynamic contexts without duplicating me
     root.provide('session', session)
     await root.plugin(agent, { session, llm })
     const service: AgentService = root.get('agent')
-    await service.run({ messages: [...await session.deriveMessages(), { role: 'user', content: 'go' }] })
-    expect(requests).toHaveLength(2)
-    for (const request of requests) expect(request.join('\n').split('Persistent memory for this run:')).toHaveLength(2)
+    await service.run({ text: 'go' })
+    await root.memory.writeProject('- Run lint')
+    await service.run({ messages: [...await session.deriveMessages(), { role: 'user', content: 'again' }] })
+    expect(requests).toHaveLength(4)
+    for (const request of requests) {
+      expect(request[0]).toBe(requests[0]![0])
+      expect(request.join('\n').split('Persistent memory:')).toHaveLength(2)
+    }
+    expect(requests[0]![0]).toContain('Use pnpm')
+    expect(requests[3]!.join('\n')).not.toContain('Run lint')
     expect((await session.read()).filter(event => event.type === 'checkpoint')).toHaveLength(0)
-    expect((await session.read()).filter(event => event.type === 'user/message').map(event => event.payload.content)).toEqual(['go'])
-    await wrapper.dispose()
   } finally {
     await session.close()
     await root.fiber.dispose()
@@ -128,7 +113,7 @@ it('curates project memory from compaction and skips an unchanged result', async
   }
 })
 
-it('records the injected memory snapshot in the request header', async () => {
+it('records the memory in the frame and the request header', async () => {
   const { root, session } = await setup()
   try {
     await root.memory.rememberGlobal('Prefers Chinese replies')
@@ -143,22 +128,25 @@ it('records the injected memory snapshot in the request header', async () => {
     const service = root.get('agent') as AgentService
     await service.run({ text: '你好' })
     expect(session.requestHeader()?.system).toContain('Prefers Chinese replies')
-    expect((await session.deriveMessages()).map(message => message.content)).toEqual(['你好', '你好'])
+    // The frame is durable history: the next run reuses it instead of re-reading memory.
+    const derived = await session.deriveMessages()
+    expect(derived[0]).toMatchObject({ role: 'system' })
+    expect(derived[0]?.content).toContain('Prefers Chinese replies')
+    expect(derived.slice(1).map(message => message.content)).toEqual(['你好', '你好'])
   } finally {
     await session.close()
     await root.fiber.dispose()
   }
 })
 
-it('retains the coding persona as durable history when memory is injected', async () => {
+it('keeps an existing durable frame and leaves memory to the next compaction', async () => {
   const { root, session } = await setup()
   try {
     await root.memory.writeProject('- Use pnpm')
     await session.append('system/message', { content: 'Coding persona' })
     const llm: LLMAdapter = {
       async complete(messages) {
-        expect(messages[0]?.content).toContain('Use pnpm')
-        expect(messages[1]?.content).toBe('Coding persona')
+        expect(messages[0]?.content).toBe('Coding persona')
         return { content: 'done', finishReason: 'stop' }
       },
     }

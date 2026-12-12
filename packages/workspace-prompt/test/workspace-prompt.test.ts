@@ -29,7 +29,7 @@ it('persists workspace instructions, refreshes assembly and can clear them', asy
   }
 })
 
-it.each([false, true])('shares a single dynamic header with memory across steps and runs (memoryFirst=%s)', async memoryFirst => {
+it('keeps instructions in the frame and announces an edit once at the next run', async () => {
   const workspace = await mkdtemp(join(tmpdir(), 'tnega-prompt-memory-'))
   const root = new Context()
   const session = new SessionLog(join(workspace, 'session.jsonl'))
@@ -37,12 +37,10 @@ it.each([false, true])('shares a single dynamic header with memory across steps 
     await root.plugin(systemPrompt)
     await root.plugin(tools)
     await root.plugin(memoryLocal, { cwd: workspace, globalFile: join(workspace, 'global.md') })
-    if (memoryFirst) await root.plugin(toolMemory)
+    await root.plugin(toolMemory)
     await root.plugin(workspacePrompt, { workspace })
-    if (!memoryFirst) await root.plugin(toolMemory)
     await root.memory.writeProject('- Use pnpm')
     await writeWorkspacePrompt(workspace, 'Answer in Chinese.')
-    await session.append('system/message', { content: 'Coding persona' })
     const registry: ToolsService = root.get('tools')
     registry.register({ schema: { name: 'check', description: 'Check', parameters: {} }, async execute() { return 'ok' } })
     const requests: string[][] = []
@@ -55,20 +53,29 @@ it.each([false, true])('shares a single dynamic header with memory across steps 
     root.provide('session', session)
     await root.plugin(agent, { session, llm })
     const service: AgentService = root.get('agent')
-    for (const memory of ['- Use pnpm', '- Run lint']) {
-      await root.memory.writeProject(memory)
-      await service.run({ messages: [...await session.deriveMessages(), { role: 'user', content: 'go' }] })
-      for (const request of requests.slice(-2)) {
-        expect(request[0]).toContain(memory)
-        expect(request[0]).toContain('Answer in Chinese.')
-        expect(request[1]).toBe('Coding persona')
-        expect(request.join('\n').split('Persistent memory for this run:')).toHaveLength(2)
-        expect(request.join('\n').split('<workspace-user-instructions>')).toHaveLength(2)
-      }
+    const run = async (text: string) => {
+      await service.run({ messages: [...await session.deriveMessages(), { role: 'user', content: text }] })
     }
-    expect(requests).toHaveLength(4)
+    await run('go')
+    await run('same instructions')
+    await writeWorkspacePrompt(workspace, 'Answer in English.')
+    await run('edited')
+    await run('unchanged since')
+    await writeWorkspacePrompt(workspace, '')
+    await run('cleared')
+    expect(requests).toHaveLength(10)
+    const frame = requests[0]![0]!
+    expect(frame).toContain('Answer in Chinese.')
+    expect(frame).toContain('Use pnpm')
+    for (const request of requests) expect(request[0]).toBe(frame)
+    const notices = (await session.deriveMessages())
+      .filter(message => message.role === 'system' && message.content !== frame)
+      .map(message => message.content)
+    expect(notices).toHaveLength(2)
+    expect(notices[0]).toContain('changed the workspace instructions')
+    expect(notices[0]).toContain('Answer in English.')
+    expect(notices[1]).toContain('cleared the workspace instructions')
     expect((await session.read()).filter(event => event.type === 'checkpoint')).toHaveLength(0)
-    expect((await session.read()).filter(event => event.type === 'user/message').map(event => event.payload.content)).toEqual(['go', 'go'])
   } finally {
     await session.close()
     await root.fiber.dispose()

@@ -3017,6 +3017,9 @@ importers:
       '@tnega/home':
         specifier: workspace:*
         version: link:../home
+      '@tnega/session':
+        specifier: workspace:*
+        version: link:../session
       '@tnega/web-kit':
         specifier: workspace:*
         version: link:../web-kit
@@ -3024,9 +3027,6 @@ importers:
       '@tnega/memory-local':
         specifier: workspace:*
         version: link:../memory/memory-local
-      '@tnega/session':
-        specifier: workspace:*
-        version: link:../session
       '@tnega/tool-memory':
         specifier: workspace:*
         version: link:../memory/tool-memory
@@ -5237,6 +5237,7 @@ packages:
   glob@13.0.6:
     resolution: {integrity: sha512-Wjlyrolmm8uDpm/ogGyXZXb1Z+Ca2B8NbJwqBVg0axK9GbBeoS7yGV6vjXnYdGm6X53iehEuxxbyiKp8QmN4Vw==}
     engines: {node: 18 || 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   glob@7.2.3:
     resolution: {integrity: sha512-nFR0zLpU2YCaRxwoCJvL6UvCH2JFyFVIvwTLsIf21AuHlMskA1hhTdk+LlYJtOlYt9v6dvszD2BGRqBL+iQK9Q==}

@@ -34,6 +34,7 @@ import type {
   AgentHooks,
   AgentInput,
   AgentNextStepClaimer,
+  AgentFrameBuiltEvent,
   AgentPreStepEvent,
   AgentRequestErrorEvent,
   AgentRequestEvent,
@@ -493,6 +494,15 @@ export class AgentService {
   readonly inbox: AgentInbox
   private _seriesStarted = false
   private _persistedRequest = false
+  /**
+   * The tool half of the prompt frame: the schemas the model was shown when
+   * the frame was last built (first request, or the last compaction). Kept
+   * verbatim while the same tools stay registered, so a description that
+   * renders differently later does not change the cached prefix.
+   */
+  private _frameTools: ReadonlyMap<string, ToolDefinition['schema']> | undefined
+  /** A frame built but not yet announced: its tools are taken at the next request. */
+  private _pendingFrame: Pick<AgentFrameBuiltEvent, 'reason' | 'system'> | undefined
   private _streamRevision = 0
 
   private _attempt(session: SessionLog, turn: number, step: number): AssistantStreamAttempt {
@@ -1208,12 +1218,8 @@ export class AgentService {
     const summary = compactMessages
       .map(message => `${message.role}: ${message.content}`)
       .join('\n')
-    await session.compact({
-      keepTokens,
-      summary,
-      tokensBefore: usage.tokens,
-      messages: compactMessages.map(message => copyMessages([message])[0]!),
-    })
+    // Listeners update what the next frame reads (project memory) before it
+    // is assembled, so the new frame carries what this compaction learned.
     if (llm) {
       try {
         await this.ctx.parallel('agent/context-compacted', {
@@ -1226,11 +1232,32 @@ export class AgentService {
         this.ctx.logger.warn(`project memory update failed after compaction: ${String(error)}`)
       }
     }
-    // The request continues from the compacted Session: the summary, the
-    // retained tail, then the input not yet persisted.
+    // Compaction is the one point where the prompt frame is rebuilt: a fresh
+    // system message (never the old one) heads the checkpoint, and the tool
+    // snapshot is retaken at the next request.
+    const frame = await this._assembleSystem()
+    const checkpointMessages: ModelMessage[] = [
+      ...(frame ? [{ role: 'system' as const, content: frame }] : []),
+      ...copyMessages(compactMessages),
+    ]
+    await session.compact({
+      keepTokens,
+      summary,
+      tokensBefore: usage.tokens,
+      messages: checkpointMessages,
+    })
+    this._frameTools = undefined
+    this._pendingFrame = { reason: 'compaction', system: frame ?? '' }
+    // The request continues from the compacted Session: the new frame, the
+    // summary, the retained tail, then the input not yet persisted. The old
+    // run-local system head is dropped when the frame replaces it.
     const next = pending
-      ? [...copyMessages(messages.slice(0, head)), ...await session.deriveMessages(), ...copyMessages(pending)]
-      : compactMessages.map(message => copyMessages([message])[0]!)
+      ? [
+        ...(frame ? [] : copyMessages(messages.slice(0, head))),
+        ...await session.deriveMessages(),
+        ...copyMessages(pending),
+      ]
+      : checkpointMessages
     this.ctx.emit('agent/context-compact', {
       type: 'agent/context-compact',
       messagesBefore: messages.length,
@@ -1413,15 +1440,31 @@ export class AgentService {
           : [])
   }
 
-  private async _initialMessages(input: AgentInput): Promise<ModelMessage[]> {
+  /**
+   * Assemble the system half of the prompt frame from scratch: persona,
+   * sections and every registered context (skills, memory, workspace
+   * instructions). Called only when a frame is built — the first request of
+   * a session and each compaction — never to refresh a frame in between.
+   */
+  private async _assembleSystem(): Promise<string | undefined> {
     const promptService = this.ctx.get('systemPrompt', false)
     const assembled = promptService
       ? (await promptService.assemble({}, this.ctx)).text.trim()
       : undefined
     const systemPrompt = assembled || this.inbox.injected().get('agentSystem')
-    const systemMessage = typeof systemPrompt === 'string' && systemPrompt
+    return typeof systemPrompt === 'string' && systemPrompt ? systemPrompt : undefined
+  }
+
+  private async _initialMessages(input: AgentInput): Promise<ModelMessage[]> {
+    // A history that already opens with its frame keeps it: the frame only
+    // changes at compaction, so every run of a session shares one prefix.
+    if (input.messages?.[0]?.role === 'system') return copyMessages(input.messages)
+    const systemPrompt = await this._assembleSystem()
+    const systemMessage = systemPrompt
       ? [{ role: 'system' as const, content: systemPrompt }]
       : []
+    this._frameTools = undefined
+    this._pendingFrame = { reason: 'initial', system: systemPrompt ?? '' }
     if (input.messages?.length) {
       const first = input.messages[0]
       if (first?.role === 'system') return copyMessages(input.messages)
@@ -1516,6 +1559,31 @@ export class AgentService {
     // service is mounted, its assembled schema list narrows what the model
     // sees — but only to tools that are actually registered, so a declared
     // schema can never advertise an un-executable stub.
+    const live = await this._liveTools()
+    // Between frames the model keeps seeing the schemas it was shown when the
+    // frame was built, in the same order, while the same tools are registered.
+    // When the set itself changes the live list wins (it is what can run) and
+    // becomes the new snapshot.
+    const frame = this._frameTools
+    if (frame && frame.size === live.length && live.every(tool => frame.has(tool.schema.name))) {
+      const byName = new Map(live.map(tool => [tool.schema.name, tool] as const))
+      return [...frame.values()].map(schema => ({ ...byName.get(schema.name)!, schema }))
+    }
+    // A snapshot, not the live object: a schema that renders lazily must not
+    // leak a later rendering into the frozen frame.
+    this._frameTools = new Map(live.map(tool => [tool.schema.name, snapshotSchema(tool.schema)] as const))
+    const built = this._pendingFrame
+    this._pendingFrame = undefined
+    this.ctx.emit('agent/frame-built', {
+      ...(this.config.agentId ? { agentId: this.config.agentId } : {}),
+      reason: built?.reason ?? 'tools',
+      system: built?.system ?? '',
+      tools: live.map(tool => tool.schema),
+    } satisfies AgentFrameBuiltEvent)
+    return live
+  }
+
+  private async _liveTools(): Promise<readonly ToolDefinition[]> {
     const executable = this._tools().list()
     const promptService = this.ctx.get('systemPrompt', false)
     if (!promptService) return executable
@@ -1527,10 +1595,19 @@ export class AgentService {
       .filter((tool): tool is ToolDefinition => tool !== undefined)
   }
 
+
   private _llm(): LLMAdapter | undefined {
     if (this.config.llm) return this.config.llm
     const service = this.ctx.get('llm', false)
     return service?.current()
+  }
+}
+
+function snapshotSchema(schema: ToolDefinition['schema']): ToolDefinition['schema'] {
+  return {
+    name: schema.name,
+    description: schema.description,
+    ...(schema.parameters !== undefined ? { parameters: structuredClone(schema.parameters) } : {}),
   }
 }
 

@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Context } from '@tnega/core'
 import type { AgentPreStepEvent } from '@tnega/agent'
+import type { ModelMessage } from '@tnega/session'
 import { workspaceStateDir } from '@tnega/home'
 
 export async function readWorkspacePrompt(workspace: string): Promise<string> {
@@ -24,45 +25,53 @@ export async function writeWorkspacePrompt(workspace: string, prompt: string): P
   } finally { await rm(temporary, { force: true }) }
 }
 
+const BLOCK = /<workspace-user-instructions>\n([^\n]*)\n<\/workspace-user-instructions>/g
+
+function block(prompt: string): string {
+  return `<workspace-user-instructions>\n${JSON.stringify(prompt)}\n</workspace-user-instructions>`
+}
+
+/**
+ * The instructions the model was last given: the newest block in its system
+ * messages (the frame, or a later change notice), or none.
+ */
+function instructionsIn(messages: readonly ModelMessage[]): string {
+  let latest = ''
+  for (const message of messages) {
+    if (message.role !== 'system') continue
+    for (const match of message.content.matchAll(BLOCK)) {
+      try {
+        const value: unknown = JSON.parse(match[1]!)
+        if (typeof value === 'string') latest = value
+      } catch { /* not ours */ }
+    }
+  }
+  return latest
+}
+
 export const workspacePrompt = {
   name: 'workspace-prompt',
   inject: ['systemPrompt'],
   apply(ctx: Context, { workspace }: { workspace: string }) {
     const prompts = ctx.systemPrompt
-    const headers = new Map<string, string>()
-    const wrap = (prompt: string) => prompt ? `<workspace-user-instructions>\n${JSON.stringify(prompt)}\n</workspace-user-instructions>` : ''
+    const wrap = (prompt: string) => prompt ? block(prompt) : ''
+    // Part of the prompt frame, which is rebuilt only at compaction (or for a
+    // new session). An edit in between is announced once, at the start of the
+    // next run, as a trailing system message: the cached prefix stays intact.
     ctx.effect(() => prompts.registerContext({
       name: 'workspace:user-instructions', order: 100,
       content: async () => wrap(await readWorkspacePrompt(workspace)),
     }))
-    // A resumed Agent supplies durable messages with an existing system persona,
-    // so initial assembly alone cannot inject dynamic contexts. Keep this prefix
-    // in the request header, as toolMemory does, rather than in Session history.
     ctx.on('agent/pre-step', async (event: AgentPreStepEvent, next: () => unknown) => {
-      const key = event.agentId ?? ''
-      const previous = headers.get(key)
-      if (previous && event.messages[0]?.role === 'system' && event.messages[0].content === previous) event.messages.shift()
-      // Other contexts (jobs/skills) can surround this one in initial assembly.
-      // Strip our JSON-encoded single-line block before adding the current value.
-      for (let index = 0; event.messages[index]?.role === 'system'; index += 1) {
-        const message = event.messages[index]!
-        const cleaned = message.content.replace(/<workspace-user-instructions>\n[^\n]*\n<\/workspace-user-instructions>/g, '')
-        if (cleaned !== message.content) {
-          message.content = cleaned.trim()
-          if (!message.content) { event.messages.splice(index, 1); index -= 1 }
-        }
+      if (event.index !== 0) return next()
+      const current = await readWorkspacePrompt(workspace)
+      if (current !== instructionsIn(event.messages)) {
+        event.messages.push({ role: 'system', content: current
+          ? `The user changed the workspace instructions. These replace any earlier workspace instructions:\n${block(current)}`
+          : `The user cleared the workspace instructions. Ignore the earlier ones:\n${block('')}` })
       }
-      const header = wrap(await readWorkspacePrompt(workspace))
-      if (header) {
-        if (event.requestHeaderOwnsSystem && event.messages[0]?.role === 'system') {
-          event.messages[0].content = `${header}\n\n${event.messages[0].content}`
-        } else event.messages.unshift({ role: 'system', content: header })
-        event.requestHeaderOwnsSystem = true
-        headers.set(key, header)
-      } else headers.delete(key)
       return next()
     })
-    ctx.on('agent/disposed', (event: { id: string }) => { headers.delete(event.id) })
   },
 }
 

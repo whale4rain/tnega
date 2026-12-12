@@ -225,6 +225,20 @@ export interface AgentContextCompactEvent {
 }
 
 /** Awaited after a durable compaction; consumers may curate long-lived memory. */
+/**
+ * A prompt frame was (re)built: the system message and tool list the model
+ * keeps seeing, byte for byte, until the next compaction. `initial` is a
+ * session's first request, `compaction` follows a compaction, and `tools`
+ * means only the registered tool set changed in between (the system message
+ * is then unchanged and `system` is empty).
+ */
+export interface AgentFrameBuiltEvent {
+  agentId?: string
+  reason: 'initial' | 'compaction' | 'tools'
+  system: string
+  tools: readonly ToolDefinition['schema'][]
+}
+
 export interface AgentContextCompactedEvent {
   /** The live Agent whose context was compacted, when it has an identity. */
   agentId?: string

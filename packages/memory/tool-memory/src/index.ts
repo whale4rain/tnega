@@ -1,4 +1,4 @@
-import type { AgentContextCompactedEvent, AgentPreStepEvent, AgentTurnStartEvent, LLMAdapter } from '@tnega/agent'
+import type { AgentContextCompactedEvent, AgentTurnStartEvent, LLMAdapter } from '@tnega/agent'
 import type { Context } from '@tnega/core'
 import type { MemoryService } from '@tnega/memory'
 import type { ModelMessage } from '@tnega/session'
@@ -47,7 +47,7 @@ function memoryBlock(global: string, project: string): string {
   const parts: string[] = []
   if (global.trim()) parts.push(`<global-memory>\n${global.trim()}\n</global-memory>`)
   if (project.trim()) parts.push(`<project-memory>\n${project.trim()}\n</project-memory>`)
-  return parts.length ? `Persistent memory for this run:\n${parts.join('\n\n')}` : ''
+  return parts.length ? `Persistent memory:\n${parts.join('\n\n')}` : ''
 }
 
 export interface ToolMemoryConfig {
@@ -62,8 +62,6 @@ export const toolMemory = {
     const memory = ctx.memory
     const tools = ctx.tools
     const explicitGlobalRequests = new Map<string, boolean>()
-    const runMemoryBlocks = new Map<string, string>()
-    const injectedMemoryBlocks = new Map<string, string>()
     const isChild = (id: string): boolean => {
       const registry = ctx.get('agents', false)
       return registry?.get(id)?.meta.subagentMode !== undefined
@@ -72,40 +70,23 @@ export const toolMemory = {
     ctx.on('agent/turn-start', (event: AgentTurnStartEvent) => {
       const id = event.agentId ?? ''
       explicitGlobalRequests.set(id, !isChild(id) && userRequestedMemory(event))
-      runMemoryBlocks.delete(id)
     })
     ctx.on('agent/disposed', (event: { id: string }) => {
       explicitGlobalRequests.delete(event.id)
-      runMemoryBlocks.delete(event.id)
-      injectedMemoryBlocks.delete(event.id)
     })
-    ctx.on('agent/pre-step', async (event: AgentPreStepEvent, next: () => unknown) => {
-      const id = event.agentId ?? ''
-      if (event.index === 0) {
-        const [global, project] = await Promise.all([memory.read('global'), memory.read('project')])
-        runMemoryBlocks.set(id, memoryBlock(global, project))
-      }
-      const runMemoryBlock = runMemoryBlocks.get(id) ?? ''
-      const previousBlock = injectedMemoryBlocks.get(id)
-      for (let index = 0; event.messages[index]?.role === 'system'; index += 1) {
-        const message = event.messages[index]!
-        for (const block of new Set([previousBlock, runMemoryBlock])) {
-          if (block) message.content = message.content.split(block).join('').trim()
-        }
-        if (!message.content) { event.messages.splice(index, 1); index -= 1 }
-      }
-      if (runMemoryBlock) {
-        // Compaction may have replaced the request-local prefix between steps.
-        // Share one header-owned message with other dynamic contexts; separate
-        // prefixes would be persisted as surface rewrites and duplicate memory.
-        if (event.requestHeaderOwnsSystem && event.messages[0]?.role === 'system') {
-          event.messages[0].content = `${runMemoryBlock}\n\n${event.messages[0].content}`
-        } else event.messages.unshift({ role: 'system', content: runMemoryBlock })
-        event.requestHeaderOwnsSystem = true
-        injectedMemoryBlocks.set(id, runMemoryBlock)
-      }
-      return next()
-    })
+    // Memory is part of the prompt frame: read when the frame is built (the
+    // session's first request and each compaction), not re-pasted every run,
+    // so a memory update never invalidates the cached prefix mid-session.
+    const prompts = ctx.get('systemPrompt', false)
+    if (prompts) {
+      ctx.effect(() => prompts.registerContext({
+        name: 'memory', order: 90,
+        content: async () => {
+          const [global, project] = await Promise.all([memory.read('global'), memory.read('project')])
+          return memoryBlock(global, project)
+        },
+      }))
+    }
     ctx.on('agent/context-compacted', async (event: AgentContextCompactedEvent) => {
       await consolidateProjectMemory(memory, event.llm, event.summary, event.sourceMessages)
     })
