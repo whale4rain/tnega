@@ -1,7 +1,7 @@
-import type { AgentContextBudget, LLMAdapter } from '@tnega/agent'
+import type { AgentCompactionSpan, AgentContextBudget, LLMAdapter } from '@tnega/agent'
 import type { ModelMessage } from '@tnega/session'
 import { buildCompactionIndex, indexSection, splitIndex } from './compaction-index.js'
-import { buildCompactionPrompt, serializeMessages, SUMMARIZATION_SYSTEM_PROMPT, truncateSummaryText } from './compaction-prompt.js'
+import { buildCompactionPrompt, buildSharedCompactionPrompt, serializeMessages, SUMMARIZATION_SYSTEM_PROMPT, truncateSummaryText } from './compaction-prompt.js'
 
 /** How a compaction summary is marked in the model's context. */
 export const SUMMARY_PREFIX = '[compressed conversation]\n'
@@ -27,12 +27,8 @@ export function autoContextBudget(options: {
       // The model updates only the narrative; the index is rebuilt from the
       // log below, carrying the earlier index forward.
       const previous = previousSummary === undefined ? undefined : splitIndex(previousSummary)
-      const completion = await options.llm().complete([
-        { role: 'system', content: SUMMARIZATION_SYSTEM_PROMPT },
-        { role: 'user', content: buildCompactionPrompt(conversation, previous?.narrative) },
-      ], [], {})
-      const summary = completion.content?.trim()
-      if (!summary) throw new Error('compaction returned no summary')
+      const summary = (span.request ? await sharedSummary(options.llm(), span.request, previous !== undefined) : undefined)
+        ?? await standaloneSummary(options.llm(), conversation, previous?.narrative)
       const index = buildCompactionIndex(span.events, previous?.index)
       return [{ role: 'system', content: `${SUMMARY_PREFIX}${summary}${indexSection(index)}` }]
     },
@@ -64,4 +60,39 @@ export function splitSummary(messages: readonly ModelMessage[]): { conversation:
     }
   })
   return { conversation, ...(previousSummary ? { previousSummary } : {}) }
+}
+
+/**
+ * The summary as one more turn of the agent's own last request: same
+ * messages, tools and route, so the provider serves the conversation from
+ * its prompt cache. Undefined when the model answers with anything but a
+ * summary (a tool call, nothing), so the standalone prompt can take over.
+ */
+async function sharedSummary(
+  llm: LLMAdapter,
+  request: NonNullable<AgentCompactionSpan['request']>,
+  hasPrevious: boolean,
+): Promise<string | undefined> {
+  try {
+    const completion = await llm.complete(
+      [...request.messages, { role: 'user', content: buildSharedCompactionPrompt(hasPrevious) }],
+      request.tools,
+      request.options,
+    )
+    if (completion.toolCalls?.length) return undefined
+    return completion.content?.trim() || undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** The summary from a fresh request that carries the conversation as text. */
+async function standaloneSummary(llm: LLMAdapter, conversation: readonly ModelMessage[], previous: string | undefined): Promise<string> {
+  const completion = await llm.complete([
+    { role: 'system', content: SUMMARIZATION_SYSTEM_PROMPT },
+    { role: 'user', content: buildCompactionPrompt(conversation, previous) },
+  ], [], {})
+  const summary = completion.content?.trim()
+  if (!summary) throw new Error('compaction returned no summary')
+  return summary
 }

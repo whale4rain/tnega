@@ -16,7 +16,10 @@ it('compacts a long web session by itself once it passes 75% of the window', asy
       const body = JSON.parse(raw) as { messages: Array<{ role: string; content: unknown }>; stream?: boolean }
       const text = JSON.stringify(body.messages)
       const system = String(body.messages[0]?.content ?? '')
-      const kind = system.startsWith('You are a context summarization assistant') ? 'summary'
+      // The summary is either its own request or one more turn on the agent's
+      // cached prefix, asked for by a trailing instruction.
+      const last = String(body.messages.at(-1)?.content ?? '')
+      const kind = system.startsWith('You are a context summarization assistant') || last.includes('Your context is about to be compacted') ? 'summary'
         : system.startsWith('You check on an AI coding agent') ? 'judge' : 'run'
       seen.push({ kind, text })
       let delta: Record<string, unknown>

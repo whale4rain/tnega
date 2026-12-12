@@ -196,6 +196,12 @@ export interface AgentContextBudget {
    */
   hardRatio?: number
   keepTokens?: number
+  /**
+   * Share of the window at which the next summary starts in the background
+   * (default 0.6, only with `summarize`); it is applied at the first step
+   * boundary after it is ready. 0 turns background compaction off.
+   */
+  earlyRatio?: number
   summarize?: AgentContextSummarizer
   /**
    * Asked once per Agent Run when it crosses `compactRatio` between steps:
@@ -218,6 +224,17 @@ export type AgentContextNearEndJudge = (
  */
 export interface AgentCompactionSpan {
   events: readonly SessionEvent[]
+  /**
+   * The last request the model received in this run, verbatim (messages,
+   * tools and route options). A summarizer that sends these unchanged and
+   * appends its own instruction reads the conversation from the provider's
+   * prompt cache instead of paying for it again.
+   */
+  request?: {
+    messages: readonly ModelMessage[]
+    tools: readonly ToolDefinition[]
+    options: CompleteOptions
+  }
 }
 
 export type AgentContextSummarizer = (
@@ -233,6 +250,8 @@ export interface AgentContextCompactEvent {
   limit: number
   keepTokens: number
   messagesAfter: number
+  /** The summary was written in the background while the run kept working. */
+  background?: boolean
 }
 
 /** Awaited after a durable compaction; consumers may curate long-lived memory. */

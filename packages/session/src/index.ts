@@ -556,6 +556,13 @@ export interface CompactOptions {
    * a no-op.
    */
   through?: number
+  /**
+   * Allow the kept tail to start at a model step inside the current user
+   * turn when no later user turn exists. The caller must then make the
+   * transcript valid again (a user message before the tail's first
+   * assistant message).
+   */
+  midTurn?: boolean
   summary?: string
   tokensBefore?: number
   messages?: ModelMessage[]
@@ -583,6 +590,13 @@ export const DEFAULT_CONTEXT_LIMIT = 128_000
  * result cannot push a step past the limit before compaction gets a chance.
  */
 export const DEFAULT_CONTEXT_COMPACT_RATIO = 0.75
+
+/**
+ * Below the compact ratio but past this one, the next summary is written in
+ * the background while the run keeps working, so the step that reaches the
+ * compact ratio usually finds it ready instead of waiting for it.
+ */
+export const DEFAULT_CONTEXT_EARLY_RATIO = 0.6
 
 /**
  * A run that is about to finish may defer compaction past the compact ratio,
@@ -1364,7 +1378,15 @@ export function compactSplit(surfaceEvents: readonly SessionEvent[], options: Co
     } else {
       let lastUser = surfaceEvents.length - 1
       while (lastUser >= 0 && surfaceEvents[lastUser]!.type !== 'user/message') lastUser -= 1
-      split = lastUser >= 0 ? lastUser : surfaceEvents.length
+      // Inside one long task there is no later user turn to cut at. With
+      // `midTurn` the cut falls on the next model step instead (an assistant
+      // message opens it, its tool results follow), so the newest steps stay
+      // verbatim rather than the whole task being summarized away.
+      let step = split
+      while (options.midTurn && step < surfaceEvents.length && surfaceEvents[step]!.type !== 'assistant/message') step += 1
+      split = options.midTurn && step < surfaceEvents.length && step > lastUser
+        ? step
+        : lastUser >= 0 ? lastUser : surfaceEvents.length
     }
   }
   return split
@@ -1829,7 +1851,7 @@ export class SessionLog {
    * The surface events a compaction with these options would shadow, without
    * compacting: what a summarizer reads, and what `through` then names.
    */
-  compactionSpan(options: Pick<CompactOptions, 'keep' | 'keepTokens'> = {}): Promise<SessionEvent[]> {
+  compactionSpan(options: Pick<CompactOptions, 'keep' | 'keepTokens' | 'midTurn'> = {}): Promise<SessionEvent[]> {
     return this._run(async () => {
       await this._ensureLoaded()
       const events = this._events

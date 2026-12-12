@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 
 import {
   DEFAULT_CONTEXT_COMPACT_RATIO,
+  DEFAULT_CONTEXT_EARLY_RATIO,
   DEFAULT_CONTEXT_HARD_RATIO,
   DEFAULT_CONTEXT_LIMIT,
   DEFAULT_CONTEXT_RETAIN_RATIO,
@@ -16,6 +17,7 @@ import {
   renderToolResult,
   TOOL_OUTPUT_META_KIND,
   type RequestContextPayload,
+  type SessionEvent,
   type SessionLog,
   type ToolResultPayload,
   type TurnEndReason,
@@ -34,6 +36,7 @@ import type {
   AgentHooks,
   AgentInput,
   AgentNextStepClaimer,
+  AgentCompactionSpan,
   AgentFrameBuiltEvent,
   AgentPreStepEvent,
   AgentRequestErrorEvent,
@@ -501,6 +504,10 @@ export class AgentService {
    * renders differently later does not change the cached prefix.
    */
   private _frameTools: ReadonlyMap<string, ToolDefinition['schema']> | undefined
+  /** A compaction summary being written while the run keeps working. */
+  private _background: BackgroundCompaction | undefined
+  /** The last request the model received, for a summary that shares its prefix. */
+  private _lastRequest: AgentCompactionSpan['request']
   /** A frame built but not yet announced: its tools are taken at the next request. */
   private _pendingFrame: Pick<AgentFrameBuiltEvent, 'reason' | 'system'> | undefined
   private _streamRevision = 0
@@ -745,6 +752,13 @@ export class AgentService {
           }
           streamRequest.tools = request.tools
           streamRequest.options = request.options
+          {
+            // What the model is about to read, so a summary written later can
+            // reuse this cached prefix. The signal belongs to this run only.
+            const shared: CompleteOptions = { ...streamRequest.options }
+            delete shared.signal
+            this._lastRequest = { messages: copyMessages(streamRequest.messages), tools: [...streamRequest.tools], options: shared }
+          }
           let preparation: Promise<void> | undefined
           const prepareRequest = (): Promise<void> => preparation ??= (async () => {
             // Waterfalls may rewrite the envelope until consumption begins.
@@ -1097,6 +1111,22 @@ export class AgentService {
       })
     }
 
+    // A summary still being written when the run ends is finished and
+    // applied now, so the next run starts from a fresh frame instead of
+    // paying for the same summary again.
+    if (this._background) {
+      if (contextBudget && !options.signal?.aborted) {
+        const prepared = await this._takeBackground(true)
+        if (prepared) {
+          await this._commitCompaction(
+            session, prepared, await session.deriveMessages(), llm, contextBudget.limit ?? DEFAULT_CONTEXT_LIMIT,
+          )
+        }
+      } else {
+        this._background = undefined
+      }
+    }
+
     const runResult: AgentRunResult = {
       input: claimed,
       output,
@@ -1143,11 +1173,24 @@ export class AgentService {
     const limit = budget.limit ?? DEFAULT_CONTEXT_LIMIT
     const compactRatio = budget.compactRatio ?? DEFAULT_CONTEXT_COMPACT_RATIO
     const hardRatio = Math.max(compactRatio, budget.hardRatio ?? DEFAULT_CONTEXT_HARD_RATIO)
+    const earlyRatio = budget.summarize ? budget.earlyRatio ?? DEFAULT_CONTEXT_EARLY_RATIO : 0
     if (limit <= 0 || compactRatio <= 0 || compactRatio > 1) {
       throw new AgentError('invalid context budget: limit must be positive and compactRatio must be in (0, 1]')
     }
+    // A summary written in the background is applied at the first step
+    // boundary after it is ready, whatever the ratio is by then.
+    const ready = await this._takeBackground(false)
+    if (ready) {
+      const next = await this._commitCompaction(session, ready, messages, llm, limit)
+      if (next) return next
+    }
     const usage = estimateContextUsage(messages, limit)
-    if (usage.ratio < compactRatio) return copyMessages(messages)
+    if (usage.ratio < compactRatio) {
+      if (earlyRatio > 0 && earlyRatio < compactRatio && usage.ratio >= earlyRatio) {
+        this._startBackground(session, budget, messages, usage, limit)
+      }
+      return copyMessages(messages)
+    }
     // Between steps of a run, a run that is about to finish keeps its context
     // until the hard ratio. A new run (step 0) always starts compacted.
     if (step > 0 && usage.ratio < hardRatio && budget.nearEnd) {
@@ -1161,7 +1204,50 @@ export class AgentService {
       }
       if (state.nearEnd) return copyMessages(messages)
     }
+    // Past the ratio the step waits: for the summary already being written,
+    // or for a new one.
+    const inFlight = await this._takeBackground(true)
+    if (inFlight) {
+      const next = await this._commitCompaction(session, inFlight, messages, llm, limit)
+      if (next) return next
+    }
     return await this._compactNow(session, budget, messages, llm, usage, limit)
+  }
+
+  /**
+   * Start writing the next summary while the run keeps working. It shares
+   * the run's cached prefix (see `AgentCompactionSpan.request`), and a
+   * failure only means the step that needs it compacts synchronously.
+   */
+  private _startBackground(
+    session: SessionLog,
+    budget: AgentContextBudget,
+    messages: readonly ModelMessage[],
+    usage: ContextUsage,
+    limit: number,
+  ): void {
+    if (this._background) return
+    const job: BackgroundCompaction = { settled: false }
+    job.promise = this._prepareCompaction(session, budget, messages, usage, limit)
+      .then(prepared => { job.prepared = { ...prepared, background: true } })
+      .catch((error: unknown) => {
+        this.ctx.logger.warn(`background compaction failed: ${String(error)}`)
+      })
+      .finally(() => { job.settled = true })
+    this._background = job
+  }
+
+  /**
+   * Hand over the background summary: only a finished one unless `wait`,
+   * in which case an unfinished one is awaited. Undefined when there is none
+   * or it failed.
+   */
+  private async _takeBackground(wait: boolean): Promise<PreparedCompaction | undefined> {
+    const job = this._background
+    if (!job || (!job.settled && !wait)) return undefined
+    this._background = undefined
+    await job.promise
+    return job.prepared
   }
 
   /**
@@ -1203,6 +1289,54 @@ export class AgentService {
     usage: ContextUsage,
     limit: number,
   ): Promise<ModelMessage[]> {
+    const prepared = await this._prepareCompaction(session, budget, messages, usage, limit)
+    const next = await this._commitCompaction(session, prepared, messages, llm, limit)
+    if (next) return next
+    // The span left the surface while the summary was written (another
+    // compaction won); there is nothing left for this one to replace.
+    return copyMessages(messages)
+  }
+
+  /**
+   * Fix the span a compaction replaces and write its summary. The span is
+   * fixed first and the commit shadows exactly that span, so the summary's
+   * index matches the log even when the Session grew in between (a summary
+   * written in the background).
+   */
+  private async _prepareCompaction(
+    session: SessionLog,
+    budget: AgentContextBudget,
+    messages: readonly ModelMessage[],
+    usage: ContextUsage,
+    limit: number,
+  ): Promise<PreparedCompaction> {
+    const keepTokens = budget.keepTokens
+      ?? Math.max(1, Math.floor(limit * DEFAULT_CONTEXT_RETAIN_RATIO))
+    const span = await session.compactionSpan({ keepTokens, midTurn: true })
+    const compactMessages = budget.summarize
+      ? await budget.summarize(messages, usage, {
+        events: span,
+        ...(this._lastRequest ? { request: this._lastRequest } : {}),
+      })
+      : [{ role: 'system' as const, content: defaultContextSummary(messages, usage) }]
+    return { keepTokens, span, compactMessages: copyMessages(compactMessages), usage, sourceMessages: copyMessages(messages) }
+  }
+
+  /**
+   * Apply a prepared compaction to the Session and return the messages the
+   * request continues with, or undefined when its span is no longer at the
+   * head of the surface.
+   */
+  private async _commitCompaction(
+    session: SessionLog,
+    prepared: PreparedCompaction,
+    messages: readonly ModelMessage[],
+    llm: LLMAdapter | undefined,
+    limit: number,
+  ): Promise<ModelMessage[] | undefined> {
+    const { keepTokens, span, compactMessages, usage } = prepared
+    const surface = await session.surfaceEvents()
+    if (span.length && !surface.some(event => event.seq === span.at(-1)!.seq)) return undefined
     // Messages already in the Session are what compaction replaces or keeps;
     // input this step has not persisted yet (the new user message) stays.
     const persisted = await session.deriveMessages()
@@ -1210,14 +1344,6 @@ export class AgentService {
     const pending = canonicalMessages(messages.slice(head, head + persisted.length)) === canonicalMessages(persisted)
       ? messages.slice(head + persisted.length)
       : undefined
-    const keepTokens = budget.keepTokens
-      ?? Math.max(1, Math.floor(limit * DEFAULT_CONTEXT_RETAIN_RATIO))
-    // The span is fixed before the summary is written, and the compaction
-    // shadows exactly that span, so the summary's index matches the log.
-    const span = await session.compactionSpan({ keepTokens })
-    const compactMessages = budget.summarize
-      ? await budget.summarize(messages, usage, { events: span })
-      : [{ role: 'system' as const, content: defaultContextSummary(messages, usage) }]
     const summary = compactMessages
       .map(message => `${message.role}: ${message.content}`)
       .join('\n')
@@ -1228,7 +1354,7 @@ export class AgentService {
         await this.ctx.parallel('agent/context-compacted', {
           ...(this.config.agentId ? { agentId: this.config.agentId } : {}),
           summary,
-          sourceMessages: copyMessages(messages),
+          sourceMessages: copyMessages(prepared.sourceMessages),
           llm,
         })
       } catch (error) {
@@ -1239,9 +1365,17 @@ export class AgentService {
     // system message (never the old one) heads the checkpoint, and the tool
     // snapshot is retaken at the next request.
     const frame = await this._assembleSystem()
+    // A span cut inside the current task leaves a tail that opens on a model
+    // step; a user message bridges the summary to it, as every provider
+    // needs a user turn before an assistant one.
+    const after = span.length ? surface[surface.findIndex(event => event.seq === span.at(-1)!.seq) + 1] : undefined
+    const bridge: ModelMessage[] = after && after.type !== 'user/message'
+      ? [{ role: 'user', content: COMPACTION_BRIDGE }]
+      : []
     const checkpointMessages: ModelMessage[] = [
       ...(frame ? [{ role: 'system' as const, content: frame }] : []),
       ...copyMessages(compactMessages),
+      ...bridge,
     ]
     await session.compact({
       ...(span.length ? { through: span.at(-1)!.seq } : { keepTokens }),
@@ -1251,6 +1385,7 @@ export class AgentService {
     })
     this._frameTools = undefined
     this._pendingFrame = { reason: 'compaction', system: frame ?? '' }
+    this._lastRequest = undefined
     // The request continues from the compacted Session: the new frame, the
     // summary, the retained tail, then the input not yet persisted. The old
     // run-local system head is dropped when the frame replaces it.
@@ -1268,6 +1403,7 @@ export class AgentService {
       limit,
       keepTokens,
       messagesAfter: next.length,
+      ...(prepared.background ? { background: true } : {}),
     })
     return next
   }
@@ -1604,6 +1740,23 @@ export class AgentService {
     const service = this.ctx.get('llm', false)
     return service?.current()
   }
+}
+
+const COMPACTION_BRIDGE = 'Context was compacted mid-task. Continue the task from the summary above; your most recent steps follow verbatim.'
+
+interface PreparedCompaction {
+  keepTokens: number
+  span: readonly SessionEvent[]
+  compactMessages: ModelMessage[]
+  usage: ContextUsage
+  sourceMessages: ModelMessage[]
+  background?: boolean
+}
+
+interface BackgroundCompaction {
+  settled: boolean
+  promise?: Promise<void>
+  prepared?: PreparedCompaction
 }
 
 function snapshotSchema(schema: ToolDefinition['schema']): ToolDefinition['schema'] {

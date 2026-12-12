@@ -38,7 +38,7 @@ Use this EXACT format:
 
 Keep each section concise. Preserve exact file paths, function names, and error messages.`
 
-const UPDATE_SUMMARIZATION_INSTRUCTIONS = `Update the existing structured summary with new information. RULES:
+export const UPDATE_SUMMARIZATION_INSTRUCTIONS = `Update the existing structured summary with new information. RULES:
 - PRESERVE all existing information from the previous summary
 - ADD new progress, decisions, and context from the new messages
 - UPDATE the Progress section: move items from "In Progress" to "Done" when completed
@@ -122,4 +122,16 @@ export function serializeMessages(messages: readonly ModelMessage[]): string {
 export function truncateSummaryText(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text
   return `${text.slice(0, maxChars)}\n\n[... ${text.length - maxChars} more characters truncated]`
+}
+
+const SHARED_PREAMBLE = 'Pause the task: do not call any tool and do not continue the work. Your context is about to be compacted, and the summary you write now replaces the conversation above.'
+
+/**
+ * The instruction appended to the agent's own last request when the summary
+ * reuses its cached prefix: the conversation is already above, so only the
+ * format is asked for.
+ */
+export function buildSharedCompactionPrompt(hasPreviousSummary: boolean): string {
+  if (!hasPreviousSummary) return `${SHARED_PREAMBLE}\n\n${SUMMARIZATION_PROMPT}`
+  return `${SHARED_PREAMBLE}\n\nThe conversation above starts from an earlier summary (the [compressed conversation] message). ${UPDATE_SUMMARIZATION_INSTRUCTIONS}\n\nLeave out the earlier summary's "Index of compacted messages" section: it is rebuilt separately.`
 }
