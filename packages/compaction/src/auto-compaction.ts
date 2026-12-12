@@ -27,8 +27,8 @@ export function autoContextBudget(options: {
       // The model updates only the narrative; the index is rebuilt from the
       // log below, carrying the earlier index forward.
       const previous = previousSummary === undefined ? undefined : splitIndex(previousSummary)
-      const summary = (span.request ? await sharedSummary(options.llm(), span.request, previous !== undefined) : undefined)
-        ?? await standaloneSummary(options.llm(), conversation, previous?.narrative)
+      const summary = (span.request ? await sharedSummary(options.llm(), span.request, previous !== undefined, span.signal) : undefined)
+        ?? await standaloneSummary(options.llm(), conversation, previous?.narrative, span.signal)
       const index = buildCompactionIndex(span.events, previous?.index)
       return [{ role: 'system', content: `${SUMMARY_PREFIX}${summary}${indexSection(index)}` }]
     },
@@ -72,12 +72,13 @@ async function sharedSummary(
   llm: LLMAdapter,
   request: NonNullable<AgentCompactionSpan['request']>,
   hasPrevious: boolean,
+  signal: AbortSignal | undefined,
 ): Promise<string | undefined> {
   try {
     const completion = await llm.complete(
       [...request.messages, { role: 'user', content: buildSharedCompactionPrompt(hasPrevious) }],
       request.tools,
-      request.options,
+      { ...request.options, ...(signal ? { signal } : {}) },
     )
     if (completion.toolCalls?.length) return undefined
     return completion.content?.trim() || undefined
@@ -87,11 +88,17 @@ async function sharedSummary(
 }
 
 /** The summary from a fresh request that carries the conversation as text. */
-async function standaloneSummary(llm: LLMAdapter, conversation: readonly ModelMessage[], previous: string | undefined): Promise<string> {
+async function standaloneSummary(
+  llm: LLMAdapter,
+  conversation: readonly ModelMessage[],
+  previous: string | undefined,
+  signal: AbortSignal | undefined,
+): Promise<string> {
+  signal?.throwIfAborted()
   const completion = await llm.complete([
     { role: 'system', content: SUMMARIZATION_SYSTEM_PROMPT },
     { role: 'user', content: buildCompactionPrompt(conversation, previous) },
-  ], [], {})
+  ], [], signal ? { signal } : {})
   const summary = completion.content?.trim()
   if (!summary) throw new Error('compaction returned no summary')
   return summary

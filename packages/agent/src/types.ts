@@ -224,6 +224,8 @@ export type AgentContextNearEndJudge = (
  */
 export interface AgentCompactionSpan {
   events: readonly SessionEvent[]
+  /** Aborted when the summary is no longer wanted (the run was cancelled or failed). */
+  signal?: AbortSignal
   /**
    * The last request the model received in this run, verbatim (messages,
    * tools and route options). A summarizer that sends these unchanged and
@@ -254,7 +256,6 @@ export interface AgentContextCompactEvent {
   background?: boolean
 }
 
-/** Awaited after a durable compaction; consumers may curate long-lived memory. */
 /**
  * A prompt frame was (re)built: the system message and tool list the model
  * keeps seeing, byte for byte, until the next compaction. `initial` is a
@@ -269,6 +270,7 @@ export interface AgentFrameBuiltEvent {
   tools: readonly ToolDefinition['schema'][]
 }
 
+/** Awaited after a durable compaction; consumers may curate long-lived memory. */
 export interface AgentContextCompactedEvent {
   /** The live Agent whose context was compacted, when it has an identity. */
   agentId?: string

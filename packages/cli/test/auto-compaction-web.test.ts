@@ -63,7 +63,9 @@ it('compacts a long web session by itself once it passes 75% of the window', asy
     const kinds = seen.map(entry => entry.kind)
     expect(kinds).toContain('judge')
     expect(kinds).toContain('summary')
-    const afterSummary = seen.slice(kinds.indexOf('summary') + 1).find(entry => entry.kind === 'run')
+    // Written in the background, the summary is applied at a later step.
+    const afterSummary = seen.slice(kinds.indexOf('summary') + 1)
+      .find(entry => entry.kind === 'run' && entry.text.includes('[compressed conversation]'))
     expect(afterSummary?.text).toContain('[compressed conversation]')
     expect(afterSummary?.text).toContain('Read the big file three times.')
     const detail = await (await call(`/api/sessions/${id}`)).json() as { events: Array<{ type: string }> }

@@ -1073,6 +1073,8 @@ export class AgentService {
     }
     } catch (error) {
       turnError = error
+      // A failed run does not leave a summary running for the next one.
+      this._dropBackground()
       throw error
     } finally {
       const cancelCause = cancelCauseFromSignal(options.signal)
@@ -1113,17 +1115,21 @@ export class AgentService {
 
     // A summary still being written when the run ends is finished and
     // applied now, so the next run starts from a fresh frame instead of
-    // paying for the same summary again.
+    // paying for the same summary again. The run's result stands either way.
     if (this._background) {
       if (contextBudget && !options.signal?.aborted) {
-        const prepared = await this._takeBackground(true)
-        if (prepared) {
-          await this._commitCompaction(
-            session, prepared, await session.deriveMessages(), llm, contextBudget.limit ?? DEFAULT_CONTEXT_LIMIT,
-          )
+        try {
+          const prepared = await this._takeBackground(true)
+          if (prepared) {
+            await this._commitCompaction(
+              session, prepared, await session.deriveMessages(), llm, contextBudget.limit ?? DEFAULT_CONTEXT_LIMIT,
+            )
+          }
+        } catch (error) {
+          this.ctx.logger.warn(`background compaction failed at run end: ${String(error)}`)
         }
       } else {
-        this._background = undefined
+        this._dropBackground()
       }
     }
 
@@ -1165,7 +1171,7 @@ export class AgentService {
   private async _enforceContextBudget(
     session: SessionLog,
     budget: AgentContextBudget,
-    messages: readonly ModelMessage[],
+    current: readonly ModelMessage[],
     llm: LLMAdapter | undefined,
     step: number,
     state: { nearEnd?: boolean },
@@ -1174,6 +1180,7 @@ export class AgentService {
     const compactRatio = budget.compactRatio ?? DEFAULT_CONTEXT_COMPACT_RATIO
     const hardRatio = Math.max(compactRatio, budget.hardRatio ?? DEFAULT_CONTEXT_HARD_RATIO)
     const earlyRatio = budget.summarize ? budget.earlyRatio ?? DEFAULT_CONTEXT_EARLY_RATIO : 0
+    let messages = current
     if (limit <= 0 || compactRatio <= 0 || compactRatio > 1) {
       throw new AgentError('invalid context budget: limit must be positive and compactRatio must be in (0, 1]')
     }
@@ -1182,12 +1189,14 @@ export class AgentService {
     const ready = await this._takeBackground(false)
     if (ready) {
       const next = await this._commitCompaction(session, ready, messages, llm, limit)
-      if (next) return next
+      // Steps taken while it was written stay in the tail; the result is
+      // measured again below, like any other context.
+      if (next) messages = next
     }
     const usage = estimateContextUsage(messages, limit)
     if (usage.ratio < compactRatio) {
       if (earlyRatio > 0 && earlyRatio < compactRatio && usage.ratio >= earlyRatio) {
-        this._startBackground(session, budget, messages, usage, limit)
+        this._startBackground(session, budget, messages, usage, limit, step > 0)
       }
       return copyMessages(messages)
     }
@@ -1211,7 +1220,7 @@ export class AgentService {
       const next = await this._commitCompaction(session, inFlight, messages, llm, limit)
       if (next) return next
     }
-    return await this._compactNow(session, budget, messages, llm, usage, limit)
+    return await this._compactNow(session, budget, messages, llm, usage, limit, step > 0)
   }
 
   /**
@@ -1225,10 +1234,11 @@ export class AgentService {
     messages: readonly ModelMessage[],
     usage: ContextUsage,
     limit: number,
+    midTurn: boolean,
   ): void {
     if (this._background) return
-    const job: BackgroundCompaction = { settled: false }
-    job.promise = this._prepareCompaction(session, budget, messages, usage, limit)
+    const job: BackgroundCompaction = { settled: false, controller: new AbortController() }
+    job.promise = this._prepareCompaction(session, budget, messages, usage, limit, midTurn, job.controller.signal)
       .then(prepared => { job.prepared = { ...prepared, background: true } })
       .catch((error: unknown) => {
         this.ctx.logger.warn(`background compaction failed: ${String(error)}`)
@@ -1242,6 +1252,11 @@ export class AgentService {
    * in which case an unfinished one is awaited. Undefined when there is none
    * or it failed.
    */
+  private _dropBackground(): void {
+    this._background?.controller.abort()
+    this._background = undefined
+  }
+
   private async _takeBackground(wait: boolean): Promise<PreparedCompaction | undefined> {
     const job = this._background
     if (!job || (!job.settled && !wait)) return undefined
@@ -1269,7 +1284,7 @@ export class AgentService {
     if (limit <= 0) return undefined
     try {
       const usage = estimateContextUsage(messages, limit)
-      return await this._compactNow(session, budget, messages, llm, usage, limit)
+      return await this._compactNow(session, budget, messages, llm, usage, limit, true)
     } catch (error) {
       this.ctx.logger.warn(`context overflow recovery failed: ${String(error)}`)
       return undefined
@@ -1288,8 +1303,9 @@ export class AgentService {
     llm: LLMAdapter | undefined,
     usage: ContextUsage,
     limit: number,
+    midTurn: boolean,
   ): Promise<ModelMessage[]> {
-    const prepared = await this._prepareCompaction(session, budget, messages, usage, limit)
+    const prepared = await this._prepareCompaction(session, budget, messages, usage, limit, midTurn)
     const next = await this._commitCompaction(session, prepared, messages, llm, limit)
     if (next) return next
     // The span left the surface while the summary was written (another
@@ -1309,13 +1325,18 @@ export class AgentService {
     messages: readonly ModelMessage[],
     usage: ContextUsage,
     limit: number,
+    midTurn: boolean,
+    signal?: AbortSignal,
   ): Promise<PreparedCompaction> {
     const keepTokens = budget.keepTokens
       ?? Math.max(1, Math.floor(limit * DEFAULT_CONTEXT_RETAIN_RATIO))
-    const span = await session.compactionSpan({ keepTokens, midTurn: true })
+    // Only a run in progress is cut inside its turn; a new run's compaction
+    // keeps whole turns, so a finished answer is never split from its task.
+    const span = await session.compactionSpan({ keepTokens, midTurn })
     const compactMessages = budget.summarize
       ? await budget.summarize(messages, usage, {
         events: span,
+        ...(signal ? { signal } : {}),
         ...(this._lastRequest ? { request: this._lastRequest } : {}),
       })
       : [{ role: 'system' as const, content: defaultContextSummary(messages, usage) }]
@@ -1337,6 +1358,9 @@ export class AgentService {
     const { keepTokens, span, compactMessages, usage } = prepared
     const surface = await session.surfaceEvents()
     if (span.length && !surface.some(event => event.seq === span.at(-1)!.seq)) return undefined
+    // With no span to shadow, a commit would re-measure the grown Session and
+    // shadow steps this summary never saw; only a synchronous one may seed.
+    if (!span.length && prepared.background) return undefined
     // Messages already in the Session are what compaction replaces or keeps;
     // input this step has not persisted yet (the new user message) stays.
     const persisted = await session.deriveMessages()
@@ -1586,12 +1610,15 @@ export class AgentService {
    * a session and each compaction — never to refresh a frame in between.
    */
   private async _assembleSystem(): Promise<string | undefined> {
+    // An Agent created with its own system prompt keeps it as the persona;
+    // the prompt service still adds every registered context after it.
+    const injected = this.inbox.injected().get('agentSystem')
+    const persona = typeof injected === 'string' && injected.trim() ? injected : undefined
     const promptService = this.ctx.get('systemPrompt', false)
     const assembled = promptService
-      ? (await promptService.assemble({}, this.ctx)).text.trim()
+      ? (await promptService.assemble(persona ? { persona } : {}, this.ctx)).text.trim()
       : undefined
-    const systemPrompt = assembled || this.inbox.injected().get('agentSystem')
-    return typeof systemPrompt === 'string' && systemPrompt ? systemPrompt : undefined
+    return assembled || persona
   }
 
   private async _initialMessages(input: AgentInput): Promise<ModelMessage[]> {
@@ -1755,6 +1782,7 @@ interface PreparedCompaction {
 
 interface BackgroundCompaction {
   settled: boolean
+  controller: AbortController
   promise?: Promise<void>
   prepared?: PreparedCompaction
 }

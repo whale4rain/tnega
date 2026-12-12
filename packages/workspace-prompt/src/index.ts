@@ -66,7 +66,7 @@ export const workspacePrompt = {
       if (event.index !== 0) return next()
       const current = await readWorkspacePrompt(workspace)
       if (current !== instructionsIn(event.messages)) {
-        event.messages.push({ role: 'system', content: current
+        event.messages.push({ role: 'system', name: 'workspace-instructions', content: current
           ? `The user changed the workspace instructions. These replace any earlier workspace instructions:\n${block(current)}`
           : `The user cleared the workspace instructions. Ignore the earlier ones:\n${block('')}` })
       }

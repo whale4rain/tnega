@@ -12,7 +12,7 @@ import type { PtcRuntimeQuickjsConfig } from '@tnega/ptc-runtime-quickjs'
 import { userQuestions, formatQuestionAnswer, type PendingQuestionRequest, type QuestionAnswers } from '@tnega/user-questions'
 import { toolQuestion } from '@tnega/tool-question'
 import { mountApprovalReview, reviewAutomaticApproval } from '@tnega/approval-host'
-import { createCodingAgentPlugin, renderSkillIndex, createSlashRegistry, generatePlan, type CodingService, type Plan, type SlashCommandResult } from '@tnega/coding-agent'
+import { createCodingAgentPlugin, createSlashRegistry, generatePlan, type CodingService, type Plan, type SlashCommandResult } from '@tnega/coding-agent'
 import { openaiCompatAdapter } from '@tnega/llm'
 import { routedAdapter, runSettings } from '@tnega/run-settings'
 import { changeGoal, createGoal, goalTools, readGoal, writeGoal } from '@tnega/goal'
@@ -65,7 +65,9 @@ export async function handleRun(
   const permission: PermissionMode = sandboxRequired ? sandboxedPermission(summary.permission ?? 'read-only') : summary.permission ?? 'read-only'
   const agentType = summary.agentType ?? 'general'
   const coding = agentType === 'coding'
-  const persona = `${personaFor(agentType)}\n\n${await renderSkillIndex(workspace)}`
+  // The persona opens the prompt frame the agent assembles (skills, memory
+  // and workspace instructions are added after it), rebuilt at compaction.
+  const persona = personaFor(agentType)
   const mode = summary.mode ?? 'auto'
 
   const config = await readSystemConfig(context.configFile)
@@ -119,6 +121,7 @@ export async function handleRun(
     box = await boxFor(context, workspace, id, accountId, controller.signal)
     runtime = await createAgentRuntime({
       cwd: box?.cwd ?? workspace,
+      persona,
       ...(box ? { machine: box.machine } : {}),
       sessionFile: context.sessions.backend(workspace, id),
       durableInbox: true,
@@ -257,14 +260,10 @@ export async function handleRun(
       stream.emit({ type: 'done' })
       return
     }
-    // A coding or work session's first run persists its persona as a durable
-    // system/message, so a resumed run's derived history already leads with it;
-    // prepending it again would duplicate the persona in the model input
-    // (and in the top-level system once Anthropic folds the messages).
+    // The agent builds the frame (persona, skills, memory, workspace
+    // instructions) on a Session's first request; later runs reuse it from
+    // the durable history until a compaction rebuilds it.
     const messages: ModelMessage[] = [
-      ...(persona && history[0]?.role !== 'system'
-        ? [{ role: 'system' as const, content: persona }]
-        : []),
       ...history,
       userMessage(prompt, attachments),
     ]
@@ -627,6 +626,10 @@ export async function createResidentRuntime(
       resolveSession: sessionOf,
     },
   })
+  // The Session's persona opens the prompt frame every resident agent
+  // assembles; skills, memory and workspace instructions follow it.
+  const prompts = root.get('systemPrompt')
+  root.effect(() => prompts.registerSection({ name: 'default:persona', order: 0, content: personaFor(req.agentType) }))
   if (req.agentType === 'coding') {
     await root.plugin(createCodingAgentPlugin({
       cwd: workspace,
@@ -912,15 +915,6 @@ export async function runResidentTurn(
       }
       return undefined
     })
-    // A coding or work session keeps its persona as the durable leading system
-    // message, seeded once so every derived request begins with it.
-    const persona = `${personaFor(req.agentType)}\n\n${await renderSkillIndex(workspace)}`
-    if (persona) {
-      const history = await agent.session.deriveMessages()
-      if (!history.some(message => message.role === 'system')) {
-        await agent.session.append('system/message', { content: persona })
-      }
-    }
     let goal = req.goalMode ? await readGoal(agent.session) : undefined
     if (req.goalMode && !goal) goal = await createGoal(agent.session, req.prompt)
     if (!req.resumeQueued) {
