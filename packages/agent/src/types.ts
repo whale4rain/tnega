@@ -227,13 +227,13 @@ export interface AgentCompactionSpan {
   /** Aborted when the summary is no longer wanted (the run was cancelled or failed). */
   signal?: AbortSignal
   /**
-   * The last request the model received in this run, verbatim (messages,
-   * tools and route options). A summarizer that sends these unchanged and
-   * appends its own instruction reads the conversation from the provider's
-   * prompt cache instead of paying for it again.
+   * The tools and route options of the last request the model received. The
+   * messages being summarized extend that request, so a summarizer that sends
+   * them with these tools and options, plus its own trailing instruction,
+   * reads the conversation from the provider's prompt cache instead of paying
+   * for it again.
    */
   request?: {
-    messages: readonly ModelMessage[]
     tools: readonly ToolDefinition[]
     options: CompleteOptions
   }

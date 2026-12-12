@@ -27,7 +27,7 @@ export function autoContextBudget(options: {
       // The model updates only the narrative; the index is rebuilt from the
       // log below, carrying the earlier index forward.
       const previous = previousSummary === undefined ? undefined : splitIndex(previousSummary)
-      const summary = (span.request ? await sharedSummary(options.llm(), span.request, previous !== undefined, span.signal) : undefined)
+      const summary = (span.request ? await sharedSummary(options.llm(), messages, span.request, previous !== undefined, span.signal) : undefined)
         ?? await standaloneSummary(options.llm(), conversation, previous?.narrative, span.signal)
       const index = buildCompactionIndex(span.events, previous?.index)
       return [{ role: 'system', content: `${SUMMARY_PREFIX}${summary}${indexSection(index)}` }]
@@ -63,20 +63,23 @@ export function splitSummary(messages: readonly ModelMessage[]): { conversation:
 }
 
 /**
- * The summary as one more turn of the agent's own last request: same
- * messages, tools and route, so the provider serves the conversation from
+ * The summary as one more turn of the agent's own conversation: the same
+ * messages its last request began with, the same tools and route, so the provider serves the conversation from
  * its prompt cache. Undefined when the model answers with anything but a
  * summary (a tool call, nothing), so the standalone prompt can take over.
  */
 async function sharedSummary(
   llm: LLMAdapter,
+  messages: readonly ModelMessage[],
   request: NonNullable<AgentCompactionSpan['request']>,
   hasPrevious: boolean,
   signal: AbortSignal | undefined,
 ): Promise<string | undefined> {
   try {
     const completion = await llm.complete(
-      [...request.messages, { role: 'user', content: buildSharedCompactionPrompt(hasPrevious) }],
+      // A trailing system message, not a user one: a new user turn makes
+      // OpenAI-style routes drop earlier reasoning, which changes the prefix.
+      [...messages, { role: 'system', content: buildSharedCompactionPrompt(hasPrevious) }],
       request.tools,
       { ...request.options, ...(signal ? { signal } : {}) },
     )

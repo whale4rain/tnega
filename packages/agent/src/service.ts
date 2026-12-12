@@ -757,7 +757,7 @@ export class AgentService {
             // reuse this cached prefix. The signal belongs to this run only.
             const shared: CompleteOptions = { ...streamRequest.options }
             delete shared.signal
-            this._lastRequest = { messages: copyMessages(streamRequest.messages), tools: [...streamRequest.tools], options: shared }
+            this._lastRequest = { tools: [...streamRequest.tools], options: shared }
           }
           let preparation: Promise<void> | undefined
           const prepareRequest = (): Promise<void> => preparation ??= (async () => {
@@ -1332,7 +1332,10 @@ export class AgentService {
       ?? Math.max(1, Math.floor(limit * DEFAULT_CONTEXT_RETAIN_RATIO))
     // Only a run in progress is cut inside its turn; a new run's compaction
     // keeps whole turns, so a finished answer is never split from its task.
-    const span = await session.compactionSpan({ keepTokens, midTurn })
+    const measured = await session.compactionSpan({ keepTokens, midTurn })
+    // A span with no conversation in it (only the frame or an earlier
+    // summary) would replace nothing; the seed path below summarizes it all.
+    const span = measured.some(event => event.type !== 'system/message' && event.type !== 'checkpoint') ? measured : []
     const compactMessages = budget.summarize
       ? await budget.summarize(messages, usage, {
         events: span,

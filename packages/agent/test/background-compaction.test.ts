@@ -40,7 +40,7 @@ async function setup(steps: number) {
   } }
   let release: () => void = () => {}
   const released = new Promise<void>(resolve => { release = resolve })
-  const spans: AgentCompactionSpan[] = []
+  const spans: Array<AgentCompactionSpan & { messages: readonly ModelMessage[] }> = []
   let summarizedAt = -1
   const session = new SessionLog(join(dir, 'session.jsonl'))
   await session.init()
@@ -56,8 +56,8 @@ async function setup(steps: number) {
       compactRatio: 0.9,
       hardRatio: 0.95,
       keepTokens: 150,
-      summarize: async (_messages: readonly ModelMessage[], _usage: unknown, span: AgentCompactionSpan) => {
-        spans.push(span)
+      summarize: async (messages: readonly ModelMessage[], _usage: unknown, span: AgentCompactionSpan) => {
+        spans.push({ ...span, messages })
         if (summarizedAt < 0) summarizedAt = calls.length
         await released
         return [{ role: 'system' as const, content: '[compressed conversation]\nbackground summary' }]
@@ -85,10 +85,13 @@ it('writes the summary in the background and applies it at a later step', async 
     await running
     expect(t.compacts.length).toBeGreaterThanOrEqual(1)
     expect(t.compacts.every(event => event.background)).toBe(true)
-    // It shared the run's cached prefix: the last request, verbatim.
-    const request = t.spans[0]!.request!
-    expect(request.messages).toEqual(t.calls[t.summarizedAt() - 1])
-    expect(request.tools.map(tool => tool.schema.name)).toEqual(['read'])
+    // It can share the run's cached prefix: what it summarizes extends the
+    // last request, and it carries that request's tools.
+    const first = t.spans[0]!
+    const last = t.calls[t.summarizedAt() - 1]!
+    expect(first.messages.slice(0, last.length)).toEqual(last)
+    expect(first.messages.length).toBeGreaterThan(last.length)
+    expect(first.request!.tools.map(tool => tool.schema.name)).toEqual(['read'])
     const after = t.calls.find(messages => messages.some(message => message.content.includes('background summary')))
     // Steps taken while it was written stay verbatim after it.
     expect(after!.findIndex(message => message.content.includes('background summary'))).toBe(0)
