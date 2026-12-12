@@ -189,7 +189,7 @@ export function anthropicMessagesAdapter(
             )
           }
           if (sawEvent || attempt >= maxRetries) {
-            throw toStreamError(error, timeoutMs)
+            throw toStreamError(error, timeoutMs, sawEvent)
           }
           await sleep(retryDelayMs * 2 ** attempt)
         }
@@ -244,17 +244,53 @@ function anthropicMessagesUrl(baseUrl: string | undefined): string {
   return normalized.endsWith('/messages') ? normalized : `${normalized}/messages`
 }
 
+/** How many system messages open the conversation; only these become the `system` field. */
+function leadingSystemCount(messages: readonly ModelMessage[]): number {
+  let count = 0
+  while (messages[count]?.role === 'system') count += 1
+  return count
+}
+
 function systemPrompt(messages: readonly ModelMessage[]): string {
   return messages
-    .filter(message => message.role === 'system')
+    .slice(0, leadingSystemCount(messages))
     .map(message => String(message.content ?? ''))
     .join('\n\n')
 }
 
+/**
+ * A system message later in the conversation (a harness notice: tools
+ * changed, permission changed) stays where it was said, as a marked text
+ * block on the user side. Folding it into the top-level `system` field would
+ * rewrite the head of every later request, so nothing after it could come
+ * from the prompt cache. Text after the tool results is valid on every
+ * model, where a mid-conversation `system` role is not.
+ */
+function appendSystemNote(result: unknown[], content: string): void {
+  const block = { type: 'text', text: `<system-reminder>\n${content}\n</system-reminder>` }
+  const previous = result.at(-1)
+  if (isUserTurn(previous)) {
+    previous.content = typeof previous.content === 'string'
+      ? [{ type: 'text', text: previous.content }, block]
+      : [...previous.content, block]
+    return
+  }
+  result.push({ role: 'user', content: [block] })
+}
+
+function isUserTurn(value: unknown): value is { role: 'user'; content: string | unknown[] } {
+  if (!value || typeof value !== 'object' || !('role' in value) || value.role !== 'user' || !('content' in value)) return false
+  return typeof value.content === 'string' || Array.isArray(value.content)
+}
+
 function toAnthropicMessages(messages: readonly ModelMessage[], fileId?: (attachment: ModelAttachment) => string | undefined): unknown[] {
   const result: unknown[] = []
-  for (const message of messages) {
-    if (message.role === 'system') continue
+  const leading = leadingSystemCount(messages)
+  for (const [index, message] of messages.entries()) {
+    if (message.role === 'system') {
+      if (index >= leading) appendSystemNote(result, String(message.content ?? ''))
+      continue
+    }
     if (message.role === 'tool') {
       const text = String(message.content ?? '')
       const toolResult: Record<string, unknown> = {
@@ -695,12 +731,9 @@ async function* parseJSONCompletionStream(response: Response): AsyncGenerator<LL
   }
 }
 
-function toStreamError(error: unknown, timeoutMs: number): OpenAICompatibleError {
+function toStreamError(error: unknown, timeoutMs: number, partial = false): OpenAICompatibleError {
   if (isAbortLike(error)) {
-    return new OpenAICompatibleError(
-      0,
-      `LLM stream timed out after ${timeoutMs}ms`,
-    )
+    return new OpenAICompatibleError(0, `LLM stream timed out after ${timeoutMs}ms`, undefined, partial)
   }
-  return new OpenAICompatibleError(0, `LLM stream failed: ${errorMessage(error)}`)
+  return new OpenAICompatibleError(0, `LLM stream failed: ${errorMessage(error)}`, undefined, partial)
 }

@@ -35,6 +35,15 @@ interface FrameState {
   known?: Set<string>
   /** Tool names the last request offered. */
   offered?: Set<string>
+  /** Registry names when this frame began: a tool registered later is new to it. */
+  frameNames?: Set<string>
+  /**
+   * Every tool this Agent may see as of its last request, offered or not:
+   * what the request carried after every other listener narrowed it (a
+   * Project thread's own tools, a role's allowlist), plus tools registered
+   * since the frame began. `tool_search` searches only these.
+   */
+  visible?: ToolDefinition[]
 }
 
 /**
@@ -69,6 +78,7 @@ export const toolCatalog = {
     const restartFrame = (agentId: string | undefined): void => {
       const state = frame(agentId)
       delete state.catalog
+      delete state.frameNames
       state.known = registryNames()
     }
 
@@ -87,8 +97,9 @@ export const toolCatalog = {
         if (!query.trim()) throw new ToolInputError('query must not be empty: "select:name1,name2" or keywords')
         const asked = optionalNumber(fields.max_results, 'max_results')
         const limit = asked !== undefined && asked >= 1 ? Math.floor(asked) : maxResults
-        const offered = frames.get(options.agentId ?? '')?.offered
-        const candidates = registry.list().filter(tool => tool.schema.name !== TOOL_SEARCH_NAME)
+        const state = frames.get(options.agentId ?? '')
+        const offered = state?.offered
+        const candidates = (state?.visible ?? registry.list()).filter(tool => tool.schema.name !== TOOL_SEARCH_NAME)
         const { matches: found, missing } = searchTools(query, candidates, limit)
         const ready = found.filter(tool => offered?.has(tool.schema.name) && !deferred(tool))
         const loaded = found.filter(tool => !ready.includes(tool))
@@ -117,6 +128,12 @@ export const toolCatalog = {
     ctx.on('agent/pre-step', async (event: AgentPreStepEvent, next: () => unknown) => {
       const state = frame(event.agentId)
       const current = registryNames()
+      // An Agent without tool_search (code mode, a role that narrows its
+      // tools) could not act on the notice.
+      if (state.offered && !state.offered.has(TOOL_SEARCH_NAME)) {
+        state.known = current
+        return next()
+      }
       if (!state.known) {
         state.known = current
         return next()
@@ -143,15 +160,22 @@ export const toolCatalog = {
       // Someone narrowed the list (code mode offers only run_code): leave it be.
       if (!request || !search) return request
       const state = frame(request.agentId)
-      const live = registry.list()
-      if (state.catalog === undefined) {
-        state.catalog = toolSearchDescription(renderCatalog(live.filter(deferred).map(tool => tool.schema)))
+      if (state.catalog === undefined || !state.frameNames) {
+        state.frameNames = registryNames()
+        state.catalog = toolSearchDescription(renderCatalog(request.tools.filter(deferred).map(tool => tool.schema)))
       }
+      const frameNames = state.frameNames
+      const visible = [
+        ...request.tools,
+        ...registry.list().filter(tool => !frameNames.has(tool.schema.name)
+          && !request.tools.some(offered => offered.schema.name === tool.schema.name)),
+      ]
+      state.visible = visible
       const searchTool: ToolDefinition = { ...search, schema: { ...search.schema, description: state.catalog } }
       const core = request.tools.filter(tool => !deferred(tool)).map(tool => tool === search ? searchTool : tool)
       const coreNames = new Set(core.map(tool => tool.schema.name))
       const loaded = loadedToolNames(request.messages, name => !coreNames.has(name))
-        .map(name => request.tools.find(tool => tool.schema.name === name) ?? live.find(tool => tool.schema.name === name))
+        .map(name => visible.find(tool => tool.schema.name === name))
         .filter((tool): tool is ToolDefinition => tool !== undefined)
       const tools = [...core, ...loaded]
       state.offered = new Set(tools.map(tool => tool.schema.name))

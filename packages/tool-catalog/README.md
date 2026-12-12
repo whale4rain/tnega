@@ -18,4 +18,8 @@
 - 工具变化时在对话末尾加一条通知（`plugin:tools-changed`）：轮中是 `system` 消息，轮首（最后一条是用户消息）是 `user` 消息。
   轮中不用 `user` 角色：OpenAI 风格适配器在用户消息前丢掉本轮的 `reasoning_content`，DeepSeek 的缓存前缀因此失效（实测 13,440 → 8,704 命中）。
 
+Anthropic 协议的适配器只把对话开头的 system 消息放进 `system` 字段；之后的 system 消息留在原位，作为用户侧的 `<system-reminder>` 文本块，同样不改请求头部。
+
+目录与可加载范围只取本 Agent 请求里看得到的工具（其他监听者按角色、Project 线程收窄之后），外加帧开始后新注册的工具。
+
 工具自己的 `metadata.deferred`（true / false）优先于名字规则。`tool_search` 不参与溢出（`tool-spill`），在只读权限下也直接放行，加载后的工具仍各自过权限守卫。

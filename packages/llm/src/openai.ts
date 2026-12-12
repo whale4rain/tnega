@@ -190,7 +190,7 @@ export function openaiCompatAdapter(config: OpenAICompatibleConfig = {}): LLMAda
             )
           }
           if (sawEvent || attempt >= maxRetries) {
-            throw toStreamError(error, timeoutMs)
+            throw toStreamError(error, timeoutMs, sawEvent)
           }
           await sleep(retryDelayMs * 2 ** attempt)
         }
@@ -733,12 +733,9 @@ function finalizeStreamEvents(
   return events
 }
 
-function toStreamError(error: unknown, timeoutMs: number): OpenAICompatibleError {
+function toStreamError(error: unknown, timeoutMs: number, partial = false): OpenAICompatibleError {
   if (isAbortLike(error)) {
-    return new OpenAICompatibleError(
-      0,
-      `LLM stream timed out after ${timeoutMs}ms`,
-    )
+    return new OpenAICompatibleError(0, `LLM stream timed out after ${timeoutMs}ms`, undefined, partial)
   }
-  return new OpenAICompatibleError(0, `LLM stream failed: ${errorMessage(error)}`)
+  return new OpenAICompatibleError(0, `LLM stream failed: ${errorMessage(error)}`, undefined, partial)
 }

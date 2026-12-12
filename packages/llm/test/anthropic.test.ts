@@ -634,3 +634,30 @@ describe('anthropic stream repair', () => {
     await expect(collectStream(adapter, [{ role: 'user', content: 'hi' }])).rejects.toThrow('ended before the response finished')
   })
 })
+
+describe('anthropic mid-conversation system notes', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('keeps only the opening system messages in system, and a later one in place after the tool results', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({
+      id: 'm', model: 'x', stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }],
+    })) as FetchMock
+    vi.stubGlobal('fetch', fetchMock)
+    await anthropicMessagesAdapter({ apiKey: 'k' }).complete([
+      { role: 'system', content: 'be precise' },
+      { role: 'user', content: 'go' },
+      { role: 'assistant', content: '', tool_calls: [{ id: 't1', name: 'add', arguments: {} }] },
+      { role: 'tool', content: '3', tool_call_id: 't1', name: 'add' },
+      { role: 'system', content: '[Tools changed]' },
+    ], [addTool], {})
+    const body: unknown = JSON.parse(String(fetchMock.mock.calls[0]![1].body))
+    expect(body).toMatchObject({
+      system: 'be precise',
+      messages: [
+        { role: 'user', content: 'go' },
+        { role: 'assistant' },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1' }, { type: 'text', text: '<system-reminder>\n[Tools changed]\n</system-reminder>' }] },
+      ],
+    })
+  })
+})

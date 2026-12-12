@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@tnega/core'
 import { tools, type ToolDefinition } from '@tnega/tools'
-import { agents, type AgentRegistry, type LLMAdapter, type LLMCompletion } from '@tnega/agent'
+import { agents, type AgentRegistry, type AgentRequestEvent, type LLMAdapter, type LLMCompletion } from '@tnega/agent'
 import type { ModelMessage } from '@tnega/session'
 import {
   TOOLS_CHANGED_NAME,
@@ -33,7 +33,7 @@ const answer = (content: string): LLMCompletion => ({ content, finishReason: 'st
 
 interface Seen { tools: string[]; messages: ModelMessage[]; catalog: string }
 
-async function run(reply: (seen: Seen, index: number, root: Context) => LLMCompletion | Promise<LLMCompletion>) {
+async function run(reply: (seen: Seen, index: number, root: Context) => LLMCompletion | Promise<LLMCompletion>, hidden: readonly string[] = []) {
   const dir = await mkdtemp(join(tmpdir(), 'tnega-tool-catalog-'))
   dirs.push(dir)
   const root = new Context()
@@ -41,6 +41,8 @@ async function run(reply: (seen: Seen, index: number, root: Context) => LLMCompl
   await root.plugin(tools)
   await root.plugin(agents)
   await root.plugin(toolCatalog)
+  // A role that may not see some tools narrows the request after the catalog asked for it.
+  if (hidden.length) root.on('agent/request', (request: AgentRequestEvent) => ({ ...request, tools: request.tools.filter(item => !hidden.includes(item.schema.name)) }))
   const registry = root.get('tools')
   registry.register(tool('read_file', 'Read a file.'))
   registry.register(tool('browser_click', 'Click an element on the page.'))
@@ -162,5 +164,16 @@ describe('deferred tool loading', () => {
       loaded: [],
       note: 'Already in your tool list: read_file. No tool named: nope.',
     })
+  })
+
+  it('never loads or lists a tool the Agent may not see', async () => {
+    const { seen, events } = await run((_seen, index) => [
+      call('tool_search', { query: 'select:browser_navigate,browser_click' }, 's1'),
+      answer('done'),
+    ][index]!, ['browser_navigate'])
+    expect(seen[0]!.catalog).not.toContain('browser_navigate')
+    expect(seen[1]!.tools).toEqual(['tool_search', 'read_file', 'browser_click'])
+    const result = events.find(event => event.type === 'tool/result')
+    expect(result?.type === 'tool/result' && result.payload.output).toMatchObject({ loaded: ['browser_click'], note: 'No tool named: browser_navigate.' })
   })
 })

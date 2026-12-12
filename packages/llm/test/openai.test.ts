@@ -810,7 +810,7 @@ describe('openai-compatible stream repair', () => {
     vi.stubGlobal('fetch', fetchMock)
     const adapter = openaiCompatAdapter({ apiKey: 'k', maxRetries: 0 })
     await expect(collectStream(adapter, [{ role: 'user', content: 'hi' }]))
-      .rejects.toThrow('ended before the response finished')
+      .rejects.toMatchObject({ message: expect.stringContaining('ended before the response finished'), partial: true })
   })
 
   it('accepts a stream that gave a finish reason but no [DONE]', async () => {

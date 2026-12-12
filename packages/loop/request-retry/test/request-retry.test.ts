@@ -11,7 +11,7 @@ const dirs: string[] = []
 afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))) })
 
 class StatusError extends Error {
-  constructor(readonly status: number, message: string) { super(message) }
+  constructor(readonly status: number, message: string, readonly partial = false) { super(message) }
 }
 
 async function run(failures: Error[]) {
@@ -47,7 +47,7 @@ async function run(failures: Error[]) {
 
 describe('request retry', () => {
   it('sends the step again after a stream broke halfway, and keeps only the whole answer', async () => {
-    const { calls, events, messages } = await run([new StatusError(0, 'LLM stream ended before the response finished')])
+    const { calls, events, messages } = await run([new StatusError(0, 'LLM stream failed: LLM stream ended before the response finished', true)])
     expect(calls).toBe(2)
     expect(messages.filter(message => message.role === 'assistant').map(message => message.content)).toEqual(['The answer is 42.'])
     expect(events.filter(event => event.type === 'llm/retry')).toHaveLength(1)
@@ -61,14 +61,15 @@ describe('request retry', () => {
   })
 
   it('gives up after its retries', async () => {
-    const broken = () => new StatusError(503, 'busy')
+    const broken = () => new StatusError(0, 'LLM stream failed: reset', true)
     const { calls } = await run([broken(), broken(), broken(), broken(), broken()])
     expect(calls).toBe(4)
   })
 
   it('tells passing failures from refusals', () => {
-    expect(isTransientRequestError(new StatusError(429, 'x'))).toBe(true)
-    expect(isTransientRequestError(new StatusError(0, 'x'))).toBe(true)
+    expect(isTransientRequestError(new StatusError(0, 'x', true))).toBe(true)
+    // Before any output the adapter has already retried it.
+    expect(isTransientRequestError(new StatusError(429, 'x'))).toBe(false)
     expect(isTransientRequestError(new StatusError(401, 'x'))).toBe(false)
     expect(isTransientRequestError(new Error('LLM stream finished with error'))).toBe(true)
     expect(isTransientRequestError(new Error('something else'))).toBe(false)

@@ -11,25 +11,24 @@ export interface RequestRetryConfig {
 }
 
 /**
- * Whether a failed model request is worth sending again as it was: the
- * connection broke, the stream ended before the provider finished, the
- * provider was busy (408 / 425 / 429 / 5xx), or the request timed out.
- * A refusal (400, 401, 403, 404, 422) or a context overflow is not.
+ * Whether a failed model request is worth redoing as a whole step: the
+ * response broke off after it had started streaming (the adapter marks that
+ * `partial` and does not retry it itself, since output was already out), or
+ * the provider ended it with an error finish such as DeepSeek's
+ * `insufficient_system_resource`. Failures before any output were already
+ * retried by the adapter, and refusals or a context overflow are not passing.
  */
 export function isTransientRequestError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false
   if ('name' in error && error.name === 'AbortError') return false
-  const status = 'status' in error && typeof error.status === 'number' ? error.status : undefined
-  if (status !== undefined) return status === 0 || status === 408 || status === 425 || status === 429 || status >= 500
-  const message = error instanceof Error ? error.message : ''
+  if ('partial' in error && error.partial === true) return true
   // The agent's own wrapper for a stream that finished with `error`.
-  return /^LLM stream finished with error$/u.test(message)
+  return error instanceof Error && error.message === 'LLM stream finished with error'
 }
 
 /**
- * Send a step's model request again when it failed for a passing reason,
- * after the adapter's own retries (which only cover a request that never
- * produced output). A stream that breaks halfway is the case this exists
+ * Send a step's model request again when it failed for a passing reason
+ * the adapter's own retries do not cover (they stop once output started). A stream that breaks halfway is the case this exists
  * for: nothing of the broken attempt is committed to the conversation, so
  * the retried step answers from the same history and the turn goes on
  * instead of ending in an error. Other listeners decide first: a decision
