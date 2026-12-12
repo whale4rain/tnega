@@ -20,8 +20,9 @@ export const DEFAULT_TAIL_BYTES = 4_000
  *
  * `read_file` 排除在外：它已经是「按需读一段」的工具，把它溢出会让模型为了读回
  * 刚读的东西再去读一个文件，绕成环。
+ * `tool_search` 排除在外：它返回的是要加载的工具定义，被换成预览就加载不上了。
  */
-export const DEFAULT_SPILL_SKIP: readonly string[] = ['read_file']
+export const DEFAULT_SPILL_SKIP: readonly string[] = ['read_file', 'tool_search']
 
 /** 预览被省略时留在头尾之间的标记。 */
 const GAP = '\n…\n'

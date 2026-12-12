@@ -651,6 +651,10 @@ async function* parseAnthropicStream(
       ...(model ? { model } : {}),
     }
   }
+  if (!stopped && stopReason === undefined) {
+    // No `message_stop` and no stop reason: the connection dropped mid-answer.
+    throw new OpenAICompatibleError(0, 'LLM stream ended before the response finished')
+  }
   if (!stopped) {
     yield {
       type: 'message_stop',

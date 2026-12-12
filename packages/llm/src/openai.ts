@@ -543,6 +543,12 @@ async function* parseOpenAIStream(
     }
   }
 
+  // Closed without `[DONE]`: complete only if the provider said why it
+  // finished. Otherwise the connection dropped mid-answer, and a cut-off reply
+  // must not pass for a finished one (or run a tool call with half its input).
+  if (finishReason === undefined || finishReason === null) {
+    throw new OpenAICompatibleError(0, 'LLM stream ended before the response finished')
+  }
   yield* finalizeStreamEvents(messageId, content, calls, finishReason, usage)
 }
 
@@ -689,8 +695,22 @@ function finalizeStreamEvents(
 ): LLMStreamEvent[] {
   const events: LLMStreamEvent[] = []
   const toolCalls: LLMToolCall[] = []
-  for (const call of calls.values()) {
-    if (!call.emitted) continue
+  const ids = new Set<string>()
+  for (const call of [...calls.values()].sort((left, right) => left.index - right.index)) {
+    if (!call.name) continue
+    // A call the provider sent without an id, or with one an earlier call
+    // already used, still runs: it gets an id of its own instead of being
+    // dropped (no id) or rejected by the next request (a duplicate). The
+    // end event's id is the one the conversation keeps.
+    const base = call.id || `call_${call.index + 1}`
+    let id = base
+    for (let suffix = 2; ids.has(id); suffix += 1) id = `${base}_${suffix}`
+    ids.add(id)
+    if (!call.emitted) {
+      call.emitted = true
+      events.push({ type: 'toolcall_start', id, index: call.index, name: call.name })
+    }
+    call.id = id
     events.push({
       type: 'toolcall_end',
       id: call.id,

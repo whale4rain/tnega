@@ -23,7 +23,7 @@ packages/<域>/<包>
 | `fs-sandbox/`* | `fs-sandbox` | 路径围栏（被文件工具与 shell 共用） |
 | `goal/` | `goal` | 持久目标 |
 | `jobs/` | `jobs`、`jobs-local`、`tool-jobs` | 后台任务（`shell` 的 `runInBackground`） |
-| `loop/` | `loop-guard`、`project-loop` | 停滞看护与 Project 循环 |
+| `loop/` | `loop-guard`、`project-loop`、`request-retry` | 停滞看护、Project 循环与暂时性请求失败的重发 |
 | `memory/` | `memory`、`memory-local`、`tool-memory` | 用户记忆 |
 | `office/` | `office`、`tool-office` | Office 文件的读写与编辑 |
 | `project/` | `project`、`project-local`、`blackboard`、`artifact-store`、`thread`、`host`、`http`、`worktrees`、`routines`、`memory`、`tool-*` | Project 协作 |
@@ -54,6 +54,7 @@ packages/<域>/<包>
 | `skill` | `coding-agent` | 是 |
 | `office_inspect` `office_read` `office_create` `office_edit` | `office/tool-office` | 工作区有 Office 文件时 |
 | `run_code` | `ptc/tool-ptc` | 开启 CodeMode 时 |
+| `tool_search` | `tool-catalog` | Web 与 Project 宿主（`toolCatalog`）；MCP、`browser_*`、`computer_*`、`office_*` 由它按需加载 |
 | `ask_user_question` | `questions/tool-question` | 有用户问答服务时 |
 | `remember_global` | `memory/tool-memory` | 挂 memory 时 |
 | `spawn_subagent` `list_subagent` `read_subagent_result` | `subagent/tool-subagent` | 挂 subagent 时 |

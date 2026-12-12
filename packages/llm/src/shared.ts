@@ -92,14 +92,77 @@ export function stringifyArguments(value: unknown): string {
   }
 }
 
+/**
+ * Tool-call arguments as the model wrote them. Text that is not valid JSON
+ * gets {@link repairJson} first; what still does not parse comes back as the
+ * raw string, so the registry can tell the model exactly what was wrong.
+ */
 export function parseArguments(raw: string): unknown {
   const text = raw.trim()
   if (!text) return {}
   try {
     return JSON.parse(text) as unknown
   } catch {
+    const repaired = repairJson(text)
+    if (repaired !== undefined) {
+      try {
+        return JSON.parse(repaired) as unknown
+      } catch {
+        // fall through to the raw text
+      }
+    }
     return raw
   }
+}
+
+/**
+ * Fix the slips models make in JSON without guessing at content: a Markdown
+ * code fence around it, raw newlines or tabs inside strings, a comma before a
+ * closing bracket, and stray closing brackets after the value. Every repair
+ * keeps each character of every key and value. A value that was cut short
+ * is not completed, because closing it would invent where it ended (a file
+ * written from half its content). Returns undefined when nothing applied.
+ */
+export function repairJson(input: string): string | undefined {
+  let text = input.trim()
+  const fence = /^```[a-zA-Z]*\s*\n([\s\S]*?)\n?```$/u.exec(text)
+  if (fence) text = fence[1]!.trim()
+  if (!text.startsWith('{') && !text.startsWith('[')) return undefined
+  let out = ''
+  let inString = false
+  let escaped = false
+  let depth = 0
+  let end = -1
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]!
+    if (inString) {
+      if (escaped) { escaped = false; out += char; continue }
+      if (char === '\\') { escaped = true; out += char; continue }
+      if (char === '"') { inString = false; out += char; continue }
+      if (char === '\n') { out += '\\n'; continue }
+      if (char === '\r') { out += '\\r'; continue }
+      if (char === '\t') { out += '\\t'; continue }
+      const code = char.charCodeAt(0)
+      if (code < 0x20) { out += `\\u${code.toString(16).padStart(4, '0')}`; continue }
+      out += char
+      continue
+    }
+    if (char === '"') { inString = true; out += char; continue }
+    if (char === '{' || char === '[') { depth += 1; out += char; continue }
+    if (char === '}' || char === ']') {
+      // A comma right before a closing bracket.
+      out = out.replace(/,\s*$/u, '')
+      depth -= 1
+      out += char
+      if (depth === 0) { end = index; break }
+      continue
+    }
+    out += char
+  }
+  if (end < 0) return undefined
+  // After the value, only stray closing brackets and whitespace may be dropped.
+  if (!/^[\s}\]]*$/u.test(text.slice(end + 1))) return undefined
+  return out === input ? undefined : out
 }
 
 export async function assertOk(

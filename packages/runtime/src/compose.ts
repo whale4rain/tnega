@@ -24,6 +24,8 @@ import type { SessionLog } from '@tnega/session'
 import { spillLocal } from '@tnega/spill-local'
 import { runSummary } from '@tnega/run-summary'
 import { loopGuard, type LoopGuardConfig } from '@tnega/loop-guard'
+import { requestRetry, type RequestRetryConfig } from '@tnega/request-retry'
+import { toolCatalog, type ToolCatalogConfig } from '@tnega/tool-catalog'
 import { toolComputer, type ComputerApprovalMode } from '@tnega/tool-computer'
 import { computerTiers, type ComputerTier } from '@tnega/computer-tiers'
 import { toolJobs } from '@tnega/tool-jobs'
@@ -194,6 +196,14 @@ export interface RuntimeSpec {
    * their length; lifts the default step cap to a high backstop.
    */
   loopGuard?: boolean | LoopGuardConfig
+  /**
+   * Keep large, rarely used tool families (MCP, browser, computer, office)
+   * out of the request until the model loads them with `tool_search`, and
+   * tell it at the tail when tools change.
+   */
+  toolCatalog?: boolean | ToolCatalogConfig
+  /** Send a step's model request again after a transient failure, such as a stream that broke halfway. */
+  requestRetry?: boolean | RequestRetryConfig
   /** Mount background jobs; `provider: false` reuses an inherited registry. */
   jobs?: false | {
     provider?: boolean
@@ -591,6 +601,8 @@ export const runtimeCapabilities: Plugin = {
     await ctx.plugin(workspacePrompt, { workspace: spec.promptWorkspace ?? hostWorkspace })
     if (spec.summary) await ctx.plugin(runSummary)
     if (spec.loopGuard) await ctx.plugin(loopGuard, spec.loopGuard === true ? {} : spec.loopGuard)
+    if (spec.requestRetry) await ctx.plugin(requestRetry, spec.requestRetry === true ? {} : spec.requestRetry)
+    if (spec.toolCatalog) await ctx.plugin(toolCatalog, spec.toolCatalog === true ? {} : spec.toolCatalog)
 
     if (spec.secrets) await ctx.plugin(secretsCapability, { ...spec.secrets, workspace: hostWorkspace })
     if (builtinOn) {

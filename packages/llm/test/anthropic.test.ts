@@ -620,3 +620,17 @@ describe('request accounting', () => {
     })
   })
 })
+
+describe('anthropic stream repair', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('refuses a stream that closed before message_stop and without a stop reason', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => sseResponse([
+      'event: message_start\ndata: {"type":"message_start","message":{"id":"m","model":"x"}}\n\n',
+      'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n',
+      'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"half an ans"}}\n\n',
+    ])))
+    const adapter = anthropicMessagesAdapter({ apiKey: 'k', maxRetries: 0 })
+    await expect(collectStream(adapter, [{ role: 'user', content: 'hi' }])).rejects.toThrow('ended before the response finished')
+  })
+})
