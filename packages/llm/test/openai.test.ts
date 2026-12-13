@@ -799,3 +799,70 @@ describe('reasoning', () => {
     expect(body.messages.some(message => 'reasoning' in message)).toBe(false)
   })
 })
+
+describe('openai-compatible stream repair', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('refuses a stream that closed with neither [DONE] nor a finish reason', async () => {
+    const fetchMock = vi.fn(async () => sseResponse([
+      'data: {"choices":[{"delta":{"content":"half an ans"}}]}\n\n',
+    ])) as FetchMock
+    vi.stubGlobal('fetch', fetchMock)
+    const adapter = openaiCompatAdapter({ apiKey: 'k', maxRetries: 0 })
+    await expect(collectStream(adapter, [{ role: 'user', content: 'hi' }]))
+      .rejects.toMatchObject({ message: expect.stringContaining('ended before the response finished'), partial: true })
+  })
+
+  it('accepts a stream that gave a finish reason but no [DONE]', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => sseResponse([
+      'data: {"choices":[{"delta":{"content":"all"},"finish_reason":"stop"}]}\n\n',
+    ])) as FetchMock)
+    const events = await collectStream(openaiCompatAdapter({ apiKey: 'k' }), [{ role: 'user', content: 'hi' }])
+    expect(events.at(-1)).toMatchObject({ type: 'message_stop', finishReason: 'stop' })
+  })
+
+  it('keeps a tool call that came without an id, and splits duplicate ids', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => sseResponse([
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"add","arguments":"{\\"a\\":1}"}}]}}]}\n\n',
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"c","function":{"name":"add","arguments":"{}"}}]}}]}\n\n',
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":2,"id":"c","function":{"name":"add","arguments":"{}"}}]}}]}\n\n',
+      'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n\n',
+      'data: [DONE]\n\n',
+    ])) as FetchMock)
+    const events = await collectStream(openaiCompatAdapter({ apiKey: 'k' }), [{ role: 'user', content: 'hi' }])
+    const ends = events.flatMap(event => event.type === 'toolcall_end' ? [[event.id, event.arguments]] : [])
+    expect(ends).toEqual([['call_1', { a: 1 }], ['c', {}], ['c_2', {}]])
+  })
+
+  it('repairs tool arguments with raw newlines, trailing commas, a fence or a stray brace', async () => {
+    const raw = '```json\n{"path": "a.ts", "content": "line 1\nline 2\t!", "flags": [1, 2,],}}\n```'
+    vi.stubGlobal('fetch', vi.fn(async () => sseResponse([
+      `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'w', function: { name: 'write', arguments: raw } }] } }] })}\n\n`,
+      'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n\n',
+      'data: [DONE]\n\n',
+    ])) as FetchMock)
+    const events = await collectStream(openaiCompatAdapter({ apiKey: 'k' }), [{ role: 'user', content: 'hi' }])
+    const end = events.find(event => event.type === 'toolcall_end')
+    expect(end?.type === 'toolcall_end' && end.arguments).toEqual({ path: 'a.ts', content: 'line 1\nline 2\t!', flags: [1, 2] })
+  })
+
+  it('leaves cut-off arguments unparsed instead of completing them', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => sseResponse([
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"w","function":{"name":"write","arguments":"{\\"content\\": \\"half"}}]}}]}\n\n',
+      'data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n',
+      'data: [DONE]\n\n',
+    ])) as FetchMock)
+    const events = await collectStream(openaiCompatAdapter({ apiKey: 'k' }), [{ role: 'user', content: 'hi' }])
+    const end = events.find(event => event.type === 'toolcall_end')
+    expect(end?.type === 'toolcall_end' && end.arguments).toBe('{"content": "half')
+    expect(events.at(-1)).toMatchObject({ finishReason: 'length' })
+  })
+})
+
+describe('repairJson', () => {
+  it('strips a one-line fence', async () => {
+    const { repairJson } = await import('../src/shared.js')
+    expect(repairJson('```json {"a": 1} ```')).toBe('{"a": 1}')
+    expect(repairJson('{"a": "cut')).toBeUndefined()
+  })
+})

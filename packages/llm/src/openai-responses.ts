@@ -380,7 +380,7 @@ export async function* parseResponsesStream(
   } finally {
     try { reader.releaseLock() } catch { /* already closed by abort */ }
   }
-  if (!stopped) throw new OpenAICompatibleError(0, 'LLM stream ended before the response completed')
+  if (!stopped) throw new OpenAICompatibleError(0, 'LLM stream ended before the response completed', undefined, true)
 }
 
 /** Responses usage: `input_tokens` is the whole prompt, cached tokens a part of it. */

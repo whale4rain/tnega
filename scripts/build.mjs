@@ -110,6 +110,7 @@ const packageDirs = {
   'thread-local': 'packages/project/thread-local',
   'project-loop': 'packages/loop/project-loop',
   'loop-guard': 'packages/loop/loop-guard',
+  'request-retry': 'packages/loop/request-retry',
   'tool-box': 'packages/project/tool-box',
   'tool-thread': 'packages/project/tool-thread',
   'tool-blackboard': 'packages/project/tool-blackboard',

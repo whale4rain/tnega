@@ -1449,6 +1449,19 @@ importers:
         specifier: workspace:*
         version: link:../../project/thread
 
+  packages/loop/request-retry:
+    dependencies:
+      '@tnega/agent':
+        specifier: workspace:*
+        version: link:../../agent
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+    devDependencies:
+      '@tnega/tools':
+        specifier: workspace:*
+        version: link:../../tools
+
   packages/machine/egress-proxy:
     dependencies:
       '@tnega/mtls':
@@ -2312,6 +2325,9 @@ importers:
       '@tnega/ptc-runtime-quickjs':
         specifier: workspace:*
         version: link:../ptc/ptc-runtime-quickjs
+      '@tnega/request-retry':
+        specifier: workspace:*
+        version: link:../loop/request-retry
       '@tnega/run-summary':
         specifier: workspace:*
         version: link:../run-summary
@@ -2351,6 +2367,9 @@ importers:
       '@tnega/tool-browser':
         specifier: workspace:*
         version: link:../browser/tool-browser
+      '@tnega/tool-catalog':
+        specifier: workspace:*
+        version: link:../tool-catalog
       '@tnega/tool-computer':
         specifier: workspace:*
         version: link:../computer/tool-computer
@@ -2873,6 +2892,21 @@ importers:
       '@tnega/web-kit':
         specifier: workspace:*
         version: link:../../web-kit
+
+  packages/tool-catalog:
+    dependencies:
+      '@tnega/agent':
+        specifier: workspace:*
+        version: link:../agent
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../core
+      '@tnega/session':
+        specifier: workspace:*
+        version: link:../session
+      '@tnega/tools':
+        specifier: workspace:*
+        version: link:../tools
 
   packages/tools:
     dependencies:
@@ -5237,6 +5271,7 @@ packages:
   glob@13.0.6:
     resolution: {integrity: sha512-Wjlyrolmm8uDpm/ogGyXZXb1Z+Ca2B8NbJwqBVg0axK9GbBeoS7yGV6vjXnYdGm6X53iehEuxxbyiKp8QmN4Vw==}
     engines: {node: 18 || 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   glob@7.2.3:
     resolution: {integrity: sha512-nFR0zLpU2YCaRxwoCJvL6UvCH2JFyFVIvwTLsIf21AuHlMskA1hhTdk+LlYJtOlYt9v6dvszD2BGRqBL+iQK9Q==}
