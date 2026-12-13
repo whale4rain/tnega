@@ -270,7 +270,11 @@ export interface AgentFrameBuiltEvent {
   tools: readonly ToolDefinition['schema'][]
 }
 
-/** Awaited after a durable compaction; consumers may curate long-lived memory. */
+/**
+ * Awaited once a compaction's summary is written, before it is committed and
+ * the new prompt frame is assembled, so what consumers update (project
+ * memory) is in that frame. Consumers may curate long-lived memory.
+ */
 export interface AgentContextCompactedEvent {
   /** The live Agent whose context was compacted, when it has an identity. */
   agentId?: string

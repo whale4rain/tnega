@@ -1634,11 +1634,7 @@ export class AgentService {
       : []
     this._frameTools = undefined
     this._pendingFrame = { reason: 'initial', system: systemPrompt ?? '' }
-    if (input.messages?.length) {
-      const first = input.messages[0]
-      if (first?.role === 'system') return copyMessages(input.messages)
-      return [...systemMessage, ...copyMessages(input.messages)]
-    }
+    if (input.messages?.length) return [...systemMessage, ...copyMessages(input.messages)]
     if (input.text || input.attachments?.length) {
       return [...systemMessage, {
         role: 'user',

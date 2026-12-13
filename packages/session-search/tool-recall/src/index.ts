@@ -32,7 +32,7 @@ export function recallTool(resolveSession: (agentId?: string) => SessionLog | un
   return {
     schema: {
       name: RECALL_TOOL_NAME,
-      description: 'Read back earlier messages of this conversation that compaction removed from your context. The compaction summary\'s index lists earlier turns with their #first-last ranges. Pass ref ("#41", "#41-87") to get those original messages and tool results, or query to find words in the removed messages (every word must appear, case ignored). Long ranges come back in pages; follow the "more" ref.',
+      description: 'Read back earlier messages of this conversation that compaction removed from your context. The compaction summary\'s index lists earlier turns with their #first-last ranges. Pass ref ("#41", "#41-87") to get those original messages and tool results, or query to find words in the removed messages (every word must appear, case ignored; newest matches first). Long ranges come back in pages; follow the "more" ref.',
       parameters: {
         type: 'object',
         properties: {
@@ -105,18 +105,24 @@ function search(events: readonly MessageEvent[], query: string): string {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) throw new ToolInputError('query must contain a word')
   const hits: string[] = []
-  for (const event of events) {
+  let more = false
+  // Newest first: the work just compacted away is the likeliest to matter.
+  for (const event of [...events].reverse()) {
     const text = render(event)
     const lower = text.toLowerCase()
     if (!words.every(word => lower.includes(word))) continue
     const at = Math.max(0, lower.indexOf(words[0]!) - SNIPPET_CHARS / 2)
     const snippet = text.slice(at, at + SNIPPET_CHARS).replace(/\s+/g, ' ').trim()
     const role = /^#\d+ (\S+)/.exec(text)?.[1] ?? event.type
+    if (hits.length >= MAX_HITS) {
+      more = true
+      break
+    }
     hits.push(`#${event.seq} ${role}: ${at > 0 ? '…' : ''}${snippet}`)
-    if (hits.length >= MAX_HITS) break
   }
   if (!hits.length) return `No compacted message matches ${JSON.stringify(query)}.`
-  return `${hits.join('\n')}\n\nRead one with recall({ ref: "#seq" }).`
+  const cut = more ? `\n\nShowing the ${MAX_HITS} newest matches; older ones exist. Add words to narrow the query.` : ''
+  return `${hits.join('\n')}${cut}\n\nRead one with recall({ ref: "#seq" }).`
 }
 
 export const name = '@tnega/tool-recall'

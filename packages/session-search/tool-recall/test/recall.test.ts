@@ -74,6 +74,30 @@ it('pages a long range and points at the rest', async () => {
   }
 })
 
+it('lists the newest matches first and says when it cut the list', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tnega-recall-hits-'))
+  directories.push(dir)
+  const session = new SessionLog(join(dir, 'session.jsonl'))
+  await session.init()
+  try {
+    const seqs: number[] = []
+    for (let index = 0; index < 25; index += 1) {
+      seqs.push((await session.append('user/message', { content: `needle ${index}` })).seq)
+    }
+    const kept = await session.append('user/message', { content: 'kept' })
+    await session.compact({ through: kept.seq - 1, messages: [{ role: 'system', content: 'summary' }] })
+    const text = String(await recallTool(() => session).execute({ query: 'needle' }, {}))
+    const lines = text.split('\n').filter(line => line.startsWith('#'))
+    expect(lines).toHaveLength(20)
+    expect(lines[0]).toContain(`#${seqs[24]} user: needle 24`)
+    expect(text).toContain('Showing the 20 newest matches')
+    const few = String(await recallTool(() => session).execute({ query: 'needle 3' }, {}))
+    expect(few).not.toContain('newest matches')
+  } finally {
+    await session.close()
+  }
+})
+
 it('rejects a malformed or reversed ref', async () => {
   expect(parseRef('#7')).toEqual({ start: 7, end: 7 })
   expect(parseRef(' 7 - #9 ')).toEqual({ start: 7, end: 9 })
