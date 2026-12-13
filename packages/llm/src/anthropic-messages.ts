@@ -340,7 +340,28 @@ function toAnthropicMessages(messages: readonly ModelMessage[], fileId?: (attach
       content: String(message.content ?? ''),
     })
   }
-  return result
+  return mergeUserTurns(result)
+}
+
+/**
+ * One user turn for each run of user-side messages (tool results, a system
+ * note, the person's next words), so roles alternate as the API requires.
+ */
+function mergeUserTurns(messages: readonly unknown[]): unknown[] {
+  const merged: unknown[] = []
+  for (const message of messages) {
+    const previous = merged.at(-1)
+    if (isUserTurn(message) && isUserTurn(previous)) {
+      previous.content = [...contentBlocks(previous.content), ...contentBlocks(message.content)]
+      continue
+    }
+    merged.push(isUserTurn(message) ? { ...message } : message)
+  }
+  return merged
+}
+
+function contentBlocks(content: string | unknown[]): unknown[] {
+  return typeof content === 'string' ? (content ? [{ type: 'text', text: content }] : []) : content
 }
 
 function toAnthropicImage(attachment: ModelAttachment, fileId?: (attachment: ModelAttachment) => string | undefined): Record<string, unknown> {

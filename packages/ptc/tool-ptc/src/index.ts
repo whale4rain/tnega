@@ -114,7 +114,7 @@ export const toolPtc = {
     const frozenNames = new Map<string, string[]>()
     const forget = (agentId: string | undefined): void => { frozenNames.delete(agentId ?? '') }
     ctx.on('agent/context-compacted', (event: AgentContextCompactedEvent) => { forget(event.agentId) })
-    ctx.on('agent/frame-built', (event: { agentId?: string }) => { forget(event.agentId) })
+    ctx.on('agent/frame-built', (event: { agentId?: string; reason?: string }) => { if (event.reason !== 'tools') forget(event.agentId) })
     ctx.on('agent/disposed', (event: { id: string }) => { forget(event.id) })
     ctx.on('agent/request', (request: AgentRequestEvent): AgentRequestEvent => {
       const key = request.agentId ?? ''

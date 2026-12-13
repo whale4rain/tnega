@@ -126,16 +126,23 @@ describe('deferred tool loading', () => {
 
   it('puts the catalog in tool_search and keeps it fixed while tools change', async () => {
     const { seen } = await run(async (_seen, index, root) => {
-      if (index === 0) root.get('tools').register(tool('mcp__slack__post', 'Post to Slack.'))
-      return index === 0 ? call('read_file', { x: 'a' }, 'r1') : answer('done')
+      if (index === 0) {
+        root.get('tools').register(tool('mcp__slack__post', 'Post to Slack.'))
+        // A frame rebuilt because tools changed keeps the catalog.
+        root.emit('agent/frame-built', { agentId: 'a', reason: 'tools' })
+      }
+      if (index === 1) root.emit('agent/frame-built', { agentId: 'a', reason: 'compaction' })
+      return index < 2 ? call('read_file', { x: String(index) }, `r${index}`) : answer('done')
     })
+    // A compaction frame rebuilds it from what is there now.
+    expect(seen[2]!.catalog).toContain('mcp__slack__post')
     expect(seen[0]!.catalog).toContain('- browser_click: Click an element on the page.')
     expect(seen[0]!.catalog).toContain('- mcp__github__create_issue: Create a GitHub issue.')
     // A tool that arrives mid-frame is told at the tail, not written into the head.
     expect(seen[1]!.catalog).toBe(seen[0]!.catalog)
   })
 
-  it('announces tools that came and went at the tail, as a system note mid-turn', async () => {
+  it('announces tools that came and went at the tail, as a system note', async () => {
     const { seen, events } = await run(async (_seen, index, root) => {
       if (index === 0) {
         root.get('tools').register(tool('mcp__slack__post', 'Post to Slack.'))

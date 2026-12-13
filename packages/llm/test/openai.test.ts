@@ -858,3 +858,11 @@ describe('openai-compatible stream repair', () => {
     expect(events.at(-1)).toMatchObject({ finishReason: 'length' })
   })
 })
+
+describe('repairJson', () => {
+  it('strips a one-line fence', async () => {
+    const { repairJson } = await import('../src/shared.js')
+    expect(repairJson('```json {"a": 1} ```')).toBe('{"a": 1}')
+    expect(repairJson('{"a": "cut')).toBeUndefined()
+  })
+})

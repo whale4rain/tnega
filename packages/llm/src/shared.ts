@@ -125,7 +125,7 @@ export function parseArguments(raw: string): unknown {
  */
 export function repairJson(input: string): string | undefined {
   let text = input.trim()
-  const fence = /^```[a-zA-Z]*\s*\n([\s\S]*?)\n?```$/u.exec(text)
+  const fence = /^```[a-zA-Z]*\s*([\s\S]*?)\s*```$/u.exec(text)
   if (fence) text = fence[1]!.trim()
   if (!text.startsWith('{') && !text.startsWith('[')) return undefined
   let out = ''

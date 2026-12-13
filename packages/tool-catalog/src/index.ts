@@ -121,10 +121,11 @@ export const toolCatalog = {
 
     // Tell the model when tools came or went since it last looked. The notice
     // goes at the tail, never into the system prompt or the tool list, so the
-    // cached head of the request stays put. Mid-turn it is a system message:
-    // a user message there would make OpenAI-style adapters drop the turn's
-    // earlier reasoning (DeepSeek), which rewrites the prefix. At a turn's
-    // start, where that reasoning is dropped anyway, it rides as a user note.
+    // cached head of the request stays put. It is a system message: a user
+    // message mid-turn would make OpenAI-style adapters drop the turn's
+    // earlier reasoning (DeepSeek), which rewrites the prefix, and at a
+    // turn's start it would sit right after the person's own message as a
+    // second user turn, which strict backends reject.
     ctx.on('agent/pre-step', async (event: AgentPreStepEvent, next: () => unknown) => {
       const state = frame(event.agentId)
       const current = registryNames()
@@ -142,12 +143,7 @@ export const toolCatalog = {
       const removed = [...state.known].filter(name => !current.has(name))
       if (added.length || removed.length) {
         state.known = current
-        const turnStart = event.messages.at(-1)?.role === 'user'
-        event.messages.push({
-          role: turnStart ? 'user' : 'system',
-          name: TOOLS_CHANGED_NAME,
-          content: renderChangeNotice(added, removed),
-        })
+        event.messages.push({ role: 'system', name: TOOLS_CHANGED_NAME, content: renderChangeNotice(added, removed) })
       }
       return next()
     })
@@ -184,7 +180,11 @@ export const toolCatalog = {
 
     // A new frame rebuilds the catalog from what is registered now.
     ctx.on('agent/context-compacted', (event: AgentContextCompactedEvent) => { restartFrame(event.agentId) })
-    ctx.on('agent/frame-built', (event: { agentId?: string }) => { restartFrame(event.agentId) })
+    // A frame rebuilt because tools changed keeps this one's catalog: the
+    // change is told at the tail, so the request's head stays the same.
+    ctx.on('agent/frame-built', (event: { agentId?: string; reason?: string }) => {
+      if (event.reason !== 'tools') restartFrame(event.agentId)
+    })
     ctx.on('agent/disposed', (event: { id: string }) => { frames.delete(event.id) })
   },
 }

@@ -12,11 +12,10 @@
 
 ## 缓存规则
 
-- 目录按「请求帧」冻结：Agent 的第一次请求，之后每次压缩（`agent/context-compacted`，以及压缩线程的 `agent/frame-built`）重建。帧内工具增删不改目录。
+- 目录按「请求帧」冻结：Agent 的第一次请求，之后每次压缩（`agent/context-compacted`，以及压缩线程的 `agent/frame-built`）重建。帧内工具增删不改目录（`reason: 'tools'` 的 `agent/frame-built` 也不重建）。
 - 加载的工具追加在帧内工具之后，请求头部不动。
 - 哪些工具已加载从请求自己的消息里读（`tool_search` 结果与直接调用），所以能从 Session 重放，压缩丢掉那些消息时加载也随之重置。
-- 工具变化时在对话末尾加一条通知（`plugin:tools-changed`）：轮中是 `system` 消息，轮首（最后一条是用户消息）是 `user` 消息。
-  轮中不用 `user` 角色：OpenAI 风格适配器在用户消息前丢掉本轮的 `reasoning_content`，DeepSeek 的缓存前缀因此失效（实测 13,440 → 8,704 命中）。
+- 工具变化时在对话末尾加一条 `system` 通知（`plugin:tools-changed`）。不用 `user` 角色：轮首会和用户自己的消息连成两条 user 消息；轮中 OpenAI 风格适配器在用户消息前丢掉本轮的 `reasoning_content`，DeepSeek 的缓存前缀因此失效（实测 13,440 → 8,704 命中）。
 
 Anthropic 协议的适配器只把对话开头的 system 消息放进 `system` 字段；之后的 system 消息留在原位，作为用户侧的 `<system-reminder>` 文本块，同样不改请求头部。
 
