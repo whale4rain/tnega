@@ -45,6 +45,8 @@ const ALWAYS_ALLOWED = new Set([
   'send_file', 'show_ui',
   // 后台任务的读取与停止不碰宿主；启动走 shell 的 runInBackground，照样过 shell 那道守卫。
   'job_list', 'job_output', 'job_kill',
+  // 只把工具定义读进对话；加载后的工具照样各自过这道守卫。
+  'tool_search',
 ])
 
 /** Whether a `skill` call writes (creates or installs) rather than reads. */

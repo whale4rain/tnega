@@ -1028,6 +1028,8 @@ export class ProjectHost {
       sessionId: record.id,
       builtin: config === false ? false : { ...(config ?? {}) },
       ptc: false,
+      toolCatalog: true,
+      requestRetry: true,
     })
     // Routines and reports reason about dates; threads inherit it below.
     await ctx.plugin(projectClock)

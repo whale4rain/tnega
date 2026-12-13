@@ -1449,6 +1449,19 @@ importers:
         specifier: workspace:*
         version: link:../../project/thread
 
+  packages/loop/request-retry:
+    dependencies:
+      '@tnega/agent':
+        specifier: workspace:*
+        version: link:../../agent
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+    devDependencies:
+      '@tnega/tools':
+        specifier: workspace:*
+        version: link:../../tools
+
   packages/machine/egress-proxy:
     dependencies:
       '@tnega/mtls':
@@ -2360,6 +2373,9 @@ importers:
       '@tnega/ptc-runtime-quickjs':
         specifier: workspace:*
         version: link:../ptc/ptc-runtime-quickjs
+      '@tnega/request-retry':
+        specifier: workspace:*
+        version: link:../loop/request-retry
       '@tnega/run-summary':
         specifier: workspace:*
         version: link:../run-summary
@@ -2399,6 +2415,9 @@ importers:
       '@tnega/tool-browser':
         specifier: workspace:*
         version: link:../browser/tool-browser
+      '@tnega/tool-catalog':
+        specifier: workspace:*
+        version: link:../tool-catalog
       '@tnega/tool-computer':
         specifier: workspace:*
         version: link:../computer/tool-computer
@@ -2921,6 +2940,21 @@ importers:
       '@tnega/web-kit':
         specifier: workspace:*
         version: link:../../web-kit
+
+  packages/tool-catalog:
+    dependencies:
+      '@tnega/agent':
+        specifier: workspace:*
+        version: link:../agent
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../core
+      '@tnega/session':
+        specifier: workspace:*
+        version: link:../session
+      '@tnega/tools':
+        specifier: workspace:*
+        version: link:../tools
 
   packages/tools:
     dependencies:

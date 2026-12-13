@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { AgentRequestEvent } from '@tnega/agent'
+import type { AgentContextCompactedEvent, AgentRequestEvent } from '@tnega/agent'
 import type { Context } from '@tnega/core'
 import type { PtcBinding } from '@tnega/ptc-runtime'
 import { renderToolResult, type SessionLog } from '@tnega/session'
@@ -107,9 +107,23 @@ export const toolPtc = {
         }
       },
     })
+    // The tool names in run_code's description are fixed per request frame
+    // (the Agent's first request, then each compaction), so a tool that comes
+    // or goes mid-session does not rewrite the head of the request. A call
+    // to a tool that has since gone fails with the registry's own message.
+    const frozenNames = new Map<string, string[]>()
+    const forget = (agentId: string | undefined): void => { frozenNames.delete(agentId ?? '') }
+    ctx.on('agent/context-compacted', (event: AgentContextCompactedEvent) => { forget(event.agentId) })
+    ctx.on('agent/frame-built', (event: { agentId?: string; reason?: string }) => { if (event.reason !== 'tools') forget(event.agentId) })
+    ctx.on('agent/disposed', (event: { id: string }) => { forget(event.id) })
     ctx.on('agent/request', (request: AgentRequestEvent): AgentRequestEvent => {
-      const names = registry.list().filter(tool => tool.schema.name !== 'run_code'
-        && tool.metadata?.ptc !== false).map(tool => tool.schema.name)
+      const key = request.agentId ?? ''
+      let names = frozenNames.get(key)
+      if (!names) {
+        names = registry.list().filter(tool => tool.schema.name !== 'run_code'
+          && tool.metadata?.ptc !== false).map(tool => tool.schema.name)
+        frozenNames.set(key, names)
+      }
       return {
         ...request,
         tools: request.tools.filter(tool => mode !== 'ptc' || tool.schema.name === 'run_code').map(tool =>
