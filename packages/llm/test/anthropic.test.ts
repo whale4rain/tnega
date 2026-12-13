@@ -144,11 +144,12 @@ describe('anthropicMessagesAdapter', () => {
       },
       {
         role: 'user',
+        // Roles alternate: the tool result and the next words are one user turn.
         content: [
           { type: 'tool_result', tool_use_id: 'toolu_1', content: '3' },
+          { type: 'text', text: 'thanks' },
         ],
       },
-      { role: 'user', content: 'thanks' },
     ])
     expect(body.tools).toEqual([
       {
@@ -617,6 +618,64 @@ describe('request accounting', () => {
       type: 'message_stop',
       id: 'msg_1',
       finishReason: 'stop',
+    })
+  })
+})
+
+describe('anthropic stream repair', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('refuses a stream that closed before message_stop and without a stop reason', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => sseResponse([
+      'event: message_start\ndata: {"type":"message_start","message":{"id":"m","model":"x"}}\n\n',
+      'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n',
+      'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"half an ans"}}\n\n',
+    ])))
+    const adapter = anthropicMessagesAdapter({ apiKey: 'k', maxRetries: 0 })
+    await expect(collectStream(adapter, [{ role: 'user', content: 'hi' }])).rejects.toThrow('ended before the response finished')
+  })
+})
+
+describe('anthropic mid-conversation system notes', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('keeps only the opening system messages in system, and a later one in place after the tool results', async () => {
+    // A note after an assistant turn starts its own user turn, merged with the words that follow.
+    const afterAssistant = vi.fn(async () => jsonResponse({ id: 'm', model: 'x', stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] })) as FetchMock
+    vi.stubGlobal('fetch', afterAssistant)
+    await anthropicMessagesAdapter({ apiKey: 'k' }).complete([
+      { role: 'system', content: 's' },
+      { role: 'user', content: 'a' },
+      { role: 'assistant', content: 'b' },
+      { role: 'system', content: 'note' },
+      { role: 'user', content: 'c' },
+    ], [], {})
+    const first: unknown = JSON.parse(String(afterAssistant.mock.calls[0]![1].body))
+    expect(first).toMatchObject({ messages: [
+      { role: 'user', content: 'a' },
+      { role: 'assistant', content: 'b' },
+      { role: 'user', content: [{ type: 'text', text: '<system-reminder>\nnote\n</system-reminder>' }, { type: 'text', text: 'c' }] },
+    ] })
+
+    const fetchMock = vi.fn(async () => jsonResponse({
+      id: 'm', model: 'x', stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }],
+    })) as FetchMock
+    vi.stubGlobal('fetch', fetchMock)
+    await anthropicMessagesAdapter({ apiKey: 'k' }).complete([
+      { role: 'system', content: 'be precise' },
+      { role: 'user', content: 'go' },
+      { role: 'assistant', content: '', tool_calls: [{ id: 't1', name: 'add', arguments: {} }] },
+      { role: 'tool', content: '3', tool_call_id: 't1', name: 'add' },
+      { role: 'system', content: '[Tools changed]' },
+    ], [addTool], {})
+    const body: unknown = JSON.parse(String(fetchMock.mock.calls[0]![1].body))
+    expect(body).toMatchObject({
+      system: 'be precise',
+      messages: [
+        { role: 'user', content: 'go' },
+        { role: 'assistant' },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1' }, { type: 'text', text: '<system-reminder>\n[Tools changed]\n</system-reminder>' }] },
+      ],
     })
   })
 })

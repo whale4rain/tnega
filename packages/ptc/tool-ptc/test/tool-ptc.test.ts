@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { PtcRuntimeService, type PtcRequest, type PtcResult } from '@tnega/ptc-runtime'
 import { SessionLog } from '@tnega/session'
 import { tools, type ToolRequest, type ToolsService } from '@tnega/tools'
+import type { AgentRequestEvent } from '@tnega/agent'
 import { toolPtc } from '../src/index.js'
 
 class FakeRuntime extends PtcRuntimeService {
@@ -123,5 +124,30 @@ describe('run_code consumer', () => {
       ok: false, error: { name: 'PtcExecutionError', message: expect.stringContaining('completed one operation') },
     })
     expect(effects).toBe(1)
+  })
+})
+
+describe('run_code description', () => {
+  const describeRunCode = async (ctx: Context, agentId = 'a'): Promise<string> => {
+    const start: AgentRequestEvent = { agentId, index: 0, messages: [], tools: registry(ctx).list(), options: {} }
+    const result: unknown = await ctx.waterfallAsync('agent/request', start, (payload: AgentRequestEvent) => payload)
+    const tools: unknown = result && typeof result === 'object' && 'tools' in result ? result.tools : []
+    if (!Array.isArray(tools)) return ''
+    for (const tool of tools) {
+      const schema: unknown = tool && typeof tool === 'object' && 'schema' in tool ? tool.schema : undefined
+      if (schema && typeof schema === 'object' && 'name' in schema && schema.name === 'run_code' && 'description' in schema && typeof schema.description === 'string') return schema.description
+    }
+    return ''
+  }
+
+  it('keeps its tool list fixed until the context is compacted', async () => {
+    const { ctx } = await setup(async () => ({ ok: true, output: [] }))
+    registry(ctx).register({ schema: { name: 'first', description: 'First' }, execute: () => 1 })
+    const before = await describeRunCode(ctx)
+    expect(before).toContain('"first"')
+    registry(ctx).register({ schema: { name: 'second', description: 'Second' }, execute: () => 2 })
+    expect(await describeRunCode(ctx)).toBe(before)
+    await ctx.parallel('agent/context-compacted', { agentId: 'a', summary: '', sourceMessages: [] })
+    expect(await describeRunCode(ctx)).toContain('"second"')
   })
 })

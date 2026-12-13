@@ -140,6 +140,11 @@ describe('permissionGuard', () => {
     }
     expect(await guard(request('shell', { command: 'echo hello' }))).toMatch(/approval/)
   })
+  it('lets tool_search load tools in read-only mode; a loaded tool is still checked itself', async () => {
+    const guard = permissionGuard('read-only', 'session', new ApprovalBroker(), { workspace: process.cwd() })
+    expect(await guard(request('tool_search', { query: 'select:mcp__x__y' }))).toBeUndefined()
+    expect(await guard(request('mcp__x__y', {}))).toMatch(/approval/)
+  })
   it('keeps a narrower child\'s edits inside the workspace when the parent bypasses', async () => {
     const guard = permissionGuard('bypass', 'session', new ApprovalBroker(), { workspace: process.cwd(), agentMode: () => 'workspace-write' })
     const inside = request('edit_file', { path: 'notes.txt', edits: [] })

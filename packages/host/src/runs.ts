@@ -619,6 +619,9 @@ export async function createResidentRuntime(
     reply: true,
     // Long turns are fine while they keep moving; a turn that stalls is nudged, then parked.
     loopGuard: true,
+    // Large tool families load on demand; a stream that breaks halfway is retried, not fatal.
+    toolCatalog: true,
+    requestRetry: true,
     jobs: { resolveSession: sessionOf },
     ptc: {
       mode: req.config.codeMode ? 'ptc' : 'native',

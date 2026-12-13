@@ -189,7 +189,7 @@ export function anthropicMessagesAdapter(
             )
           }
           if (sawEvent || attempt >= maxRetries) {
-            throw toStreamError(error, timeoutMs)
+            throw toStreamError(error, timeoutMs, sawEvent)
           }
           await sleep(retryDelayMs * 2 ** attempt)
         }
@@ -244,17 +244,53 @@ function anthropicMessagesUrl(baseUrl: string | undefined): string {
   return normalized.endsWith('/messages') ? normalized : `${normalized}/messages`
 }
 
+/** How many system messages open the conversation; only these become the `system` field. */
+function leadingSystemCount(messages: readonly ModelMessage[]): number {
+  let count = 0
+  while (messages[count]?.role === 'system') count += 1
+  return count
+}
+
 function systemPrompt(messages: readonly ModelMessage[]): string {
   return messages
-    .filter(message => message.role === 'system')
+    .slice(0, leadingSystemCount(messages))
     .map(message => String(message.content ?? ''))
     .join('\n\n')
 }
 
+/**
+ * A system message later in the conversation (a harness notice: tools
+ * changed, permission changed) stays where it was said, as a marked text
+ * block on the user side. Folding it into the top-level `system` field would
+ * rewrite the head of every later request, so nothing after it could come
+ * from the prompt cache. Text after the tool results is valid on every
+ * model, where a mid-conversation `system` role is not.
+ */
+function appendSystemNote(result: unknown[], content: string): void {
+  const block = { type: 'text', text: `<system-reminder>\n${content}\n</system-reminder>` }
+  const previous = result.at(-1)
+  if (isUserTurn(previous)) {
+    previous.content = typeof previous.content === 'string'
+      ? [{ type: 'text', text: previous.content }, block]
+      : [...previous.content, block]
+    return
+  }
+  result.push({ role: 'user', content: [block] })
+}
+
+function isUserTurn(value: unknown): value is { role: 'user'; content: string | unknown[] } {
+  if (!value || typeof value !== 'object' || !('role' in value) || value.role !== 'user' || !('content' in value)) return false
+  return typeof value.content === 'string' || Array.isArray(value.content)
+}
+
 function toAnthropicMessages(messages: readonly ModelMessage[], fileId?: (attachment: ModelAttachment) => string | undefined): unknown[] {
   const result: unknown[] = []
-  for (const message of messages) {
-    if (message.role === 'system') continue
+  const leading = leadingSystemCount(messages)
+  for (const [index, message] of messages.entries()) {
+    if (message.role === 'system') {
+      if (index >= leading) appendSystemNote(result, String(message.content ?? ''))
+      continue
+    }
     if (message.role === 'tool') {
       const text = String(message.content ?? '')
       const toolResult: Record<string, unknown> = {
@@ -304,7 +340,28 @@ function toAnthropicMessages(messages: readonly ModelMessage[], fileId?: (attach
       content: String(message.content ?? ''),
     })
   }
-  return result
+  return mergeUserTurns(result)
+}
+
+/**
+ * One user turn for each run of user-side messages (tool results, a system
+ * note, the person's next words), so roles alternate as the API requires.
+ */
+function mergeUserTurns(messages: readonly unknown[]): unknown[] {
+  const merged: unknown[] = []
+  for (const message of messages) {
+    const previous = merged.at(-1)
+    if (isUserTurn(message) && isUserTurn(previous)) {
+      previous.content = [...contentBlocks(previous.content), ...contentBlocks(message.content)]
+      continue
+    }
+    merged.push(isUserTurn(message) ? { ...message } : message)
+  }
+  return merged
+}
+
+function contentBlocks(content: string | unknown[]): unknown[] {
+  return typeof content === 'string' ? (content ? [{ type: 'text', text: content }] : []) : content
 }
 
 function toAnthropicImage(attachment: ModelAttachment, fileId?: (attachment: ModelAttachment) => string | undefined): Record<string, unknown> {
@@ -651,6 +708,10 @@ async function* parseAnthropicStream(
       ...(model ? { model } : {}),
     }
   }
+  if (!stopped && stopReason === undefined) {
+    // No `message_stop` and no stop reason: the connection dropped mid-answer.
+    throw new OpenAICompatibleError(0, 'LLM stream ended before the response finished')
+  }
   if (!stopped) {
     yield {
       type: 'message_stop',
@@ -691,12 +752,9 @@ async function* parseJSONCompletionStream(response: Response): AsyncGenerator<LL
   }
 }
 
-function toStreamError(error: unknown, timeoutMs: number): OpenAICompatibleError {
+function toStreamError(error: unknown, timeoutMs: number, partial = false): OpenAICompatibleError {
   if (isAbortLike(error)) {
-    return new OpenAICompatibleError(
-      0,
-      `LLM stream timed out after ${timeoutMs}ms`,
-    )
+    return new OpenAICompatibleError(0, `LLM stream timed out after ${timeoutMs}ms`, undefined, partial)
   }
-  return new OpenAICompatibleError(0, `LLM stream failed: ${errorMessage(error)}`)
+  return new OpenAICompatibleError(0, `LLM stream failed: ${errorMessage(error)}`, undefined, partial)
 }
