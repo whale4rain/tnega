@@ -32,7 +32,7 @@ export function recallTool(resolveSession: (agentId?: string) => SessionLog | un
   return {
     schema: {
       name: RECALL_TOOL_NAME,
-      description: 'Read back earlier messages of this conversation that compaction removed from your context. The compaction summary\'s index lists earlier turns with their #first-last ranges. Pass ref ("#41", "#41-87") to get those original messages and tool results, or query to find words in the removed messages (every word must appear, case ignored; newest matches first). Long ranges come back in pages; follow the "more" ref.',
+      description: 'Read back earlier messages of this conversation that compaction removed from your context. Use it when you have lost track of what you did or saw and the summary does not say: a command\'s output, an error, what the user asked, what you answered or changed. To see a file or web page as it is now, read it again with the usual tools instead. The compaction summary\'s index lists earlier turns with their #first-last ranges. Pass ref ("#41", "#41-87") to get those original messages and tool results, or query to find words in the removed messages (every word must appear, case ignored; newest matches first). Long ranges come back in pages; follow the "more" ref.',
       parameters: {
         type: 'object',
         properties: {

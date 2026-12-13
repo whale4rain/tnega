@@ -3,7 +3,7 @@ import type { SessionEvent } from '@tnega/session'
 /** Heading of the index section a compaction summary ends with. */
 export const INDEX_HEADING = '## Index of compacted messages'
 
-const INDEX_HINT = 'One line per earlier user turn: its #first-last log range, the request, the tools it ran, and how it ended. These messages are no longer in your context; call recall with a ref such as #12-40 (or one #seq) to read the originals.'
+const INDEX_HINT = 'One line per earlier user turn: its #first-last log range, the request, the tools it ran, and how it ended. Those messages are no longer in your context. When you need to know exactly what happened back then and the summary does not say (a command\'s output, an error, what the user asked, what you answered or changed), call recall with a ref such as #12-40 (or one #seq). To see a file or web page as it is now, read it again with the usual tools instead of recall.'
 
 /** About 1.5k tokens: the index is a map, not a second transcript. */
 const MAX_INDEX_CHARS = 6_000
