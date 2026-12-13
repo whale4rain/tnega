@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { errorText } from '../../lib/hooks'
 import { inTitleBar } from '../../lib/desktop-chrome'
 import { followProject, isUnsupported, localReplies, projectApi } from '../../lib/project-api'
-import { notifyDesktopThread } from '../../lib/desktop-completion'
+import { notifyDesktopThread, notifyDesktopWaiting } from '../../lib/desktop-completion'
 import {
   activeCount,
   agentLabel,
@@ -32,6 +32,7 @@ import { BOARD_KEY, closeDoc, openDoc, openSideChat, openTool, select, toggle, t
 import type { WorkbenchProject } from '../workbench/Workbench'
 import { PromptBox } from '../Composer'
 import { ApprovalCard } from '../Conversation'
+import { DecisionCard } from './DecisionCard'
 import { BackgroundJobs } from '../BackgroundJobs'
 import { Markdown } from '../Markdown'
 import { Menu, SHEET_QUERY } from '../Menu'
@@ -255,20 +256,22 @@ export function ProjectView({
   const columns = useMemo(() => (state ? board(state, seen) : []), [state, seen])
   const needs = columns.find(column => column.key === 'needs')?.threads.length ?? 0
   const live = columns.find(column => column.key === 'working')?.threads.length ?? 0
-  // The sidebar's status light for this project follows its threads.
+  // What asks for the user: open decision cards and permission requests.
+  const asks = (state?.decisions.length ?? 0) + (state?.approvals.length ?? 0)
+  // The sidebar's status for this project follows its threads and its open decisions.
   useEffect(() => {
     if (loadedRef.current) onChanged()
     loadedRef.current = true
-  }, [needs, live, onChanged])
+  }, [needs, live, asks, onChanged])
   const narrow = useMediaQuery(SHEET_QUERY)
   const routineCount = state?.routines.filter(routine => routine.data.enabled).length ?? 0
   useEffect(() => {
     onPanelTabs([
-      { tab: 'board', badge: needs || live, attention: needs > 0 },
+      { tab: 'board', badge: needs || live, attention: asks > 0 },
       { tab: 'library' },
       { tab: 'routines', badge: routineCount },
     ])
-  }, [needs, live, routineCount, onPanelTabs])
+  }, [needs, live, asks, routineCount, onPanelTabs])
 
   const items = useMemo(() => (state ? mainTimeline(state) : []), [state])
   const coordinatorRunning = state ? Boolean(state.running[state.coordinatorId]) : false
@@ -347,6 +350,20 @@ export function ProjectView({
       openThread(ref.threadId)
     }
   }, [openThread])
+
+  // A decision card asks for the user once: badge and chime when it first appears.
+  useEffect(() => {
+    for (const decision of state?.decisions ?? []) notifyDesktopWaiting(`decision:${decision.id}`)
+  }, [state?.decisions])
+
+  const answerDecision = async (decisionId: string, choice: number) => {
+    try {
+      await projectApi.answerDecision(workspace, projectId, decisionId, choice)
+      setState(current => current && { ...current, decisions: current.decisions.filter(item => item.id !== decisionId) })
+    } catch (reason) {
+      setError(errorText(reason))
+    }
+  }
 
   const answer = async (approvalId: string, allow: boolean) => {
     setState(current => current && { ...current, approvals: current.approvals.filter(a => a.id !== approvalId) })
@@ -502,6 +519,15 @@ export function ProjectView({
               </div>
             )}
             {error && <div className="error-banner" role="alert"><span>{error}</span></div>}
+            {state.decisions.map(decision => (
+              <DecisionCard
+                key={decision.id}
+                decision={decision}
+                threadLabel={decision.threadId ? state.threads[decision.threadId]?.label : undefined}
+                onAnswer={choice => answerDecision(decision.id, choice)}
+                onOpenThread={openThread}
+              />
+            ))}
             {state.approvals.map(approval => (
               <ApprovalCard key={approval.id} approval={approval} onAnswer={allow => void answer(approval.id, allow)} />
             ))}

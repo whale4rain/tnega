@@ -9,7 +9,7 @@ import { COORDINATOR_SYSTEM_PROMPT, THREAD_SYSTEM_PROMPT } from '../src/index.js
  * meaning the Project Loop reads into thread state. These checks keep the
  * prompts from naming a tool or a kind that does not exist.
  */
-const toolSources = ['tool-thread', 'tool-blackboard', 'tool-box']
+const toolSources = ['tool-thread', 'tool-blackboard', 'tool-box', 'tool-attention']
   .map(name => readFileSync(new URL(`../../${name}/src/index.ts`, import.meta.url), 'utf8'))
   .concat(readFileSync(new URL('../../routines/src/index.ts', import.meta.url), 'utf8'))
   .concat(readFileSync(new URL('../../../approval-host/src/thread-approval.ts', import.meta.url), 'utf8'))

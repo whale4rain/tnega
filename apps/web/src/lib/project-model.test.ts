@@ -396,3 +396,19 @@ describe('reactions', () => {
     expect(reactionsOf(state, message.messageId)).toEqual([{ emoji: '🎉', count: 1, mine: false, names: ['Coordinator'] }])
   })
 })
+
+it('keeps only open decisions from the commit stream', () => {
+  const base = fromSnapshot({
+    project: { id: 'p', name: 'P', coordinatorId: 'c', createdAt: 1, updatedAt: 1 },
+    coordinatorId: 'c', cursor: 0, threads: [], messages: [], inboxMessages: [], memory: [],
+    library: { artifacts: [], resources: [] },
+  })
+  const data = {
+    askedBy: 'c', question: 'Ship it?', options: [{ label: 'Yes', consequence: 'Ships.' }, { label: 'No', consequence: 'Waits.' }],
+    recommended: 0, state: 'open', createdAt: 5,
+  }
+  const open = reduceProject(base, { type: 'commit', kind: 'decision', id: 'd1', seq: 1, data, deleted: false })
+  expect(open.decisions.map(decision => decision.id)).toEqual(['d1'])
+  const answered = reduceProject(open, { type: 'commit', kind: 'decision', id: 'd1', seq: 2, data: { ...data, state: 'answered', choice: 1 }, deleted: false })
+  expect(answered.decisions).toEqual([])
+})

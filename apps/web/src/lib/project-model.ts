@@ -22,6 +22,7 @@ import type {
   RoutineFact,
   ThreadRecord,
   ThreadState,
+  UserDecision,
 } from './project-types'
 import { REACTIONS, isReactionEmoji } from './project-types'
 import type { Weather } from './weather'
@@ -51,6 +52,8 @@ export interface ProjectState {
   activity: Record<string, string>
   running: Record<string, boolean>
   approvals: Approval[]
+  /** Open decision cards, oldest first: the only things that ask for the user on their own. */
+  decisions: UserDecision[]
   /** Every envelope seen, by id, so replies can point at their source. */
   envelopes: Record<string, BoxEnvelope>
   /** Emoji reactions by record id (see `reactionKey`). */
@@ -70,6 +73,30 @@ function reactionFrom(data: unknown): BoxReaction | undefined {
   const who: BoxReaction['by'] | undefined = address.kind === 'user' ? { kind: 'user', id: 'user' }
     : address.kind === 'agent' && typeof address.id === 'string' ? { kind: 'agent', id: address.id } : undefined
   return who ? { messageId, emoji, by: who, createdAt: typeof createdAt === 'number' ? createdAt : 0 } : undefined
+}
+
+/** A `decision` commit as a card, or nothing when its data is not one. */
+function decisionFrom(id: string, data: unknown): UserDecision | undefined {
+  if (!data || typeof data !== 'object') return undefined
+  const value = data as Record<string, unknown>
+  if (typeof value.question !== 'string' || typeof value.askedBy !== 'string' || !Array.isArray(value.options)
+    || typeof value.recommended !== 'number' || (value.state !== 'open' && value.state !== 'answered' && value.state !== 'withdrawn')) return undefined
+  const options = value.options.flatMap(option => {
+    if (!option || typeof option !== 'object') return []
+    const { label, consequence } = option as Record<string, unknown>
+    return typeof label === 'string' && typeof consequence === 'string' ? [{ label, consequence }] : []
+  })
+  return {
+    id,
+    askedBy: value.askedBy,
+    question: value.question,
+    options,
+    recommended: value.recommended,
+    state: value.state,
+    createdAt: typeof value.createdAt === 'number' ? value.createdAt : Date.now(),
+    ...(typeof value.threadId === 'string' ? { threadId: value.threadId } : {}),
+    ...(typeof value.reason === 'string' ? { reason: value.reason } : {}),
+  }
 }
 
 /** One emoji on one message: how many, whether you are among them, and who. */
@@ -141,6 +168,7 @@ export function fromSnapshot(snapshot: ProjectSnapshot, localReplies: Record<str
     activity: {},
     running,
     approvals: [],
+    decisions: (snapshot.decisions ?? []).filter(decision => decision.state === 'open'),
   }
 }
 
@@ -219,6 +247,14 @@ export function reduceProject(state: ProjectState, event: ProjectStreamEvent): P
         if (!event.deleted && !isRoutineData(fact.data)) return state
         const routine: RoutineFact = { ...fact, data: fact.data as unknown as RoutineFact['data'] }
         return { ...state, routines: upsert(state.routines, routine, event.deleted) }
+      }
+      if (event.kind === 'decision') {
+        const decision = decisionFrom(event.id, event.data)
+        const rest = state.decisions.filter(item => item.id !== event.id)
+        if (event.deleted || !decision || decision.state !== 'open') {
+          return rest.length === state.decisions.length ? state : { ...state, decisions: rest }
+        }
+        return { ...state, decisions: [...rest, decision].sort((a, b) => a.createdAt - b.createdAt) }
       }
       if (event.kind === 'reaction') {
         const reactions = { ...state.reactions }

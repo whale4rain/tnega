@@ -186,6 +186,11 @@ it('creates a project, runs the main conversation and takes thread notes', async
   expect((await apiFetch(server.url, `/api/projects/${project.id}${query}`).then(r => r.json()) as { reactions: unknown[] }).reactions).toEqual([])
   expect((await react({ emoji: '🐍' })).status).toBe(400)
   expect((await react({ emoji: '👍' }, 'missing')).status).toBe(404)
+  // Decision cards: an answer needs a whole option index and an open card.
+  const decide = (body: unknown) => apiFetch(server.url, `/api/projects/${project.id}/decisions/missing${query}`, { method: 'POST', body: JSON.stringify(body) })
+  expect((await decide({ choice: 'first' })).status).toBe(400)
+  expect((await decide({ choice: 0 })).status).toBe(404)
+  expect((await apiFetch(server.url, `/api/projects/${project.id}${query}`).then(r => r.json()) as { decisions: unknown[] }).decisions).toEqual([])
   expect(requests).toHaveLength(1)
 
   // 用户直接给协调者 Thread 留言：进入它的 Session，而不是又起一条主对话分支。

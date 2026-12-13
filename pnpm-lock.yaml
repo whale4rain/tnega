@@ -1713,6 +1713,30 @@ importers:
         specifier: workspace:*
         version: link:../../core
 
+  packages/project/attention:
+    dependencies:
+      '@tnega/box':
+        specifier: workspace:*
+        version: link:../box
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+
+  packages/project/attention-blackboard:
+    dependencies:
+      '@tnega/attention':
+        specifier: workspace:*
+        version: link:../attention
+      '@tnega/blackboard':
+        specifier: workspace:*
+        version: link:../blackboard
+      '@tnega/box':
+        specifier: workspace:*
+        version: link:../box
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+
   packages/project/blackboard:
     dependencies:
       '@tnega/core':
@@ -1766,6 +1790,12 @@ importers:
       '@tnega/artifact-store':
         specifier: workspace:*
         version: link:../artifact-store
+      '@tnega/attention':
+        specifier: workspace:*
+        version: link:../attention
+      '@tnega/attention-blackboard':
+        specifier: workspace:*
+        version: link:../attention-blackboard
       '@tnega/blackboard':
         specifier: workspace:*
         version: link:../blackboard
@@ -1838,6 +1868,9 @@ importers:
       '@tnega/thread-local':
         specifier: workspace:*
         version: link:../thread-local
+      '@tnega/tool-attention':
+        specifier: workspace:*
+        version: link:../tool-attention
       '@tnega/tool-blackboard':
         specifier: workspace:*
         version: link:../tool-blackboard
@@ -1869,6 +1902,9 @@ importers:
 
   packages/project/http:
     dependencies:
+      '@tnega/attention':
+        specifier: workspace:*
+        version: link:../attention
       '@tnega/blackboard':
         specifier: workspace:*
         version: link:../blackboard
@@ -1987,6 +2023,18 @@ importers:
       '@tnega/thread':
         specifier: workspace:*
         version: link:../thread
+
+  packages/project/tool-attention:
+    dependencies:
+      '@tnega/attention':
+        specifier: workspace:*
+        version: link:../attention
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/tools':
+        specifier: workspace:*
+        version: link:../../tools
 
   packages/project/tool-blackboard:
     dependencies:
@@ -5237,6 +5285,7 @@ packages:
   glob@13.0.6:
     resolution: {integrity: sha512-Wjlyrolmm8uDpm/ogGyXZXb1Z+Ca2B8NbJwqBVg0axK9GbBeoS7yGV6vjXnYdGm6X53iehEuxxbyiKp8QmN4Vw==}
     engines: {node: 18 || 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   glob@7.2.3:
     resolution: {integrity: sha512-nFR0zLpU2YCaRxwoCJvL6UvCH2JFyFVIvwTLsIf21AuHlMskA1hhTdk+LlYJtOlYt9v6dvszD2BGRqBL+iQK9Q==}
