@@ -33,7 +33,8 @@ export function isDeferredTool(tool: ToolDefinition, matches: (name: string) => 
 /** The first sentence of a description, cut to `limit` characters. */
 export function summary(description: string, limit = 90): string {
   const flat = description.replace(/\s+/g, ' ').trim()
-  const sentence = /^(.+?[.!?。])(?:\s|$)/u.exec(flat)?.[1] ?? flat
+  // "e.g." and "i.e." do not end a sentence.
+  const sentence = /^(.+?(?<!\b(?:e\.g|i\.e|etc|vs))[.!?。])(?:\s|$)/u.exec(flat)?.[1] ?? flat
   return sentence.length > limit ? `${sentence.slice(0, limit - 1).trimEnd()}…` : sentence
 }
 

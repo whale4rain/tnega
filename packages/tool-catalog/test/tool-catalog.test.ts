@@ -80,6 +80,7 @@ describe('catalog helpers', () => {
   it('lists short catalogs per tool and groups long ones by family', () => {
     expect(renderCatalog([{ name: 'b', description: 'Second. More text.' }, { name: 'a', description: 'First.' }]))
       .toBe('- a: First.\n- b: Second.')
+    expect(renderCatalog([{ name: 'n', description: 'Open a URL, e.g. https://x.dev. Then more.' }])).toBe('- n: Open a URL, e.g. https://x.dev.')
     const many = Array.from({ length: 45 }, (_, index) => ({ name: `mcp__srv_one__t${index}`, description: 'x' }))
     expect(renderCatalog(many)).toMatch(/^- mcp__srv_one__\* \(45\): t0, t1, /u)
   })
