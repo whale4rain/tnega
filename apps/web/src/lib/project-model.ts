@@ -522,6 +522,28 @@ export function isUnread(state: ProjectState, thread: ThreadRecord, seen: Readon
   return (seen[thread.id] ?? 0) < thread.updatedAt
 }
 
+/** What finished while the user was away, for the one digest shown when they come back. */
+export interface AwayDigest {
+  done: ThreadRecord[]
+  failed: ThreadRecord[]
+}
+
+/**
+ * Results that arrived while the user was away (`since` is when they left),
+ * which they have not opened since. Results stay in their threads; this is the
+ * one place the room lists them, and only after an absence.
+ */
+export function awayDigest(state: ProjectState, seen: Readonly<Record<string, number>>, since: number): AwayDigest {
+  const digest: AwayDigest = { done: [], failed: [] }
+  for (const thread of workerThreads(state)) {
+    if (thread.updatedAt <= since || (seen[thread.id] ?? 0) >= thread.updatedAt) continue
+    const current = threadState(state, thread)
+    if (current === 'done') digest.done.push(thread)
+    else if (current === 'failed') digest.failed.push(thread)
+  }
+  return digest
+}
+
 // ---------------------------------------------------------------------------
 // The Board
 // ---------------------------------------------------------------------------

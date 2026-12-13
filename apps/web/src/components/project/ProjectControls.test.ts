@@ -201,3 +201,37 @@ it('shows an open decision above the composer and sends the chosen option', asyn
   expect(answer).toHaveBeenCalledWith('workspace', 'project', 'decision-1', 1)
   expect(view.queryByRole('group', { name: 'Decision: Merge the release PR now?' })).toBeNull()
 })
+
+it('shows one digest of results after an absence, and Mark read clears it', async () => {
+  const now = Date.now()
+  localStorage.setItem('tnega.project.here.project', String(now - 10 * 60_000))
+  const initial = snapshot()
+  initial.threads = [{ ...thread('coordinator'), depth: 0 }, { ...thread('worker'), parentId: 'coordinator', label: 'Fix the chart', state: 'done', updatedAt: now - 60_000 }]
+  vi.spyOn(projectApi, 'snapshot').mockResolvedValue(initial)
+  const view = render(createElement(ProjectView, {
+    workspace: 'workspace', projectId: 'project', threadId: undefined, config: undefined,
+    onOpenThread: vi.fn(), onDeleted: vi.fn(), onChanged: vi.fn(), sidebarOpen: true,
+    onToggleSidebar: vi.fn(), workbench: INITIAL_WORKBENCH, onWorkbench: vi.fn(),
+    panelSlot: null, onPanelTabs: vi.fn(),
+  }))
+  const digest = await view.findByRole('status', { name: 'While you were away' })
+  expect(digest.textContent).toContain('Fix the chart')
+  expect(digest.textContent).toContain('Done')
+  fireEvent.click(view.getByRole('button', { name: 'Mark read' }))
+  expect(view.queryByRole('status', { name: 'While you were away' })).toBeNull()
+})
+
+it('shows no digest when the user was here a moment ago', async () => {
+  localStorage.setItem('tnega.project.here.project', String(Date.now() - 5_000))
+  const initial = snapshot()
+  initial.threads = [{ ...thread('coordinator'), depth: 0 }, { ...thread('worker'), parentId: 'coordinator', state: 'done', updatedAt: Date.now() }]
+  vi.spyOn(projectApi, 'snapshot').mockResolvedValue(initial)
+  const view = render(createElement(ProjectView, {
+    workspace: 'workspace', projectId: 'project', threadId: undefined, config: undefined,
+    onOpenThread: vi.fn(), onDeleted: vi.fn(), onChanged: vi.fn(), sidebarOpen: true,
+    onToggleSidebar: vi.fn(), workbench: INITIAL_WORKBENCH, onWorkbench: vi.fn(),
+    panelSlot: null, onPanelTabs: vi.fn(),
+  }))
+  await view.findByRole('textbox')
+  expect(view.queryByRole('status', { name: 'While you were away' })).toBeNull()
+})
