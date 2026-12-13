@@ -11,7 +11,7 @@ import { blackboardLocal } from '../../../project/blackboard-local/src/index.js'
 import { boxBlackboard } from '../../../project/box-blackboard/src/index.js'
 import { threadLocal } from '../../../project/thread-local/src/index.js'
 import { toolThread } from '../../../project/tool-thread/src/index.js'
-import { REPORT_REMINDER, projectLoop } from '../src/index.js'
+import { REPORT_REMINDER, projectLoop, type ProjectLoopConfig } from '../src/index.js'
 
 const directories: string[] = []
 afterEach(async () => {
@@ -35,7 +35,7 @@ async function workspace(): Promise<string> {
   return root
 }
 
-async function mount(root: string, options: { loop?: boolean; llm?: LLMAdapter } = {}): Promise<Context> {
+async function mount(root: string, options: { loop?: boolean; llm?: LLMAdapter; batch?: ProjectLoopConfig['batch'] } = {}): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(tools)
   await ctx.plugin(blackboardLocal, { root: join(root, 'blackboard') })
@@ -43,7 +43,7 @@ async function mount(root: string, options: { loop?: boolean; llm?: LLMAdapter }
   await ctx.plugin(agents)
   await ctx.plugin(threadLocal, { projectId: project.id, root, llm: options.llm ?? llm, permission: 'read-only' })
   if (options.loop !== false) {
-    await ctx.plugin(projectLoop, { projectId: project.id, sweepIntervalMs: 0 })
+    await ctx.plugin(projectLoop, { projectId: project.id, sweepIntervalMs: 0, ...(options.batch !== undefined ? { batch: options.batch } : {}) })
   }
   return ctx
 }
@@ -60,6 +60,21 @@ async function waitFor<T>(probe: () => Promise<T | undefined>, what: string): Pr
 
 function timeline(ctx: Context): Promise<BoxEnvelope[]> {
   return ctx.box.timeline()
+}
+
+/** Wait until the coordinator ran a turn that read this Box message. */
+async function coordinatorRead(ctx: Context, coordinatorId: string, messageId: string): Promise<void> {
+  const agent = await ctx.threads.activate(coordinatorId)
+  await waitFor(async () => {
+    const events = await agent.session.read()
+    const read = events.findIndex(event => event.type === 'user/message' && event.payload.name === `box:${messageId}`)
+    return read >= 0 && events.slice(read).some(event => event.type === 'turn/end') ? true : undefined
+  }, 'the coordinator to read the report')
+}
+
+/** Coordinator messages in the main room. */
+async function roomReplies(ctx: Context, coordinatorId: string): Promise<BoxEnvelope[]> {
+  return (await timeline(ctx)).filter(entry => entry.kind === 'agent-reply' && entry.sender.id === coordinatorId)
 }
 
 it('reports a failed child Run once and never reuses its earlier successful answer', async () => {
@@ -84,7 +99,7 @@ it('reports a failed child Run once and never reuses its earlier successful answ
     const failure = await waitFor(async () => (await timeline(ctx)).find(entry => entry.kind === 'failed'), 'failure report')
     expect(failure).toMatchObject({ sender: agentAddress(child.id), recipients: [agentAddress(parent.id)] })
     expect(failure.text).toContain('Provider unavailable')
-    await waitFor(async () => (await timeline(ctx)).find(entry => entry.kind === 'agent-reply' && entry.sender.id === parent.id), 'parent response to failure')
+    await coordinatorRead(ctx, parent.id, failure.messageId)
     expect((await timeline(ctx)).filter(entry => entry.kind === 'complete')).toHaveLength(1)
   } finally {
     await ctx.fiber.dispose()
@@ -349,19 +364,18 @@ it('wakes the coordinator when a thread needs a decision', async () => {
   try {
     const coordinator = await ctx.threads.ensureRoot(project)
     const child = await ctx.threads.spawn({ parentId: coordinator.id, goal: 'Pick a licence' })
-    await ctx.box.send({
+    const request = await ctx.box.send({
       sender: agentAddress(child.id),
       recipients: [agentAddress(coordinator.id)],
       placement: { kind: 'thread', threadId: child.id },
       kind: 'request',
       text: 'MIT or Apache-2.0?',
     })
-    const answer = await waitFor(
-      async () => (await timeline(ctx)).find(entry => entry.kind === 'agent-reply' && entry.sender.id === coordinator.id),
-      'the coordinator to take up the request',
-    )
-    expect(answer.placement).toEqual({ kind: 'main' })
+    await coordinatorRead(ctx, coordinator.id, request.messageId)
     expect((await ctx.threads.get(child.id))?.state).toBe('waiting')
+    // The turn a thread started stays out of the main room unless the coordinator speaks on purpose.
+    await new Promise(resolve => setTimeout(resolve, 300))
+    expect(await roomReplies(ctx, coordinator.id)).toHaveLength(0)
   } finally {
     await ctx.fiber.dispose()
   }
@@ -374,18 +388,14 @@ it('wakes the coordinator for a report it asked to act on', async () => {
     const coordinator = await ctx.threads.ensureRoot(project)
     const child = await ctx.threads.spawn({ parentId: coordinator.id, goal: 'Draft the outline', onReport: 'Dispatch the writing thread with the outline' })
     expect((await ctx.threads.get(child.id))?.onReport).toBe('Dispatch the writing thread with the outline')
-    await ctx.box.send({
+    const report = await ctx.box.send({
       sender: agentAddress(child.id),
       recipients: [agentAddress(coordinator.id)],
       placement: { kind: 'thread', threadId: child.id },
       kind: 'complete',
       text: 'Outline ready in outline.md.',
     })
-    const answer = await waitFor(
-      async () => (await timeline(ctx)).find(entry => entry.kind === 'agent-reply' && entry.sender.id === coordinator.id),
-      'the coordinator to act on the report',
-    )
-    expect(answer.placement).toEqual({ kind: 'main' })
+    await coordinatorRead(ctx, coordinator.id, report.messageId)
   } finally {
     await ctx.fiber.dispose()
   }
@@ -438,11 +448,12 @@ it('gives the coordinator the whole report, with no size budget', async () => {
 })
 
 it.each([
-  { requests: 1, fail: false, approval: false, visible: false },
-  { requests: 1, fail: true, approval: false, visible: true },
-  { requests: 2, fail: false, approval: false, visible: true },
-  { requests: 1, fail: false, approval: true, visible: true },
-])('publishes coordinator help when a request remains unresolved: %j', async ({ requests, fail, approval, visible }) => {
+  { requests: 1, fail: false, approval: false, user: false, visible: false },
+  { requests: 1, fail: true, approval: false, user: false, visible: false },
+  { requests: 2, fail: false, approval: false, user: false, visible: false },
+  { requests: 1, fail: false, approval: true, user: false, visible: false },
+  { requests: 1, fail: false, approval: false, user: true, visible: true },
+])('publishes a coordinator turn only when the user spoke in it: %j', async ({ requests, fail, approval, user, visible }) => {
   let target = ''
   let called = false
   const root = await workspace()
@@ -475,21 +486,28 @@ it.each([
       await ctx.box.markDelivered(request.messageId, agentAddress(parent.id))
       await ctx.box.ack(request.messageId, agentAddress(parent.id))
     }
+    if (user) {
+      const said = await ctx.box.send({
+        sender: USER_ADDRESS, recipients: [agentAddress(parent.id)],
+        placement: { kind: 'main' }, kind: 'user-message', text: 'What do they need?',
+      })
+      await agent.inject({ messages: [{ role: 'user', name: `box:${said.messageId}`, content: 'What do they need?' }] })
+      await ctx.box.markDelivered(said.messageId, agentAddress(parent.id))
+      await ctx.box.ack(said.messageId, agentAddress(parent.id))
+    }
     await ctx.plugin(projectLoop, { projectId: project.id, sweepIntervalMs: 0 })
     await agent.followup({ messages: [] })
     await waitFor(async () => (await agent.session.read()).find(event => event.type === 'turn/end'), 'coordinator Run')
-    const replies = async () => (await timeline(ctx))
-      .filter(entry => entry.kind === 'agent-reply' && entry.sender.id === parent.id)
     if (visible) {
-      // The help reply is published by a queued fiber after the Run ends, so a
+      // The reply is published by a queued fiber after the Run ends, so a
       // fixed sleep here loses to a loaded machine; wait for the reply itself.
-      await waitFor(async () => (await replies()).length ? true : undefined, 'coordinator help reply')
-      expect(await replies()).toHaveLength(1)
+      await waitFor(async () => (await roomReplies(ctx, parent.id)).length ? true : undefined, 'coordinator reply')
+      expect(await roomReplies(ctx, parent.id)).toHaveLength(1)
     } else {
       // Nothing may appear, and absence is only ever observed after a grace
       // window; this one is the settle time the loop needs to publish at all.
       await new Promise(resolve => setTimeout(resolve, 500))
-      expect(await replies()).toHaveLength(0)
+      expect(await roomReplies(ctx, parent.id)).toHaveLength(0)
     }
   } finally {
     await ctx.fiber.dispose()
@@ -724,5 +742,75 @@ it('blocks a Thread whose cut-off call may already have run, and tells its paren
     } finally {
       await recovered.fiber.dispose()
     }
+  }
+})
+
+it('holds thread reports while the coordinator runs, then delivers them as one turn', async () => {
+  const root = await workspace()
+  let release: () => void = () => {}
+  const gate = new Promise<void>(resolve => { release = resolve })
+  let calls = 0
+  const ctx = await mount(root, { batch: { gatherMs: 30, maxGatherMs: 200 }, llm: { async complete() {
+    calls += 1
+    if (calls === 1) await gate
+    return { finishReason: 'stop', content: 'ok' }
+  } } })
+  try {
+    const coordinator = await ctx.threads.ensureRoot(project)
+    const children = [
+      await ctx.threads.spawn({ parentId: coordinator.id, goal: 'One' }),
+      await ctx.threads.spawn({ parentId: coordinator.id, goal: 'Two' }),
+    ]
+    const agent = await ctx.threads.activate(coordinator.id)
+    await agent.followup({ text: 'Start' })
+    await waitFor(async () => agent.status === 'running' ? true : undefined, 'the first turn')
+    const sent: BoxEnvelope[] = []
+    for (const child of children) {
+      sent.push(await ctx.box.send({
+        sender: agentAddress(child.id), recipients: [agentAddress(coordinator.id)],
+        placement: { kind: 'thread', threadId: child.id }, kind: 'blocked', text: `${child.goal} is blocked`,
+      }))
+    }
+    // The state shows at once, before the batch reaches the coordinator.
+    await expect.poll(async () => (await ctx.threads.get(children[0]!.id))?.state).toBe('blocked')
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect((await agent.session.read()).some(event => event.type === 'user/message'
+      && event.payload.name === `box:${sent[0]!.messageId}`)).toBe(false)
+    release()
+    await coordinatorRead(ctx, coordinator.id, sent[1]!.messageId)
+    const events = await agent.session.read()
+    const turns = events.filter(event => event.type === 'turn/start').length
+    expect(turns).toBe(2)
+    const second = events.findLastIndex(event => event.type === 'turn/start')
+    expect(events.slice(second).filter(event => event.type === 'user/message')).toHaveLength(2)
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+it('takes waiting reports along when the user writes', async () => {
+  const root = await workspace()
+  const ctx = await mount(root, { batch: { gatherMs: 5_000, maxGatherMs: 5_000 } })
+  try {
+    const coordinator = await ctx.threads.ensureRoot(project)
+    const child = await ctx.threads.spawn({ parentId: coordinator.id, goal: 'One' })
+    const report = await ctx.box.send({
+      sender: agentAddress(child.id), recipients: [agentAddress(coordinator.id)],
+      placement: { kind: 'thread', threadId: child.id }, kind: 'request', text: 'Which licence?',
+    })
+    await new Promise(resolve => setTimeout(resolve, 100))
+    const said = await ctx.box.send({
+      sender: USER_ADDRESS, recipients: [agentAddress(coordinator.id)],
+      placement: { kind: 'main' }, kind: 'user-message', text: 'How is it going?',
+    })
+    await coordinatorRead(ctx, coordinator.id, report.messageId)
+    const events = await (await ctx.threads.activate(coordinator.id)).session.read()
+    expect(events.filter(event => event.type === 'turn/start')).toHaveLength(1)
+    const names = events.filter(event => event.type === 'user/message').map(event => event.payload.name)
+    expect(names).toEqual([`box:${said.messageId}`, `box:${report.messageId}`])
+    // The user spoke in that turn, so its answer is in the main room.
+    await waitFor(async () => (await roomReplies(ctx, coordinator.id)).length ? true : undefined, 'the answer')
+  } finally {
+    await ctx.fiber.dispose()
   }
 })

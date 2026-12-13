@@ -178,7 +178,8 @@ it('a cancelled request delivered later does not leave the Thread waiting', asyn
   controller.abort()
   await pending
   await fixture.ctx.plugin(projectLoop, { projectId: '22222222-2222-4222-8222-222222222222', sweepIntervalMs: 0 })
-  await expect.poll(async () => (await fixture.ctx.box.inbox(agentAddress(fixture.parent))).some(envelope => envelope.messageId === id)).toBe(false)
+  // The coordinator gathers thread reports for a moment before reading them.
+  await expect.poll(async () => (await fixture.ctx.box.inbox(agentAddress(fixture.parent))).some(envelope => envelope.messageId === id), { timeout: 5_000 }).toBe(false)
   expect((await fixture.ctx.threads.get(fixture.child.id))?.state).not.toBe('waiting')
 })
 
