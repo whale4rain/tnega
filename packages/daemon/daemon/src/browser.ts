@@ -12,6 +12,7 @@ import {
   type BrowserScreenshot,
   type BrowserSnapshot,
   type BrowserTab,
+  type BrowserTree,
 } from '@tnega/browser'
 import type { ExposedService } from './services.js'
 
@@ -25,6 +26,7 @@ export interface DaemonBrowser {
   tabs(): BrowserTab[]
   run(action: BrowserAction, options?: BrowserCallOptions): Promise<BrowserActionResult>
   snapshot(options?: BrowserCallOptions): Promise<BrowserSnapshot>
+  tree(options?: BrowserCallOptions): Promise<BrowserTree>
   screenshot(options?: BrowserCallOptions & { fullPage?: boolean; ref?: string }): Promise<BrowserScreenshot>
   evaluate(expression: string, options?: BrowserCallOptions): Promise<unknown>
   console(query?: BrowserLogQuery): BrowserConsoleEntry[]
@@ -84,6 +86,7 @@ export function exposeBrowser(browser: DaemonBrowser): ExposedService {
       tabs: () => browser.tabs(),
       run: ([value], { signal }) => browser.run(action(value), { signal }),
       snapshot: (_args, { signal }) => browser.snapshot({ signal }),
+      tree: (_args, { signal }) => browser.tree({ signal }),
       screenshot: ([options], { signal }) => browser.screenshot({ ...shot(options), signal }),
       evaluate: ([expression], { signal }) => {
         if (typeof expression !== 'string') invalid('expression must be a string')

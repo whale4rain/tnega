@@ -14,8 +14,10 @@ import {
   type BrowserSnapshot,
   type BrowserTab,
 } from './types.js'
+import type { BrowserTree } from './tree.js'
 
 export * from './types.js'
+export * from './tree.js'
 
 declare module '@tnega/core' {
   interface ServiceMap {
@@ -44,10 +46,11 @@ function errorOf(error: unknown): { code: BrowserError['code']; message: string 
  *   `browser/pre-action` (waterfall: rewrite the action, set `deny` to refuse
  *   it) and then `browser/action` (parallel notification) for every outcome, so
  *   a Provider cannot bypass policy or auditing.
- * - **Observation is side-effect free.** `snapshot`, `screenshot`, `console`
- *   and `network` never change the page.
- * - **Refs come from the latest snapshot.** A ref the page no longer has fails
- *   with `BROWSER_STALE_REF`, never with a click somewhere else.
+ * - **Observation is side-effect free.** `snapshot`, `tree`, `screenshot`,
+ *   `console` and `network` never change the page.
+ * - **Refs come from the latest snapshot or tree.** A ref the page no longer
+ *   has fails with `BROWSER_STALE_REF`, never with a click somewhere else. An
+ *   element keeps its ref across reads while it stays on the page.
  * - **One Provider per scope**, and disposing it must not close a browser the
  *   Provider did not start (the embedded desktop view outlives runs).
  */
@@ -66,6 +69,13 @@ export abstract class BrowserService extends Service {
   protected abstract runAction(action: BrowserAction, options: BrowserCallOptions): Promise<BrowserActionResult>
 
   abstract snapshot(options?: BrowserCallOptions): Promise<BrowserSnapshot>
+
+  /**
+   * The whole page's accessibility tree as data, with element boxes and the
+   * viewport's place on the page. Consumers render, cut and compare it; it is
+   * not limited in size.
+   */
+  abstract tree(options?: BrowserCallOptions): Promise<BrowserTree>
 
   /** `fullPage` captures beyond the viewport; `ref` captures one element. */
   abstract screenshot(options?: BrowserCallOptions & { fullPage?: boolean; ref?: string }): Promise<BrowserScreenshot>

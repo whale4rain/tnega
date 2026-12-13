@@ -5,6 +5,7 @@ import {
   DEFAULT_BROWSER_LOG_LIMIT,
   DEFAULT_BROWSER_SNAPSHOT_MAX_CHARS,
   normalizeBrowserUrl,
+  parseBrowserTreeNodes,
   queryConsole,
   queryNetwork,
   type BrowserAction,
@@ -18,6 +19,7 @@ import {
   type BrowserScreenshot,
   type BrowserSnapshot,
   type BrowserTab,
+  type BrowserTree,
 } from '@tnega/browser'
 import { LiveView, type BrowserLiveCommand, type LiveViewOptions } from './live.js'
 import { PICK_CANCEL_SOURCE, PICK_SOURCE, pickClip, type PickedElement } from './picker.js'
@@ -41,6 +43,18 @@ export interface PickResult {
 }
 
 const WAIT_MS_CAP = 10_000
+
+/** Where the viewport is on the page, read in the page. */
+const GEOMETRY_SOURCE = '({ width: innerWidth, height: innerHeight, scrollY: Math.round(scrollY), pageHeight: Math.max(document.documentElement?.scrollHeight ?? 0, document.body?.scrollHeight ?? 0) })'
+
+function geometryOf(value: unknown): { width: number; height: number; scrollY: number; pageHeight: number } {
+  const read = (key: string): number => {
+    if (value === null || typeof value !== 'object' || !(key in value)) return 0
+    const field: unknown = Reflect.get(value, key)
+    return typeof field === 'number' && Number.isFinite(field) ? field : 0
+  }
+  return { width: read('width'), height: read('height'), scrollY: read('scrollY'), pageHeight: read('pageHeight') }
+}
 
 /** Interactions that usually change the page in place (menus, dropdowns, validation). */
 const SETTLING_OPS = new Set(['click', 'hover', 'type', 'select', 'press'])
@@ -295,10 +309,25 @@ export class PlaywrightBrowserHost {
       return {
         ...this.state(),
         snapshot: truncated
-          ? `${text.slice(0, this._snapshotMaxChars)}\n… (snapshot truncated; scroll or narrow the page to see more)`
+          // The snapshot covers the whole page, not the viewport: scrolling never shows the rest.
+          ? `${text.slice(0, this._snapshotMaxChars)}\n… (snapshot cut at ${this._snapshotMaxChars} of ${text.length} characters; it covers the whole page, so scrolling does not show the rest)`
           : text,
         truncated,
       }
+    } catch (error) {
+      throw toBrowserError(error)
+    }
+  }
+
+  async tree(options: BrowserCallOptions = {}): Promise<BrowserTree> {
+    try {
+      const page = await this.page()
+      const json: unknown = await withSignal(page.ariaSnapshotJSON({ mode: 'ai', boxes: true, timeout: this._actionTimeoutMs }), options.signal)
+      const geometry: unknown = await withSignal(page.evaluate(GEOMETRY_SOURCE), options.signal)
+      await this._refresh(page)
+      const measured = geometryOf(geometry)
+      const viewport = page.viewportSize() ?? { width: measured.width, height: measured.height }
+      return { ...this.state(), nodes: parseBrowserTreeNodes(json), viewport, scrollY: measured.scrollY, pageHeight: measured.pageHeight }
     } catch (error) {
       throw toBrowserError(error)
     }

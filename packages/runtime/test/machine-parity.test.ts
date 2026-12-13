@@ -141,6 +141,7 @@ function idleBrowser(ran: string[]): DaemonBrowser {
     tabs: () => [],
     run: async action => { ran.push(action.op); return page },
     snapshot: async () => ({ ...page, snapshot: '', truncated: false }),
+    tree: async () => ({ ...page, nodes: [], viewport: { width: 800, height: 600 }, scrollY: 0, pageHeight: 0 }),
     screenshot: async () => ({ ...page, mediaType: 'image/jpeg', data: '' }),
     evaluate: async () => undefined,
     console: () => [],
