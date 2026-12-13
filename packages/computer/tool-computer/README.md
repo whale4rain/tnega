@@ -10,7 +10,7 @@
 | `computer_read_tree` | 以文本读窗口的无障碍树（可按 `query` 过滤、按 `since` 只看变化），可操作的行带 `[N]`，元素令牌是 `<snapshot>:N`；不带图片。`frames: true` 时每行后附 `@x,y wxh`（截图像素），用于按位置判断行列、点没有令牌的弹层行 |
 | `computer_screenshot` | 截取一个窗口 |
 | `computer_zoom` | 放大窗口截图的一块区域，看清小字或瞄准 |
-| `computer_click` / `computer_type` / `computer_key` / `computer_scroll` / `computer_drag` | 动作，返回该窗口的新截图。点击与滚动要么给 `element_token`，要么给 `x, y`，二者互斥；输入与单键也可指向元素。优先用元素，树里没有的目标（画布、视频、自绘界面）才用像素 |
+| `computer_click` / `computer_type` / `computer_key` / `computer_scroll` / `computer_drag` | 动作。瞄准元素令牌时，驱动确认生效就只回文字，没能确认但列出了变化行就回这些行（`look: true` 仍要截图）；瞄准像素、或既未确认又没看到变化时，返回该窗口的新截图（`afterAction: 'screenshot'` 恢复为每次都截图）。点击与滚动要么给 `element_token`，要么给 `x, y`，二者互斥；输入与单键也可指向元素。优先用元素，树里没有的目标（画布、视频、自绘界面）才用像素 |
 | `computer_hover` | 把**真实指针**停在窗口的一个点上（悬停菜单、提示框），窗口会被带到前台 |
 | `computer_menu` | 按标签路径选**无障碍应用菜单**的项；标签缺失或歧义时不点任何东西。网页自绘菜单与 Electron / WinUI 自绘菜单不受支持，报「后面某段找不到」，改用元素令牌或 `frames` 给的坐标 |
 | `computer_steps` | 在一个窗口里一次执行多步（点击、输入、按键、滚动、拖动、悬停），遇到第一个失败即停，最后返回一张截图；策略逐步判断 |

@@ -89,6 +89,46 @@ describe('tool-computer', () => {
     expect(result.attachments).toEqual([{ type: 'image', mediaType: 'image/png', data: 'cG5n', name: 'window-1.png' }])
   })
 
+  it('answers a confirmed action aimed at an element in words, without a screenshot', async () => {
+    const { computer, run } = await setup()
+    computer.outcome = { effect: 'confirmed' }
+    const result = await run('computer_click', { window_id: 1, element_token: 's00000002:5' })
+    expect(result.ok).toBe(true)
+    expect(String(result.output)).toBe('click done\nThe driver confirmed it, so no screenshot was taken. computer_read_tree with since shows what changed; computer_screenshot shows the window.')
+    expect(result.attachments ?? []).toEqual([])
+  })
+
+  it('still sends a screenshot when asked with look, when aimed at a point, or when configured to', async () => {
+    const asked = await setup()
+    asked.computer.outcome = { effect: 'confirmed' }
+    expect((await asked.run('computer_click', { window_id: 1, element_token: 's00000002:5', look: true })).attachments).toHaveLength(1)
+    expect((await asked.run('computer_click', { window_id: 1, x: 4, y: 5 })).attachments).toHaveLength(1)
+
+    const always = await setup({ afterAction: 'screenshot' })
+    always.computer.outcome = { effect: 'confirmed' }
+    expect((await always.run('computer_key', { window_id: 1, keys: 'enter', element_token: 's00000002:5' })).attachments).toHaveLength(1)
+  })
+
+  it('lists what changed instead of a screenshot when an element action could not be confirmed', async () => {
+    const { computer, run } = await setup()
+    const rows = Array.from({ length: 12 }, (_, index) => `+ [${index + 10}] ListItem "row ${index}"`)
+    computer.outcome = {
+      effect: 'unverifiable',
+      change: { status: 'diff', added: 12, changed: 0, removed: 0, diff: `since s00000002: 12 added.\n${rows.join('\n')}` },
+    }
+    const result = await run('computer_click', { window_id: 1, element_token: 's00000002:5' })
+    const text = String(result.output)
+    expect(text).toContain('+ [21] ListItem "row 11"')
+    expect(text).toContain('No screenshot: the rows above are what changed.')
+    expect(result.attachments ?? []).toEqual([])
+  })
+
+  it('sends a screenshot when an element action was neither confirmed nor seen to change anything', async () => {
+    const { computer, run } = await setup()
+    computer.outcome = { effect: 'unverifiable', change: { status: 'no_change', added: 0, changed: 0, removed: 0 } }
+    expect((await run('computer_click', { window_id: 1, element_token: 's00000002:5' })).attachments).toHaveLength(1)
+  })
+
   it('says what changed when the driver could not confirm the action', async () => {
     const { computer, run } = await setup()
     computer.outcome = {
