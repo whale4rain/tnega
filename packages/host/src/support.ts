@@ -79,6 +79,7 @@ export function computerSpec(
       ...(vision ? { vision } : {}),
       ...(config.computerDriverPath ? { driverPath: config.computerDriverPath } : {}),
       ...(config.computerMaxScreenshots !== undefined ? { maxScreenshots: config.computerMaxScreenshots } : {}),
+      ...(config.computerMarks ? { marks: true } : {}),
       ...(config.computerApproval ? { approval: config.computerApproval } : {}),
       ...(config.computerApps ? { apps: config.computerApps } : {}),
     },

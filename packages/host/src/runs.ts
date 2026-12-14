@@ -742,7 +742,7 @@ export function residentSignature(req: ResidentRunRequest): string {
     req.config.fsGuard ?? 'warn',
     // Turning computer use on or off rebuilds the runtime, so its tools follow the switch.
     req.config.computerUse
-      ? `computer:${req.config.computerDriverPath ?? ''}:${req.config.computerMaxScreenshots ?? ''}:${req.config.computerApproval ?? 'auto'}:${JSON.stringify(req.config.computerApps ?? {})}`
+      ? `computer:${req.config.computerDriverPath ?? ''}:${req.config.computerMaxScreenshots ?? ''}:${req.config.computerApproval ?? 'auto'}:${req.config.computerMarks === true ? 'marks' : ''}:${JSON.stringify(req.config.computerApps ?? {})}`
       : 'no-computer',
     req.agentType,
     req.permission,

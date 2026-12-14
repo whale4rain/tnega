@@ -15,6 +15,8 @@ import {
 } from '@tnega/computer'
 import { withAttachments, type ToolApproval, type ToolDefinition, type ToolExecuteOptions, type ToolGrant } from '@tnega/tools'
 
+import { FrameMemory, marksOf, MAX_MARKS, type Frame, type MarkSet } from './frames.js'
+
 /** Tools that only look: they send no input. */
 export const COMPUTER_OBSERVE_TOOLS: readonly string[] = [
   'computer_list_windows',
@@ -89,6 +91,18 @@ export interface ToolComputerConfig {
    * route's own limit. `0` or less leaves the route's limit alone.
    */
   maxImages?: number
+  /**
+   * After an action, send only the part of the window that changed since the
+   * last screenshot when it is at most half the window, or say it looks the
+   * same (default true). Screenshots the agent asks for are always whole.
+   */
+  crop?: boolean
+  /**
+   * Number the elements of the window's tree on each screenshot (set-of-marks),
+   * so the agent aims with element tokens instead of pixels. Costs a framed
+   * tree read per screenshot (default false).
+   */
+  marks?: boolean
 }
 
 /** Screenshots kept in context by default: the window now and one look back. */
@@ -331,10 +345,12 @@ function describeWindow(window: Pick<ComputerWindow, 'id' | 'app' | 'title'>): s
   return `window ${window.id} · ${window.app || 'unknown app'} · "${window.title}"`
 }
 
-function shotResult(lead: string, shot: ComputerScreenshot): unknown {
+function shotResult(lead: string, shot: ComputerScreenshot, frame: Frame): unknown {
+  const head = `${lead ? `${lead}\n` : ''}Screenshot of ${describeWindow({ id: shot.windowId, app: shot.app, title: shot.title })}`
+  if (!frame.image) return `${head}: ${frame.note}`
   return withAttachments(
-    `${lead ? `${lead}\n` : ''}Screenshot of ${describeWindow({ id: shot.windowId, app: shot.app, title: shot.title })}, ${shot.width}x${shot.height} px. Points for this window are pixels of this image.`,
-    [{ type: 'image', mediaType: shot.mediaType, data: shot.data, name: `window-${shot.windowId}.${shot.mediaType === 'image/jpeg' ? 'jpg' : 'png'}` }],
+    `${head}, ${frame.note}`,
+    [{ type: 'image', mediaType: frame.image.mediaType, data: frame.image.data, name: `window-${shot.windowId}.${frame.image.mediaType === 'image/jpeg' ? 'jpg' : 'png'}` }],
   )
 }
 
@@ -466,6 +482,24 @@ export function computerTools(computer: ComputerService, config: ToolComputerCon
     }
   }
 
+  const frames = new FrameMemory()
+  /** The window's elements to number on its screenshot, when marks are on; a failed read only costs the marks. */
+  const marksFor = async (shot: ComputerScreenshot, options: ToolExecuteOptions): Promise<MarkSet | undefined> => {
+    if (config.marks !== true) return undefined
+    try {
+      const tree = await computer.tree(shot.windowId, { ...signalOf(options), frames: true, maxElements: MAX_MARKS * 4 })
+      return marksOf(tree, shot.width, shot.height)
+    } catch (error) {
+      if (options.signal?.aborted) throw error
+      return undefined
+    }
+  }
+  /** A screenshot the agent asked for: the whole window. */
+  const whole = async (windowId: number, options: ToolExecuteOptions): Promise<unknown> => {
+    const shot = await computer.screenshot(windowId, signalOf(options))
+    return shotResult('', shot, frames.whole(shot, undefined, await marksFor(shot, options)))
+  }
+
   const afterAction: ComputerAfterAction = config.afterAction ?? 'auto'
   const act = async (action: ComputerAction, options: ToolExecuteOptions, look = false): Promise<unknown> => {
     const result = await computer.act(action, signalOf(options))
@@ -494,7 +528,12 @@ export function computerTools(computer: ComputerService, config: ToolComputerCon
     if (!reserved) return `${lead}\nNo screenshot: ${await spentNote()}`
     try {
       await sleep(settleMs, options.signal)
-      return shotResult(lead, await computer.screenshot(windowId, signalOf(options)))
+      const shot = await computer.screenshot(windowId, signalOf(options))
+      const marks = await marksFor(shot, options)
+      const frame = config.crop === false ? frames.whole(shot, undefined, marks) : frames.afterAction(shot, marks)
+      // Nothing new to show: the slot goes back, since no image went out.
+      if (!frame.image) budget.release()
+      return shotResult(lead, shot, frame)
     } catch (error) {
       budget.release()
       if (options.signal?.aborted) throw error
@@ -593,7 +632,7 @@ export function computerTools(computer: ComputerService, config: ToolComputerCon
     }),
     tool('computer_screenshot', `Take a screenshot of one window. The image covers the whole window, so its top is the app's own title bar and, in a browser, the tab strip and address bar. ${UNTRUSTED}`, {
       window_id: WINDOW_ID,
-    }, ['window_id'], (input, options) => look(number(input, 'window_id'), options, async () => shotResult('', await computer.screenshot(number(input, 'window_id'), signalOf(options))))),
+    }, ['window_id'], (input, options) => look(number(input, 'window_id'), options, () => whole(number(input, 'window_id'), options))),
     tool('computer_zoom', 'Look closer at a region of the window\'s latest screenshot, to read small text or aim a click. The zoomed image has its own pixels: keep using full-window points for actions.', {
       window_id: WINDOW_ID,
       x1: X, y1: Y,
@@ -602,6 +641,7 @@ export function computerTools(computer: ComputerService, config: ToolComputerCon
     }, ['window_id', 'x1', 'y1', 'x2', 'y2'], (input, options) => look(number(input, 'window_id'), options, async () => {
       const region = { x1: number(input, 'x1'), y1: number(input, 'y1'), x2: number(input, 'x2'), y2: number(input, 'y2') }
       const zoomed = await computer.zoom(number(input, 'window_id'), region, signalOf(options))
+      frames.other()
       return withAttachments(
         `Zoom of (${region.x1},${region.y1})-(${region.x2},${region.y2}) in ${describeWindow({ id: zoomed.windowId, app: zoomed.app, title: zoomed.title })}. Use full-window points, not this image's pixels, for actions.`,
         [{ type: 'image', mediaType: zoomed.mediaType, data: zoomed.data, name: `zoom-${zoomed.windowId}.${zoomed.mediaType === 'image/jpeg' ? 'jpg' : 'png'}` }],
@@ -692,7 +732,7 @@ export function computerTools(computer: ComputerService, config: ToolComputerCon
     }, ['window_id', 'seconds'], async (input, options) => {
       // Waiting is the point even when the model cannot look afterwards.
       await sleep(Math.min(10, Math.max(0, number(input, 'seconds'))) * 1000, options.signal)
-      return look(number(input, 'window_id'), options, async () => shotResult('', await computer.screenshot(number(input, 'window_id'), signalOf(options))))
+      return look(number(input, 'window_id'), options, () => whole(number(input, 'window_id'), options))
     }),
     tool('computer_clipboard_read', `Read the text on the clipboard, which every app shares: for example after copying in one app, to use the text in another. ${UNTRUSTED}`, {}, [], async (_input, options) => {
       const result = await computer.act({ op: 'clipboard-read' }, signalOf(options))

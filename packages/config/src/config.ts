@@ -154,6 +154,12 @@ export interface SystemConfig {
    */
   computerMaxScreenshots?: number
   /**
+   * Number the elements of a window on each computer-use screenshot
+   * (set-of-marks), so the agent aims by element instead of pixels. Costs a
+   * framed tree read per screenshot. Absent: off.
+   */
+  computerMarks?: boolean
+  /**
    * How strictly a file write must match what this Session already read of that
    * path. `warn` (the default) records and proceeds with a note, `enforce`
    * refuses an unread or externally changed target, `off` does neither.
@@ -790,6 +796,7 @@ function normalizeConfig(value: unknown): SystemConfig {
   if (typeof record.computerUse === 'boolean') config.computerUse = record.computerUse
   if (typeof record.computerDriverPath === 'string' && record.computerDriverPath.trim()) config.computerDriverPath = record.computerDriverPath.trim()
   if (Number.isSafeInteger(record.computerMaxScreenshots) && Number(record.computerMaxScreenshots) >= 0) config.computerMaxScreenshots = Number(record.computerMaxScreenshots)
+  if (typeof record.computerMarks === 'boolean') config.computerMarks = record.computerMarks
   if (isComputerApprovalMode(record.computerApproval)) config.computerApproval = record.computerApproval
   const computerApps = normalizeComputerApps(record.computerApps)
   if (computerApps && Object.keys(computerApps).length) config.computerApps = computerApps
