@@ -71,7 +71,10 @@ function indexLines(files: readonly MemoryFileInfo[]): string[] {
  * index line per topic file. Topic bodies reach the model only as `memory`
  * tool results, after the cached prefix.
  */
-export async function memoryFrame(memory: MemoryService): Promise<string> {
+export async function memoryFrame(memory: MemoryService, options: { tool?: boolean } = {}): Promise<string> {
+  const filesHeader = options.tool === false
+    ? 'Files (not readable in this session):'
+    : 'Files (open with the memory tool when the description fits the task):'
   const parts: string[] = []
   for (const scope of ['global', 'project'] as const) {
     const [core, files] = await Promise.all([memory.read(scope), memory.list(scope)])
@@ -79,7 +82,7 @@ export async function memoryFrame(memory: MemoryService): Promise<string> {
     const name = SCOPE_NAMES[scope]
     const body = [
       core.trim() ? `<core>\n${core.trim()}\n</core>` : '',
-      files.length ? `Files (open with the memory tool when the description fits the task):\n${indexLines(files).join('\n')}` : '',
+      files.length ? `${filesHeader}\n${indexLines(files).join('\n')}` : '',
     ].filter(Boolean).join('\n')
     parts.push(`<${name}-memory>\n${body}\n</${name}-memory>`)
   }
@@ -97,7 +100,7 @@ function field(input: Record<string, unknown>, key: string): string | undefined 
 }
 
 export interface ToolMemoryConfig {
-  /** Make the model-visible tool read-only while retaining memory in the frame. */
+  /** Register the model-visible `memory` tool; `false` keeps memory in the frame only. */
   writeTool?: boolean
 }
 
@@ -125,18 +128,19 @@ export const toolMemory = {
     // so a memory update never invalidates the cached prefix mid-session.
     const prompts = ctx.get('systemPrompt', false)
     if (prompts) {
-      ctx.effect(() => prompts.registerContext({ name: 'memory', order: 90, content: () => memoryFrame(memory) }))
+      const tool = config.writeTool !== false
+      ctx.effect(() => prompts.registerContext({ name: 'memory', order: 90, content: () => memoryFrame(memory, { tool }) }))
     }
     ctx.on('agent/context-compacted', async (event: AgentContextCompactedEvent) => {
       await consolidateProjectMemory(memory, event.llm, event.summary, event.sourceMessages)
     })
 
-    const writable = config.writeTool !== false
-    const commands = writable ? ['list', 'read', 'search', 'write', 'edit', 'delete'] : ['list', 'read', 'search']
+    if (config.writeTool === false) return
+    const commands = ['list', 'read', 'search', 'write', 'edit', 'delete']
     tools.register({
       schema: {
         name: 'memory',
-        description: writable ? MEMORY_TOOL_DESCRIPTION : `${MEMORY_TOOL_DESCRIPTION}\nIn this session memory is read-only.`,
+        description: MEMORY_TOOL_DESCRIPTION,
         parameters: {
           type: 'object',
           properties: {
