@@ -315,7 +315,7 @@ export function listThreads(
     .map(thread => {
       const working = running(thread.id)
       const detail = working || thread.state === 'failed' ? oneLine(thread.detail) : undefined
-      const question = asking.get(thread.id)
+      const question = oneLine(asking.get(thread.id))
       return {
         id: thread.id,
         label: typeof thread.label === 'string' && thread.label ? thread.label : 'Thread',
@@ -323,7 +323,7 @@ export function listThreads(
         working,
         updatedAt: typeof thread.updatedAt === 'number' ? thread.updatedAt : 0,
         ...(detail ? { detail } : {}),
-        ...(question ? { asking: oneLine(question) } : {}),
+        ...(question ? { asking: question } : {}),
       }
     })
     .sort((a, b) => b.updatedAt - a.updatedAt)
