@@ -16,7 +16,10 @@ it('compacts a long web session by itself once it passes 75% of the window', asy
       const body = JSON.parse(raw) as { messages: Array<{ role: string; content: unknown }>; stream?: boolean }
       const text = JSON.stringify(body.messages)
       const system = String(body.messages[0]?.content ?? '')
-      const kind = system.startsWith('You are a context summarization assistant') ? 'summary'
+      // The summary is either its own request or one more turn on the agent's
+      // cached prefix, asked for by a trailing instruction.
+      const last = String(body.messages.at(-1)?.content ?? '')
+      const kind = system.startsWith('You are a context summarization assistant') || last.includes('Your context is about to be compacted') ? 'summary'
         : system.startsWith('You check on an AI coding agent') ? 'judge' : 'run'
       seen.push({ kind, text })
       let delta: Record<string, unknown>
@@ -60,7 +63,9 @@ it('compacts a long web session by itself once it passes 75% of the window', asy
     const kinds = seen.map(entry => entry.kind)
     expect(kinds).toContain('judge')
     expect(kinds).toContain('summary')
-    const afterSummary = seen.slice(kinds.indexOf('summary') + 1).find(entry => entry.kind === 'run')
+    // Written in the background, the summary is applied at a later step.
+    const afterSummary = seen.slice(kinds.indexOf('summary') + 1)
+      .find(entry => entry.kind === 'run' && entry.text.includes('[compressed conversation]'))
     expect(afterSummary?.text).toContain('[compressed conversation]')
     expect(afterSummary?.text).toContain('Read the big file three times.')
     const detail = await (await call(`/api/sessions/${id}`)).json() as { events: Array<{ type: string }> }

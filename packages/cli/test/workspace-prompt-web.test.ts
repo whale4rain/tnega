@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { startWebServer } from '@tnega/host'
 
-it('injects saved instructions into real requests and removes them after clearing', async () => {
+it('injects saved instructions into real requests and announces clearing them', async () => {
   const workspace = await mkdtemp(join(tmpdir(), 'tnega-prompt-web-'))
   const requests: string[] = []
   const llm = createServer((req, res) => {
@@ -47,7 +47,9 @@ it('injects saved instructions into real requests and removes them after clearin
     await call('/api/workspace-prompt', 'PUT', { prompt: '' })
     const before = requests.length
     await (await call(path, 'POST', { prompt: 'Again' })).text()
-    expect(requests.slice(before).join('')).not.toContain('Reply with a short poem.')
+    const after = requests.slice(before).join('')
+    expect(after).toContain('cleared the workspace instructions')
+    expect(after.split('Reply with a short poem.')).toHaveLength(2)
   } finally {
     await server.close()
     await new Promise<void>(resolve => llm.close(() => resolve()))

@@ -60,6 +60,11 @@ export interface AgentRuntimeOptions {
   maxSteps?: number
   contextBudget?: AgentContextBudget
   /**
+   * The persona that opens the prompt frame, in place of the general one
+   * (a coding or work Session's own). Ignored when `agent` defines one.
+   */
+  persona?: string
+  /**
    * Compact automatically past the model window instead of failing the request.
    * Defaults to on when an LLM adapter and a context window are known.
    */
