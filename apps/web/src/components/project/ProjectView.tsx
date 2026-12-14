@@ -4,11 +4,12 @@ import { createPortal } from 'react-dom'
 import { errorText } from '../../lib/hooks'
 import { inTitleBar } from '../../lib/desktop-chrome'
 import { followProject, isUnsupported, localReplies, projectApi } from '../../lib/project-api'
-import { notifyDesktopThread } from '../../lib/desktop-completion'
+import { notifyDesktopWaiting } from '../../lib/desktop-completion'
 import {
   activeCount,
   agentLabel,
   artifactsFor,
+  awayDigest,
   board,
   fromSnapshot,
   LIGHT_LABEL,
@@ -16,13 +17,12 @@ import {
   plainPreview,
   reduceProject,
   threadLight,
-  threadState,
-  workerThreads,
+  type AwayDigest,
   type MainItem,
   type ProjectState,
   type ReplyRef,
 } from '../../lib/project-model'
-import type { ArtifactFact, BoxEnvelope, ProjectStreamEvent } from '../../lib/project-types'
+import type { ArtifactFact, BoxEnvelope, ProjectStreamEvent, ThreadRecord } from '../../lib/project-types'
 import type { ConfigSnapshot } from '../../lib/types'
 import { LinkContext, type LinkHandlers } from '../../lib/links'
 import { navigateBrowser } from '../../lib/browser-live'
@@ -32,6 +32,7 @@ import { BOARD_KEY, closeDoc, openDoc, openSideChat, openTool, select, toggle, t
 import type { WorkbenchProject } from '../workbench/Workbench'
 import { PromptBox } from '../Composer'
 import { ApprovalCard } from '../Conversation'
+import { DecisionCard } from './DecisionCard'
 import { BackgroundJobs } from '../BackgroundJobs'
 import { Markdown } from '../Markdown'
 import { Menu, SHEET_QUERY } from '../Menu'
@@ -232,43 +233,38 @@ export function ProjectView({
     if (shownThread) markSeen(shownThread.id, shownThread.updatedAt)
   }, [shownThread, markSeen])
 
-  // A thread that finishes, fails or needs a decision notifies the user once.
-  const settled = useRef<Record<string, string> | undefined>(undefined)
-  useEffect(() => {
-    if (!state) return
-    const now: Record<string, string> = {}
-    for (const thread of workerThreads(state)) now[thread.id] = threadState(state, thread)
-    const before = settled.current
-    settled.current = now
-    if (!before) return
-    for (const [id, current] of Object.entries(now)) {
-      if (before[id] === current || id === shownThreadId) continue
-      const key = `${id}:${state.threads[id]?.updatedAt ?? 0}`
-      if (current === 'done') notifyDesktopThread(key, 'completed')
-      else if (current === 'failed') notifyDesktopThread(key, 'failed')
-      else if (current === 'waiting' || current === 'blocked') notifyDesktopThread(key, 'waiting')
-    }
-  }, [state, shownThreadId])
+  // Results do not chime: they stay in their threads and come back as one digest after an
+  // absence. Only a decision card or a permission request asks for the user on its own.
+  const awayFrom = useAwaySince(projectId)
+  const [digestClosed, setDigestClosed] = useState<number | undefined>(undefined)
+  const digest = useMemo(() => (state && awayFrom !== undefined && digestClosed !== awayFrom
+    ? awayDigest(state, seen, awayFrom) : undefined), [state, seen, awayFrom, digestClosed])
+  const closeDigest = () => {
+    for (const thread of [...(digest?.done ?? []), ...(digest?.failed ?? [])]) markSeen(thread.id, thread.updatedAt)
+    setDigestClosed(awayFrom)
+  }
 
   const loadedRef = useRef(false)
   // The Board tab carries a count: what needs you, else what is working.
   const columns = useMemo(() => (state ? board(state, seen) : []), [state, seen])
   const needs = columns.find(column => column.key === 'needs')?.threads.length ?? 0
   const live = columns.find(column => column.key === 'working')?.threads.length ?? 0
-  // The sidebar's status light for this project follows its threads.
+  // What asks for the user: open decision cards and permission requests.
+  const asks = (state?.decisions.length ?? 0) + (state?.approvals.length ?? 0)
+  // The sidebar's status for this project follows its threads and its open decisions.
   useEffect(() => {
     if (loadedRef.current) onChanged()
     loadedRef.current = true
-  }, [needs, live, onChanged])
+  }, [needs, live, asks, onChanged])
   const narrow = useMediaQuery(SHEET_QUERY)
   const routineCount = state?.routines.filter(routine => routine.data.enabled).length ?? 0
   useEffect(() => {
     onPanelTabs([
-      { tab: 'board', badge: needs || live, attention: needs > 0 },
+      { tab: 'board', badge: needs || live, attention: asks > 0 },
       { tab: 'library' },
       { tab: 'routines', badge: routineCount },
     ])
-  }, [needs, live, routineCount, onPanelTabs])
+  }, [needs, live, asks, routineCount, onPanelTabs])
 
   const items = useMemo(() => (state ? mainTimeline(state) : []), [state])
   const coordinatorRunning = state ? Boolean(state.running[state.coordinatorId]) : false
@@ -347,6 +343,20 @@ export function ProjectView({
       openThread(ref.threadId)
     }
   }, [openThread])
+
+  // A decision card asks for the user once: badge and chime when it first appears.
+  useEffect(() => {
+    for (const decision of state?.decisions ?? []) notifyDesktopWaiting(`decision:${decision.id}`)
+  }, [state?.decisions])
+
+  const answerDecision = async (decisionId: string, choice: number) => {
+    try {
+      await projectApi.answerDecision(workspace, projectId, decisionId, choice)
+      setState(current => current && { ...current, decisions: current.decisions.filter(item => item.id !== decisionId) })
+    } catch (reason) {
+      setError(errorText(reason))
+    }
+  }
 
   const answer = async (approvalId: string, allow: boolean) => {
     setState(current => current && { ...current, approvals: current.approvals.filter(a => a.id !== approvalId) })
@@ -502,6 +512,18 @@ export function ProjectView({
               </div>
             )}
             {error && <div className="error-banner" role="alert"><span>{error}</span></div>}
+            {digest && (digest.done.length > 0 || digest.failed.length > 0) && (
+              <AwayDigestNotice digest={digest} onOpenThread={openThread} onClose={closeDigest} />
+            )}
+            {state.decisions.map(decision => (
+              <DecisionCard
+                key={decision.id}
+                decision={decision}
+                threadLabel={decision.threadId ? state.threads[decision.threadId]?.label : undefined}
+                onAnswer={choice => answerDecision(decision.id, choice)}
+                onOpenThread={openThread}
+              />
+            ))}
             {state.approvals.map(approval => (
               <ApprovalCard key={approval.id} approval={approval} onAnswer={allow => void answer(approval.id, allow)} />
             ))}
@@ -710,6 +732,79 @@ function ProjectEmpty({ name }: { name: string }) {
     <div className="empty-state">
       <h2>What should {name} get done?</h2>
       <p>Tell the coordinator what you need. Each focused task gets its own thread, linked here so you can open it; follow them all under Threads, and find what they make in the Library.</p>
+    </div>
+  )
+}
+
+/** How long the project must be out of sight before coming back shows a digest. */
+const AWAY_MS = 60_000
+
+/**
+ * When the user left this project, if they are just back from an absence of at
+ * least a minute: closing the window, switching projects or hiding the tab all
+ * count. The time they were last here is kept per project in local storage.
+ */
+function useAwaySince(projectId: string): number | undefined {
+  const key = `tnega.project.here.${projectId}`
+  const [awayFrom, setAwayFrom] = useState<number | undefined>(undefined)
+  useEffect(() => {
+    const stamp = () => {
+      try {
+        localStorage.setItem(key, String(Date.now()))
+      } catch {
+        // Without storage there is no digest; nothing else depends on it.
+      }
+    }
+    const back = () => {
+      let last = Number.NaN
+      try {
+        last = Number(localStorage.getItem(key))
+      } catch {
+        // As above.
+      }
+      if (Number.isFinite(last) && last > 0 && Date.now() - last >= AWAY_MS) setAwayFrom(last)
+      stamp()
+    }
+    back()
+    const visibility = () => (document.visibilityState === 'hidden' ? stamp() : back())
+    // While the user is here, keep the stamp fresh so a closed window still knows when they left.
+    const timer = setInterval(() => { if (document.visibilityState !== 'hidden') stamp() }, 15_000)
+    document.addEventListener('visibilitychange', visibility)
+    window.addEventListener('pagehide', stamp)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', visibility)
+      window.removeEventListener('pagehide', stamp)
+      stamp()
+    }
+  }, [key])
+  return awayFrom
+}
+
+/** "While you were away": the results that came in, once, linked to their threads. */
+function AwayDigestNotice({ digest, onOpenThread, onClose }: {
+  digest: AwayDigest
+  onOpenThread: (threadId: string) => void
+  onClose: () => void
+}) {
+  const rows: Array<{ thread: ThreadRecord; word: 'Done' | 'Failed' }> = [
+    ...digest.done.map(thread => ({ thread, word: 'Done' as const })),
+    ...digest.failed.map(thread => ({ thread, word: 'Failed' as const })),
+  ]
+  return (
+    <div className="notice notice-info away-digest" role="status" aria-label="While you were away">
+      <div className="away-digest-body">
+        <strong>While you were away</strong>
+        <ul className="away-digest-list">
+          {rows.map(({ thread, word }) => (
+            <li key={thread.id}>
+              <button type="button" className="away-digest-thread" onClick={() => onOpenThread(thread.id)}>{thread.label}</button>
+              <span className={`status-word status-${word === 'Done' ? 'done' : 'failed'}`}>{word}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <button type="button" className="button ghost small" onClick={onClose}>Mark read</button>
     </div>
   )
 }

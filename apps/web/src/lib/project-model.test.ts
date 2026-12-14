@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type BoardColumn, artifactsFor, board, reactionKey, reactionsOf, boardFeed, exchangeMessages, fromSnapshot, greeting, isUnread, latestReport, mainTimeline, projectWeather, reduceProject, threadActivity, threadState, threadStatusLine, today } from './project-model'
+import { type BoardColumn, artifactsFor, awayDigest, board, reactionKey, reactionsOf, boardFeed, exchangeMessages, fromSnapshot, greeting, isUnread, latestReport, mainTimeline, projectWeather, reduceProject, threadActivity, threadState, threadStatusLine, today } from './project-model'
 import type { BoxEnvelope, ProjectSnapshot, ThreadRecord } from './project-types'
 
 const COORD = 'c0000000-0000-4000-8000-000000000000'
@@ -395,4 +395,41 @@ describe('reactions', () => {
     state = reduceProject(state, { type: 'commit', kind: 'reaction', id, seq: 6, deleted: true, data: { messageId: message.messageId, emoji: '🎉', by: { kind: 'user', id: 'user' }, createdAt: 2 } })
     expect(reactionsOf(state, message.messageId)).toEqual([{ emoji: '🎉', count: 1, mine: false, names: ['Coordinator'] }])
   })
+})
+
+it('keeps only open decisions from the commit stream', () => {
+  const base = fromSnapshot({
+    project: { id: 'p', name: 'P', coordinatorId: 'c', createdAt: 1, updatedAt: 1 },
+    coordinatorId: 'c', cursor: 0, threads: [], messages: [], inboxMessages: [], memory: [],
+    library: { artifacts: [], resources: [] },
+  })
+  const data = {
+    askedBy: 'c', question: 'Ship it?', options: [{ label: 'Yes', consequence: 'Ships.' }, { label: 'No', consequence: 'Waits.' }],
+    recommended: 0, state: 'open', createdAt: 5,
+  }
+  const open = reduceProject(base, { type: 'commit', kind: 'decision', id: 'd1', seq: 1, data, deleted: false })
+  expect(open.decisions.map(decision => decision.id)).toEqual(['d1'])
+  const answered = reduceProject(open, { type: 'commit', kind: 'decision', id: 'd1', seq: 2, data: { ...data, state: 'answered', choice: 1 }, deleted: false })
+  expect(answered.decisions).toEqual([])
+})
+
+it('lists results that arrived while the user was away and are still unread', () => {
+  const thread = (id: string, state: ThreadRecord['state'], updatedAt: number): ThreadRecord => ({
+    id, projectId: 'p', parentId: 'c', label: id, goal: id, state, depth: 1, permission: 'read-only', createdAt: 1, updatedAt,
+  })
+  const state = fromSnapshot({
+    project: { id: 'p', name: 'P', coordinatorId: 'c', createdAt: 1, updatedAt: 1 },
+    coordinatorId: 'c', cursor: 0, memory: [], messages: [], inboxMessages: [], library: { artifacts: [], resources: [] },
+    threads: [
+      { ...thread('c', 'idle', 1), depth: 0 },
+      thread('before', 'done', 50),
+      thread('done', 'done', 150),
+      thread('read', 'done', 160),
+      thread('failed', 'failed', 170),
+      thread('asking', 'waiting', 180),
+    ],
+  })
+  const digest = awayDigest(state, { read: 160 }, 100)
+  expect(digest.done.map(entry => entry.id)).toEqual(['done'])
+  expect(digest.failed.map(entry => entry.id)).toEqual(['failed'])
 })

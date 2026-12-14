@@ -1726,6 +1726,30 @@ importers:
         specifier: workspace:*
         version: link:../../core
 
+  packages/project/attention:
+    dependencies:
+      '@tnega/box':
+        specifier: workspace:*
+        version: link:../box
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+
+  packages/project/attention-blackboard:
+    dependencies:
+      '@tnega/attention':
+        specifier: workspace:*
+        version: link:../attention
+      '@tnega/blackboard':
+        specifier: workspace:*
+        version: link:../blackboard
+      '@tnega/box':
+        specifier: workspace:*
+        version: link:../box
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+
   packages/project/blackboard:
     dependencies:
       '@tnega/core':
@@ -1779,6 +1803,12 @@ importers:
       '@tnega/artifact-store':
         specifier: workspace:*
         version: link:../artifact-store
+      '@tnega/attention':
+        specifier: workspace:*
+        version: link:../attention
+      '@tnega/attention-blackboard':
+        specifier: workspace:*
+        version: link:../attention-blackboard
       '@tnega/blackboard':
         specifier: workspace:*
         version: link:../blackboard
@@ -1851,6 +1881,9 @@ importers:
       '@tnega/thread-local':
         specifier: workspace:*
         version: link:../thread-local
+      '@tnega/tool-attention':
+        specifier: workspace:*
+        version: link:../tool-attention
       '@tnega/tool-blackboard':
         specifier: workspace:*
         version: link:../tool-blackboard
@@ -1882,6 +1915,9 @@ importers:
 
   packages/project/http:
     dependencies:
+      '@tnega/attention':
+        specifier: workspace:*
+        version: link:../attention
       '@tnega/blackboard':
         specifier: workspace:*
         version: link:../blackboard
@@ -2000,6 +2036,18 @@ importers:
       '@tnega/thread':
         specifier: workspace:*
         version: link:../thread
+
+  packages/project/tool-attention:
+    dependencies:
+      '@tnega/attention':
+        specifier: workspace:*
+        version: link:../attention
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/tools':
+        specifier: workspace:*
+        version: link:../../tools
 
   packages/project/tool-blackboard:
     dependencies:

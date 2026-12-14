@@ -177,3 +177,61 @@ it('provides asynchronous messages, correction and composer stop in an active th
   await act(async () => { fireEvent.keyDown(box, { key: 'Escape' }) })
   expect(stop).toHaveBeenCalledWith('workspace', 'project', 'worker')
 })
+
+it('shows an open decision above the composer and sends the chosen option', async () => {
+  const initial = snapshot()
+  initial.decisions = [{
+    id: 'decision-1', askedBy: 'coordinator', threadId: 'worker', question: 'Merge the release PR now?',
+    options: [{ label: 'Merge now', consequence: 'The PR merges.' }, { label: 'Wait', consequence: 'Nothing changes.' }],
+    recommended: 1, reason: 'Tests are still running.', state: 'open', createdAt: 2,
+  }]
+  vi.spyOn(projectApi, 'snapshot').mockResolvedValue(initial)
+  const answer = vi.spyOn(projectApi, 'answerDecision').mockResolvedValue({ decision: { ...initial.decisions[0]!, state: 'answered', choice: 1 } })
+  const view = render(createElement(ProjectView, {
+    workspace: 'workspace', projectId: 'project', threadId: undefined, config: undefined,
+    onOpenThread: vi.fn(), onDeleted: vi.fn(), onChanged: vi.fn(), sidebarOpen: true,
+    onToggleSidebar: vi.fn(), workbench: INITIAL_WORKBENCH, onWorkbench: vi.fn(),
+    panelSlot: null, onPanelTabs: vi.fn(),
+  }))
+  const card = await view.findByRole('group', { name: 'Decision: Merge the release PR now?' })
+  expect(card.textContent).toContain('Tests are still running.')
+  await act(async () => {
+    fireEvent.click(view.getByRole('button', { name: 'Wait, recommended. Nothing changes.' }))
+  })
+  expect(answer).toHaveBeenCalledWith('workspace', 'project', 'decision-1', 1)
+  expect(view.queryByRole('group', { name: 'Decision: Merge the release PR now?' })).toBeNull()
+})
+
+it('shows one digest of results after an absence, and Mark read clears it', async () => {
+  const now = Date.now()
+  localStorage.setItem('tnega.project.here.project', String(now - 10 * 60_000))
+  const initial = snapshot()
+  initial.threads = [{ ...thread('coordinator'), depth: 0 }, { ...thread('worker'), parentId: 'coordinator', label: 'Fix the chart', state: 'done', updatedAt: now - 60_000 }]
+  vi.spyOn(projectApi, 'snapshot').mockResolvedValue(initial)
+  const view = render(createElement(ProjectView, {
+    workspace: 'workspace', projectId: 'project', threadId: undefined, config: undefined,
+    onOpenThread: vi.fn(), onDeleted: vi.fn(), onChanged: vi.fn(), sidebarOpen: true,
+    onToggleSidebar: vi.fn(), workbench: INITIAL_WORKBENCH, onWorkbench: vi.fn(),
+    panelSlot: null, onPanelTabs: vi.fn(),
+  }))
+  const digest = await view.findByRole('status', { name: 'While you were away' })
+  expect(digest.textContent).toContain('Fix the chart')
+  expect(digest.textContent).toContain('Done')
+  fireEvent.click(view.getByRole('button', { name: 'Mark read' }))
+  expect(view.queryByRole('status', { name: 'While you were away' })).toBeNull()
+})
+
+it('shows no digest when the user was here a moment ago', async () => {
+  localStorage.setItem('tnega.project.here.project', String(Date.now() - 5_000))
+  const initial = snapshot()
+  initial.threads = [{ ...thread('coordinator'), depth: 0 }, { ...thread('worker'), parentId: 'coordinator', state: 'done', updatedAt: Date.now() }]
+  vi.spyOn(projectApi, 'snapshot').mockResolvedValue(initial)
+  const view = render(createElement(ProjectView, {
+    workspace: 'workspace', projectId: 'project', threadId: undefined, config: undefined,
+    onOpenThread: vi.fn(), onDeleted: vi.fn(), onChanged: vi.fn(), sidebarOpen: true,
+    onToggleSidebar: vi.fn(), workbench: INITIAL_WORKBENCH, onWorkbench: vi.fn(),
+    panelSlot: null, onPanelTabs: vi.fn(),
+  }))
+  await view.findByRole('textbox')
+  expect(view.queryByRole('status', { name: 'While you were away' })).toBeNull()
+})

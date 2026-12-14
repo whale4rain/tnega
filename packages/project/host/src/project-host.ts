@@ -42,6 +42,9 @@ const ROOM_EVIDENCE_MESSAGES = 8
 import { COORDINATOR_SYSTEM_PROMPT, THREAD_SYSTEM_PROMPT, threadLocal } from '@tnega/thread-local'
 import { DEFAULT_THREAD_LIMITS, type ThreadRecord, type ThreadService } from '@tnega/thread'
 import { toolBlackboard } from '@tnega/tool-blackboard'
+import { AttentionError, type UserDecision } from '@tnega/attention'
+import { attentionBlackboard } from '@tnega/attention-blackboard'
+import { toolAttention } from '@tnega/tool-attention'
 import { toolBox } from '@tnega/tool-box'
 import { toolThread } from '@tnega/tool-thread'
 import type { ToolsService } from '@tnega/tools'
@@ -262,11 +265,13 @@ export function sessionTotals(events: readonly SessionEvent[]): UsageTotals {
 }
 
 /**
- * Where a project's threads stand, for the project list: how many need the
- * user (waiting on a decision or blocked), failed, or are working now. The
- * coordinator is not counted.
+ * Where a project stands, for the project list: how many decisions wait on
+ * the user, how many threads failed, and how many work now. A thread waiting
+ * on the coordinator is not the user's turn; only an open decision card is.
+ * The coordinator is not counted.
  */
 export interface ProjectThreadSummary {
+  /** Open decision cards: what waits on the user. */
   waiting: number
   failed: number
   working: number
@@ -285,15 +290,21 @@ export function summarizeThreads(
   threads: ReadonlyArray<{ id: string; state: string }>,
   coordinatorId: string,
   running: (id: string) => boolean = () => false,
+  openDecisions = 0,
 ): ProjectThreadSummary {
-  const summary: ProjectThreadSummary = { waiting: 0, failed: 0, working: 0 }
+  const summary: ProjectThreadSummary = { waiting: openDecisions, failed: 0, working: 0 }
   for (const thread of threads) {
     if (thread.id === coordinatorId) continue
     if (thread.state === 'failed') summary.failed += 1
     else if (running(thread.id)) summary.working += 1
-    else if (thread.state === 'waiting' || thread.state === 'blocked') summary.waiting += 1
   }
   return summary
+}
+
+/** Open decision cards among a project's `decision` facts. */
+function openDecisionCount(facts: readonly FactRecord[]): number {
+  return facts.filter(fact => !fact.deleted && typeof fact.data === 'object' && fact.data !== null
+    && Reflect.get(fact.data, 'state') === 'open').length
 }
 
 export interface ProjectSnapshot {
@@ -316,6 +327,8 @@ export interface ProjectSnapshot {
   routines: FactRecord[]
   /** Emoji reactions on messages, oldest first. */
   reactions: BoxReaction[]
+  /** Decisions waiting on the user (open cards), oldest first. */
+  decisions: UserDecision[]
 }
 
 export interface ProjectThreadDetail {
@@ -471,7 +484,7 @@ export class ProjectHost {
       const project = await mounted
       return {
         threads: summarizeThreads(await project.threads.list(), record.coordinatorId,
-          id => project.registry.get(id)?.status === 'running'),
+          id => project.registry.get(id)?.status === 'running', openDecisionCount(await project.blackboard.list('decision'))),
         resources: await project.blackboard.list('resource'),
       }
     }
@@ -486,7 +499,7 @@ export class ProjectHost {
         return typeof state === 'string' ? [{ id: fact.id, state }] : []
       })
       // Stored "working" is stale here: nothing runs in a project that is not mounted.
-      const summary = { threads: summarizeThreads(threads, record.coordinatorId), resources: await board.list('resource') }
+      const summary = { threads: summarizeThreads(threads, record.coordinatorId, undefined, openDecisionCount(await board.list('decision'))), resources: await board.list('resource') }
       if (!this.open.has(record.id)) this.idleSummaries.set(record.id, summary)
       return summary
     } finally {
@@ -621,6 +634,7 @@ export class ProjectHost {
       },
       routines: (await project.blackboard.list('routine')).filter(fact => !fact.deleted),
       reactions: await project.box.reactions(),
+      decisions: await project.ctx.get('attention', false)?.list({ open: true }) ?? [],
     }
   }
 
@@ -919,6 +933,14 @@ export class ProjectHost {
     return this.options.approvals.decide(approvalId, projectId, allow)
   }
 
+  /** The user picked an option on a decision card; the asking Agent hears it as their message. */
+  async answerDecision(projectId: string, decisionId: string, choice: number): Promise<UserDecision> {
+    const project = await this.mount(projectId)
+    const attention = project.ctx.get('attention', false)
+    if (!attention) throw new AttentionError(`decision not found: ${decisionId}`, 'ATTENTION_NOT_FOUND')
+    return await attention.answer(decisionId, choice)
+  }
+
   async dispose(): Promise<void> {
     if (this.idleSweep) clearInterval(this.idleSweep)
     this.idleSweep = undefined
@@ -1186,6 +1208,8 @@ export class ProjectHost {
     await ctx.plugin(toolBlackboard, { cwd: this.workspace })
     await ctx.plugin(toolThread)
     await ctx.plugin(toolBox)
+    await ctx.plugin(attentionBlackboard)
+    await ctx.plugin(toolAttention)
 
     const registry = ctx.get('agents')
     // Pushes and pull requests a thread makes become Library cards with their status.

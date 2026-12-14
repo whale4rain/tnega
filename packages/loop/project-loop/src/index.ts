@@ -28,11 +28,35 @@ export interface ProjectLoopConfig {
    */
   sweepIntervalMs?: number
   /**
-   * More ways a coordinator's tool call settles what started its turn, from
-   * project extensions (Virga's `work_route` settles a `signal` from outside).
-   * A settled turn's closing words stay out of the main conversation.
+   * @deprecated Kept so extensions that pass it still type-check. The
+   * coordinator's turns that only threads or signals started are silent in
+   * the main conversation now, settled or not.
    */
   settles?: SettleRule
+  /**
+   * How thread reports reach the coordinator. They are held while it runs,
+   * gathered for a moment once it is idle, and delivered as one turn, a
+   * limited number of times per window. `false` delivers each report on its
+   * own, steering it into a running turn (the behaviour before batching).
+   */
+  batch?: ReportBatching | false
+}
+
+/** Timing of the coordinator's report batches. */
+export interface ReportBatching {
+  /** How long a batch gathers once the coordinator is idle and a report waits. */
+  gatherMs?: number
+  /**
+   * The longest gathering. After a batch the coordinator handled without a
+   * word to the user, the next one gathers twice as long, up to this; the user
+   * writing, or a batch that needed the user, resets it to `gatherMs`.
+   */
+  maxGatherMs?: number
+}
+
+export const DEFAULT_REPORT_BATCHING: Required<ReportBatching> = {
+  gatherMs: 2_000,
+  maxGatherMs: 30_000,
 }
 
 /** Whether one successful tool call settles one input of the coordinator's turn. */
@@ -41,6 +65,18 @@ export type SettleRule = (call: { name: string; args: Readonly<Record<string, un
 export const DEFAULT_SWEEP_INTERVAL_MS = 15_000
 
 type ArtifactRef = BoxEnvelope['refs'][number]
+
+/** One coordinator's batch timing: its envelopes stay in the Box until delivered. */
+interface ReportBatch {
+  /** Set while the batch gathers. */
+  timer: ReturnType<typeof setTimeout> | undefined
+  /** Gathering is over: the next pass delivers. */
+  ready: boolean
+  /** How long the next batch gathers. */
+  gatherMs: number
+  /** When the last batch went out, to see whether its turn spoke to the user. */
+  sentAt: number | undefined
+}
 
 /**
  * 读产物索引需要的那一小块 Blackboard 面。Project Loop 不依赖具体的 Blackboard 包：
@@ -197,6 +233,9 @@ function isReply(event: SessionEvent): event is SessionEvent & {
 const SETTLING_TOOLS: ReadonlySet<string> = new Set(['decide_thread_approval', 'send_thread_message'])
 
 /**
+ * @deprecated The coordinator's turns that the user did not start are silent
+ * now (see {@link userTurn}); this finer rule is no longer consulted.
+ *
  * Whether the coordinator's final answer for this turn is only narration of a
  * hand-off it already completed: the turn was started by threads, not the
  * user, and the coordinator answered them with a tool (an approval decision or
@@ -241,6 +280,29 @@ export function settledAgentTurn(
 }
 
 /**
+ * Whether the user spoke in the coordinator turn that ends with this reply: a
+ * message of theirs in the main room started it or was steered into it. A turn
+ * started only by threads or the system is silent in the main room: what the
+ * user must see, the coordinator sends on purpose (send_project_message).
+ */
+export function userTurn(
+  history: readonly SessionEvent[],
+  replyId: string,
+  fromUser: (messageId: string) => boolean,
+): boolean {
+  const end = history.findIndex(event => event.id === replyId)
+  if (end < 0) return true
+  let start = end
+  while (start > 0 && history[start]!.type !== 'turn/start') start -= 1
+  return history.slice(start, end).some(event => {
+    if (event.type !== 'user/message') return false
+    const id = boxIdOfName(event.payload.name)
+    // Input that did not come through the Box (a direct prompt) is the user's.
+    return id === undefined || fromUser(id)
+  })
+}
+
+/**
  * Project Loop：Project 级的协作循环，装在 Project 作用域里。
  *
  * 它只做四件事，都不涉及模型与对话内容：
@@ -265,7 +327,11 @@ export class ProjectLoopRuntime {
   private readonly registry: AgentRegistry
   private readonly artifacts: ArtifactIndex | undefined
   private readonly isPaused: () => boolean
-  private readonly settles: SettleRule | undefined
+  private readonly batching: Required<ReportBatching> | undefined
+  /** Per coordinator: when its gathering ends, and when its batches went out. */
+  private readonly batches = new Map<string, ReportBatch>()
+  /** Envelopes whose state this process already applied. */
+  private readonly stated = new Set<string>()
   private readonly attached = new Set<string>()
   /** 子 Thread 最近一次发给父 Agent 的回报正文，用来避免重复补发。 */
   private readonly reported = new Map<string, string>()
@@ -291,7 +357,7 @@ export class ProjectLoopRuntime {
     }
     this.projectId = config.projectId
     this.isPaused = config.isPaused ?? (() => false)
-    this.settles = config.settles
+    this.batching = config.batch === false ? undefined : { ...DEFAULT_REPORT_BATCHING, ...config.batch }
     this.box = box
     this.threads = threads
     this.registry = registry
@@ -317,7 +383,10 @@ export class ProjectLoopRuntime {
     this.ctx.on('agent/status', (event: { id: string; status: 'idle' | 'running' }) => {
       // Every Run already queues working from its durable turn/start. Do not
       // enqueue a second write that can race with the approval waiting state.
-      if (event.status === 'idle') this.queueStatus(event.id, event.status)
+      if (event.status !== 'idle') return
+      this.queueStatus(event.id, event.status)
+      // Reports held while the coordinator ran can go now.
+      if (this.batches.has(event.id)) this.schedule()
     })
     this.ctx.on('project/resumed', (event: { projectId: string }) => {
       if (event.projectId !== this.projectId) return
@@ -389,6 +458,8 @@ export class ProjectLoopRuntime {
     this.disposed = true
     if (this.timer) clearTimeout(this.timer)
     if (this.sweeper) clearInterval(this.sweeper)
+    for (const batch of this.batches.values()) if (batch.timer) clearTimeout(batch.timer)
+    this.batches.clear()
     this.timer = undefined
     this.sweeper = undefined
     while (this.running || this.inFlight.size) {
@@ -475,58 +546,185 @@ export class ProjectLoopRuntime {
     const pending = await this.box.inbox(recipient)
     if (!pending.length || this.isPaused()) return
     const agent = await this.threads.activate(threadId)
+    if (!this.batching || this.known.get(threadId)?.parentId !== undefined) {
+      for (const envelope of pending) {
+        if (this.disposed || this.isPaused()) return
+        await this.deliverGroup(agent, threadId, [envelope])
+      }
+      return
+    }
+    // The coordinator: reports that would start or steer a turn wait in a batch.
+    let batch = pending.filter(envelope => this.batchable(threadId, envelope))
     for (const envelope of pending) {
+      if (this.disposed || this.isPaused()) return
+      if (batch.includes(envelope)) continue
+      // A message from the user starting a turn takes the waiting reports along,
+      // so the user gets one answer instead of two turns.
+      const joins = batch.length > 0 && agent.status !== 'running' && envelope.sender.kind === 'user'
+        && !envelope.interrupt && !this.wouldInject(threadId, envelope)
+      await this.deliverGroup(agent, threadId, joins ? [envelope, ...batch] : [envelope])
+      if (joins) batch = []
+      // The user is here: reports go back to the base gathering.
+      if (envelope.sender.kind === 'user' && envelope.kind === 'user-message') this.resetBatch(threadId)
+    }
+    if (!batch.length) return
+    // A held report still sets its sender's state now: the Board must not wait for the batch.
+    for (const envelope of batch) await this.applyStateOnce(threadId, envelope)
+    if (this.disposed || this.isPaused()) return
+    await this.releaseBatch(agent, threadId, batch)
+  }
+
+  /** A report for the coordinator that would start or steer its turn. */
+  private batchable(threadId: string, envelope: BoxEnvelope): boolean {
+    return envelope.sender.kind === 'agent' && !envelope.interrupt && !this.wouldInject(threadId, envelope)
+  }
+
+  /** Reports the coordinator only keeps in context, without a turn. */
+  private wouldInject(threadId: string, envelope: BoxEnvelope): boolean {
+    // A report the coordinator asked to be woken by (its next step depends on
+    // it) starts a turn; every other report only joins its context.
+    return this.known.get(threadId)?.parentId === undefined
+      && QUIET_FOR_COORDINATOR.has(envelope.kind)
+      && !(envelope.kind === 'complete' && envelope.sender.kind === 'agent'
+        && this.known.get(envelope.sender.id)?.onReport !== undefined)
+  }
+
+  /** The user took the waiting reports along: start over from the base gathering. */
+  private resetBatch(threadId: string): void {
+    const batch = this.batches.get(threadId)
+    if (!batch) return
+    if (batch.timer) clearTimeout(batch.timer)
+    batch.timer = undefined
+    batch.ready = false
+    batch.gatherMs = this.batching?.gatherMs ?? 0
+    batch.sentAt = undefined
+  }
+
+  /**
+   * Hold, then gather: nothing enters a running coordinator turn; once it is
+   * idle the batch gathers (not restarted by later reports, so a stream cannot
+   * starve it), then goes in as one turn. Every report arrives; a busy spell
+   * only makes batches fewer and larger. The gathering adapts: it doubles
+   * after a batch the coordinator settled without the user, and a request
+   * (a thread paused on a decision) never waits longer than the base time.
+   */
+  private async releaseBatch(agent: LiveAgent, threadId: string, envelopes: BoxEnvelope[]): Promise<void> {
+    const timing = this.batching
+    if (!timing || agent.status === 'running') return
+    const batch = this.batchOf(threadId)
+    if (batch.timer) return
+    if (!batch.ready) {
+      if (batch.sentAt !== undefined) {
+        batch.gatherMs = await this.spokeSince(threadId, batch.sentAt)
+          ? timing.gatherMs
+          : Math.min(timing.maxGatherMs, batch.gatherMs * 2)
+        batch.sentAt = undefined
+      }
+      const urgent = envelopes.some(envelope => envelope.kind === 'request')
+      this.wakeLater(batch, urgent ? timing.gatherMs : batch.gatherMs)
+      return
+    }
+    batch.ready = false
+    batch.sentAt = Date.now()
+    await this.deliverGroup(agent, threadId, envelopes)
+  }
+
+  private batchOf(threadId: string): ReportBatch {
+    let batch = this.batches.get(threadId)
+    if (!batch) {
+      batch = { timer: undefined, ready: false, gatherMs: this.batching?.gatherMs ?? 0, sentAt: undefined }
+      this.batches.set(threadId, batch)
+    }
+    return batch
+  }
+
+  /** Whether the coordinator said anything in the main room since then. */
+  private async spokeSince(threadId: string, since: number): Promise<boolean> {
+    return (await this.box.timeline()).some(entry => entry.sender.kind === 'agent' && entry.sender.id === threadId
+      && entry.placement.kind === 'main' && entry.createdAt >= since)
+  }
+
+  private wakeLater(batch: ReportBatch, ms: number): void {
+    batch.timer = setTimeout(() => {
+      batch.timer = undefined
+      batch.ready = true
+      this.schedule()
+    }, Math.max(0, ms))
+    batch.timer.unref?.()
+  }
+
+  /**
+   * Admit some envelopes as one input: one turn for all of them, each its own
+   * message so the duplicate check and the acknowledgements stay per envelope.
+   */
+  private async deliverGroup(agent: LiveAgent, threadId: string, envelopes: readonly BoxEnvelope[]): Promise<void> {
+    const recipient = { kind: 'agent' as const, id: threadId }
+    const messages: { role: 'user'; name: string; content: string }[] = []
+    let mode: 'interrupt' | 'inject' | 'steer' | 'followup' | undefined
+    for (const envelope of envelopes) {
       if (this.disposed || this.isPaused()) return
       const events = await agent.session.read()
       if (this.disposed || this.isPaused()) return
       const isNew = !admitted(events, envelope.messageId)
       // 先把信封读出来的状态落定，再唤醒收件方。反过来的话，收件方可能在唤醒之后
       // 立刻跑完并回到 idle，随后到达的「开始工作」会把 idle 覆盖掉。
-      const stateTask = this.statusTail.then(() => {
-        if (!this.disposed && !this.isPaused()) return this.applyEnvelopeState(threadId, envelope)
-      })
-      this.statusTail = stateTask.then(() => undefined, error => this.fail(error))
-      await stateTask
+      await this.applyStateOnce(threadId, envelope)
       if (this.disposed || this.isPaused()) return
-      if (isNew) {
-        const source = envelope.causationId && envelope.sender.kind === 'user'
-          ? (await this.box.timeline()).find(entry => entry.messageId === envelope.causationId)
-          : undefined
-        // A report the coordinator asked to be woken by (its next step depends on
-        // it) starts a turn; every other report only joins its context.
-        const quiet = this.known.get(threadId)?.parentId === undefined
-          && QUIET_FOR_COORDINATOR.has(envelope.kind)
-          && !(envelope.kind === 'complete' && envelope.sender.kind === 'agent'
-            && this.known.get(envelope.sender.id)?.onReport !== undefined)
-        const planned = envelope.kind === 'complete' && envelope.sender.kind === 'agent'
-          ? this.known.get(envelope.sender.id)?.onReport
-          : undefined
-        // Work handed to a thread ends with a reminder of how to report: the brief's
-        // own wording ("report the exact command and its output") otherwise wins.
-        const briefed = envelope.kind === 'dispatch' && this.known.get(threadId)?.parentId !== undefined
-        const shown = planned
-          ? { ...envelope, text: `${envelope.text}\n\n[Your planned next step: ${planned}]` }
-          : briefed
-            ? { ...envelope, text: `${envelope.text}\n\n${REPORT_REMINDER}` }
-            : envelope
-        const input = {
-          messages: [{
-            role: 'user' as const,
-            name: boxMessageName(envelope.messageId),
-            content: renderEnvelope(shown, { label: id => this.known.get(id)?.label, source, reader: threadId }),
-          }],
-        }
-        if (this.disposed || this.isPaused()) return
-        if (envelope.interrupt && envelope.sender.kind === 'user'
-          && (envelope.kind === 'user-message' || envelope.kind === 'user-thread')) await agent.interrupt(input)
-        else if (quiet) await agent.inject(input)
-        else if (agent.status === 'running') await agent.steer(input)
-        else await agent.followup(input)
-        await agent.session.flush()
-      }
+      if (!isNew) continue
+      const source = envelope.causationId && envelope.sender.kind === 'user'
+        ? (await this.box.timeline()).find(entry => entry.messageId === envelope.causationId)
+        : undefined
+      const planned = envelope.kind === 'complete' && envelope.sender.kind === 'agent'
+        ? this.known.get(envelope.sender.id)?.onReport
+        : undefined
+      // Work handed to a thread ends with a reminder of how to report: the brief's
+      // own wording ("report the exact command and its output") otherwise wins.
+      const briefed = envelope.kind === 'dispatch' && this.known.get(threadId)?.parentId !== undefined
+      const shown = planned
+        ? { ...envelope, text: `${envelope.text}\n\n[Your planned next step: ${planned}]` }
+        : briefed
+          ? { ...envelope, text: `${envelope.text}\n\n${REPORT_REMINDER}` }
+          : envelope
+      messages.push({
+        role: 'user',
+        name: boxMessageName(envelope.messageId),
+        content: renderEnvelope(shown, { label: id => this.known.get(id)?.label, source, reader: threadId }),
+      })
+      // The first envelope decides how the group enters: the rest ride along.
+      mode ??= envelope.interrupt && envelope.sender.kind === 'user'
+        && (envelope.kind === 'user-message' || envelope.kind === 'user-thread')
+        ? 'interrupt'
+        : this.wouldInject(threadId, envelope) ? 'inject' : agent.status === 'running' ? 'steer' : 'followup'
+    }
+    if (this.disposed || this.isPaused()) return
+    if (messages.length && mode) {
+      const input = { messages }
+      if (mode === 'interrupt') await agent.interrupt(input)
+      else if (mode === 'inject') await agent.inject(input)
+      else if (mode === 'steer') await agent.steer(input)
+      else await agent.followup(input)
+      await agent.session.flush()
+    }
+    for (const envelope of envelopes) {
       await this.box.markDelivered(envelope.messageId, recipient)
       await this.box.ack(envelope.messageId, recipient)
+      this.stated.delete(envelope.messageId)
     }
+  }
+
+  /**
+   * Apply an envelope's state once per process: a report held in a batch sets
+   * its state when it arrives, and its later delivery must not overwrite a
+   * newer state with it.
+   */
+  private async applyStateOnce(threadId: string, envelope: BoxEnvelope): Promise<void> {
+    if (this.stated.has(envelope.messageId)) return
+    const stateTask = this.statusTail.then(() => {
+      if (!this.disposed && !this.isPaused()) return this.applyEnvelopeState(threadId, envelope)
+    })
+    this.statusTail = stateTask.then(() => undefined, error => this.fail(error))
+    await stateTask
+    if (!this.disposed && !this.isPaused()) this.stated.add(envelope.messageId)
   }
 
   /**
@@ -697,36 +895,19 @@ export class ProjectLoopRuntime {
       ? { kind: 'main' }
       : { kind: 'thread', threadId: agentId }
     const causationId = lastInboundMessageId(history)
-    let sources: Map<string, { senderId: string; approval: boolean; kind: string }> | undefined
+    let spoken: Set<string> | undefined
     for (const event of slice) {
       if (!isReply(event)) continue
       const messageId = publishedMessageId(this.projectId, agentId, event.id)
       if (await this.box.delivery(messageId, USER_ADDRESS)) continue
       if (record.parentId === undefined) {
-        if (!sources) {
-          sources = new Map()
-          const timeline = await this.box.timeline()
-          const inputs = new Set(history.flatMap(item => item.type === 'user/message'
-            ? [boxIdOfName(item.payload.name)] : []))
-          const approvals = new Map<string, Set<string>>()
-          for (const entry of timeline) {
-            if (entry.sender.kind !== 'agent' || !inputs.has(entry.messageId)) continue
-            if (entry.kind !== 'request') {
-              sources.set(entry.messageId, { senderId: entry.sender.id, approval: false, kind: entry.kind })
-              continue
-            }
-            let ids = approvals.get(entry.sender.id)
-            if (!ids) {
-              ids = new Set((await this.readSession(entry.sender.id))
-                .filter(item => item.type === 'meta' && item.payload.kind === 'approval/delegation')
-                .flatMap(item => item.type === 'meta' && typeof item.payload.requestId === 'string' ? [item.payload.requestId] : []))
-              approvals.set(entry.sender.id, ids)
-            }
-            sources.set(entry.messageId, { senderId: entry.sender.id, approval: ids.has(entry.messageId), kind: entry.kind })
-          }
-        }
-        const known = sources
-        if (settledAgentTurn(history, event.id, id => known.get(id), this.settles)) continue
+        // Only the user's own main-room messages count; a notice about a thread
+        // message joins context without making the coordinator speak.
+        spoken ??= new Set((await this.box.timeline())
+          .filter(entry => entry.sender.kind === 'user' && entry.kind === 'user-message')
+          .map(entry => entry.messageId))
+        const said = spoken
+        if (!userTurn(history, event.id, id => said.has(id))) continue
       }
       const refs = await this.turnArtifacts(agentId, history, event)
       await this.box.send({

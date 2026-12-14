@@ -124,6 +124,15 @@ Rules:
 - Each word has one meaning. A new state is mapped to one of these words, never given a new word or a colour.
 - The component is `StatusWord` (`apps/web/src/components/StatusWord.tsx`). It renders nothing for idle.
 
+## What asks for you in a project
+
+A project interrupts the user for one thing: a decision only they can make. Everything else waits to be looked at.
+
+- **Decision card.** The coordinator asks with `ask_user`: one question, two to four options, one marked "Recommended" in `--text-3` after its label. Each option is a row button with its label (600) and what happens if picked (`--text-sm`, `--text-2`). The card sits above the composer like a permission request, under the words "Your turn". Picking an option sends it as the user's own message. Component: `DecisionCard` (`apps/web/src/components/project/DecisionCard.tsx`).
+- **Chimes and badges** come only from an open decision card or a permission request, once per card. A thread finishing, failing or waiting on the coordinator does not chime.
+- **"Your turn" on a project** (sidebar, project list) means an open decision card. A thread waiting on the coordinator is not the user's turn.
+- **While you were away.** Results stay in their threads. After the project has been out of sight for a minute or more, one notice above the composer lists the threads that finished (Done) or failed (Failed) meanwhile and are still unread, each a link to its thread, with "Mark read". It uses `.notice`; it is never repeated for the same absence.
+
 ## Type
 
 Unchanged fonts: Geist for UI, Noto Sans SC for Chinese, JetBrains Mono for code, paths, shortcuts and file extensions. The type ramp and weights in `tnega-design.md` stay. What changes is how much they are asked to do:

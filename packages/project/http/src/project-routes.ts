@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { AttentionError } from '@tnega/attention'
 import { BlackboardError } from '@tnega/blackboard'
 import { BoxError } from '@tnega/box'
 import { PROJECT_ID_PATTERN } from '@tnega/project'
@@ -252,6 +253,26 @@ export async function handleProjectApi(
       return
     }
     context.sendJson(res, 200, { accepted: true })
+    return
+  }
+
+  const decision = /^\/decisions\/([^/]+)$/.exec(rest)
+  if (decision && req.method === 'POST') {
+    const body = await context.readJsonBody(req)
+    if (typeof body.choice !== 'number' || !Number.isInteger(body.choice)) {
+      context.sendError(res, 400, 'choice must be the index of one option')
+      return
+    }
+    try {
+      const answered = await host.answerDecision(projectId, decision[1]!, body.choice)
+      context.sendJson(res, 200, { decision: answered })
+    } catch (error) {
+      if (error instanceof AttentionError) {
+        context.sendError(res, error.code === 'ATTENTION_NOT_FOUND' ? 404 : error.code === 'ATTENTION_CLOSED' ? 409 : 400, error.message)
+        return
+      }
+      throw error
+    }
     return
   }
 
