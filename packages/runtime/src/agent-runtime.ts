@@ -153,7 +153,7 @@ export async function createAgentRuntime(
     for (const plugin of merged.plugins ?? []) await root.plugin(plugin)
     if (!merged.agent && builtinOn && !root.get('agentDefinition')) {
       const prompts: SystemPromptService = root.get('systemPrompt')
-      root.effect(() => prompts.registerSection({ name: 'default:persona', order: 0, content: GENERAL_SYSTEM_PROMPT }))
+      root.effect(() => prompts.registerSection({ name: 'default:persona', order: 0, content: merged.persona || GENERAL_SYSTEM_PROMPT }))
     }
     // PTC mounts last: a profile plugin mounted above must still be unwound when
     // the PTC runtime fails to start.

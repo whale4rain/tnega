@@ -5,6 +5,7 @@ import type {
   ModelAttachment,
   ModelMessage,
   ModelUsage,
+  SessionEvent,
   SessionLog,
 } from '@tnega/session'
 import type { ToolDefinition, ToolResult } from '@tnega/tools'
@@ -195,6 +196,12 @@ export interface AgentContextBudget {
    */
   hardRatio?: number
   keepTokens?: number
+  /**
+   * Share of the window at which the next summary starts in the background
+   * (default 0.6, only with `summarize`); it is applied at the first step
+   * boundary after it is ready. 0 turns background compaction off.
+   */
+  earlyRatio?: number
   summarize?: AgentContextSummarizer
   /**
    * Asked once per Agent Run when it crosses `compactRatio` between steps:
@@ -210,9 +217,32 @@ export type AgentContextNearEndJudge = (
   usage: ContextUsage,
 ) => boolean | Promise<boolean>
 
+/**
+ * What a compaction replaces: the durable surface events it will shadow, in
+ * surface order (a previous compaction's checkpoint first, when there is
+ * one). Their seqs never change, so a summary can point back at them.
+ */
+export interface AgentCompactionSpan {
+  events: readonly SessionEvent[]
+  /** Aborted when the summary is no longer wanted (the run was cancelled or failed). */
+  signal?: AbortSignal
+  /**
+   * The tools and route options of the last request the model received. The
+   * messages being summarized extend that request, so a summarizer that sends
+   * them with these tools and options, plus its own trailing instruction,
+   * reads the conversation from the provider's prompt cache instead of paying
+   * for it again.
+   */
+  request?: {
+    tools: readonly ToolDefinition[]
+    options: CompleteOptions
+  }
+}
+
 export type AgentContextSummarizer = (
   messages: readonly ModelMessage[],
   usage: ContextUsage,
+  span: AgentCompactionSpan,
 ) => readonly ModelMessage[] | Promise<readonly ModelMessage[]>
 
 export interface AgentContextCompactEvent {
@@ -222,9 +252,29 @@ export interface AgentContextCompactEvent {
   limit: number
   keepTokens: number
   messagesAfter: number
+  /** The summary was written in the background while the run kept working. */
+  background?: boolean
 }
 
-/** Awaited after a durable compaction; consumers may curate long-lived memory. */
+/**
+ * A prompt frame was (re)built: the system message and tool list the model
+ * keeps seeing, byte for byte, until the next compaction. `initial` is a
+ * session's first request, `compaction` follows a compaction, and `tools`
+ * means only the registered tool set changed in between (the system message
+ * is then unchanged and `system` is empty).
+ */
+export interface AgentFrameBuiltEvent {
+  agentId?: string
+  reason: 'initial' | 'compaction' | 'tools'
+  system: string
+  tools: readonly ToolDefinition['schema'][]
+}
+
+/**
+ * Awaited once a compaction's summary is written, before it is committed and
+ * the new prompt frame is assembled, so what consumers update (project
+ * memory) is in that frame. Consumers may curate long-lived memory.
+ */
 export interface AgentContextCompactedEvent {
   /** The live Agent whose context was compacted, when it has an identity. */
   agentId?: string

@@ -1965,3 +1965,46 @@ describe('foldUsage', () => {
     expect(metrics.lastDurationMs).toBeUndefined()
   })
 })
+
+describe('SessionLog compaction span', () => {
+  it('previews the span a compaction shadows and compacts exactly through it', async () => {
+    const log = new SessionLog(await tempFile('span.jsonl'))
+    await log.init()
+    try {
+      await log.append('system/message', { content: 'frame' })
+      await log.append('user/message', { content: 'one' })
+      await log.append('assistant/message', { content: 'first' })
+      const second = await log.append('user/message', { content: 'two' })
+      await log.append('assistant/message', { content: 'second' })
+      const span = await log.compactionSpan({ keep: 2 })
+      expect(span.map(event => event.type)).toEqual(['system/message', 'user/message', 'assistant/message'])
+      expect(span.at(-1)!.seq).toBe(second.seq - 1)
+      // Appends after the preview stay in the kept tail.
+      await log.append('user/message', { content: 'three' })
+      await log.compact({ through: span.at(-1)!.seq, messages: [{ role: 'system', content: 'summary' }] })
+      expect((await log.deriveMessages()).map(message => message.content)).toEqual(['summary', 'two', 'second', 'three'])
+      // A boundary that has already left the surface changes nothing.
+      const before = (await log.read()).length
+      await log.compact({ through: span[0]!.seq, messages: [{ role: 'system', content: 'again' }] })
+      expect((await log.read()).length).toBe(before)
+    } finally {
+      await log.close()
+    }
+  })
+  it('cuts inside one long turn at a model step when asked to', async () => {
+    const log = new SessionLog(await tempFile('midturn.jsonl'))
+    await log.init()
+    try {
+      await log.append('user/message', { content: 'one long task' })
+      for (let index = 0; index < 4; index += 1) {
+        await log.append('assistant/message', { content: '', toolCalls: [{ id: `c${index}`, name: 'read', arguments: {} }] })
+        await log.append('tool/result', { id: `r${index}`, toolCallId: `c${index}`, name: 'read', ok: true, output: 'x'.repeat(400) })
+      }
+      expect(await log.compactionSpan({ keep: 3 })).toEqual([])
+      const span = await log.compactionSpan({ keep: 3, midTurn: true })
+      expect(span.map(event => event.type)).toEqual(['user/message', 'assistant/message', 'tool/result', 'assistant/message', 'tool/result', 'assistant/message', 'tool/result'])
+    } finally {
+      await log.close()
+    }
+  })
+})
