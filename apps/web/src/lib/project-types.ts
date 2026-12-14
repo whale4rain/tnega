@@ -24,8 +24,20 @@ export interface ProjectRecord {
   settings?: ProjectSettings
   /** In the project list only: where its threads stand. Older servers omit it. */
   threads?: ProjectThreadSummary
+  /** In the project list only: its threads, newest change first, without the coordinator. Older servers omit it. */
+  threadList?: ProjectThreadEntry[]
   /** In the project list only: pull requests its threads opened, newest change first. Older servers omit it. */
   pullRequests?: ProjectPullRequest[]
+}
+
+/** A thread under a project's chat in the sidebar. */
+export interface ProjectThreadEntry {
+  id: string
+  label: string
+  state: string
+  /** Running now. */
+  working: boolean
+  updatedAt: number
 }
 
 /** Where a pull request stands on the forge; the server asks `gh` and falls back to what was recorded. */

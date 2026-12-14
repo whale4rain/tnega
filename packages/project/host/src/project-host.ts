@@ -277,12 +277,44 @@ export interface ProjectThreadSummary {
   working: number
 }
 
-/** A project in the list: where its threads stand and the pull requests they opened. */
-export type ProjectListEntry = ProjectRecord & { threads: ProjectThreadSummary; pullRequests: ProjectPullRequest[] }
+/**
+ * One thread in the project list, so the sidebar can show a project's threads
+ * under its chat without opening the project. The coordinator is left out.
+ */
+export interface ProjectThreadEntry {
+  id: string
+  label: string
+  state: string
+  /** Running now (a mounted project's registry); a project that is not mounted runs nothing. */
+  working: boolean
+  updatedAt: number
+}
+
+/** A project in the list: where its threads stand, the threads themselves, and the pull requests they opened. */
+export type ProjectListEntry = ProjectRecord & { threads: ProjectThreadSummary; threadList: ProjectThreadEntry[]; pullRequests: ProjectPullRequest[] }
 
 interface IdleStatus {
   threads: ProjectThreadSummary
+  threadList: ProjectThreadEntry[]
   resources: FactRecord[]
+}
+
+/** The threads under a project's chat: top-level only, newest change first, without the coordinator. */
+export function listThreads(
+  threads: ReadonlyArray<{ id: string; label?: unknown; state: string; depth?: unknown; updatedAt?: unknown }>,
+  coordinatorId: string,
+  running: (id: string) => boolean = () => false,
+): ProjectThreadEntry[] {
+  return threads
+    .filter(thread => thread.id !== coordinatorId && (typeof thread.depth !== 'number' || thread.depth <= 1))
+    .map(thread => ({
+      id: thread.id,
+      label: typeof thread.label === 'string' && thread.label ? thread.label : 'Thread',
+      state: thread.state,
+      working: running(thread.id),
+      updatedAt: typeof thread.updatedAt === 'number' ? thread.updatedAt : 0,
+    }))
+    .sort((a, b) => b.updatedAt - a.updatedAt)
 }
 
 /** Count thread states; `running` overrides a stale stored state the way the UI does. */
@@ -467,8 +499,8 @@ export class ProjectHost {
   async listWithStatus(): Promise<ProjectListEntry[]> {
     const records = await this.list()
     return await Promise.all(records.map(async record => {
-      const status = await this.status(record).catch((): IdleStatus => ({ threads: { waiting: 0, failed: 0, working: 0 }, resources: [] }))
-      return { ...record, threads: status.threads, pullRequests: this.pullRequests.summarize(status.resources) }
+      const status = await this.status(record).catch((): IdleStatus => ({ threads: { waiting: 0, failed: 0, working: 0 }, threadList: [], resources: [] }))
+      return { ...record, threads: status.threads, threadList: status.threadList, pullRequests: this.pullRequests.summarize(status.resources) }
     }))
   }
 
@@ -482,9 +514,11 @@ export class ProjectHost {
     const mounted = this.open.get(record.id)
     if (mounted) {
       const project = await mounted
+      const records = await project.threads.list()
+      const running = (id: string) => project.registry.get(id)?.status === 'running'
       return {
-        threads: summarizeThreads(await project.threads.list(), record.coordinatorId,
-          id => project.registry.get(id)?.status === 'running', openDecisionCount(await project.blackboard.list('decision'))),
+        threads: summarizeThreads(records, record.coordinatorId, running, openDecisionCount(await project.blackboard.list('decision'))),
+        threadList: listThreads(records, record.coordinatorId, running),
         resources: await project.blackboard.list('resource'),
       }
     }
@@ -495,11 +529,14 @@ export class ProjectHost {
       await ctx.plugin(blackboardLocal, { root: join(this.tnegaRoot, 'projects', record.id, 'blackboard') })
       const board = ctx.get('blackboard')
       const threads = (await board.list('agent')).flatMap(fact => {
-        const state: unknown = typeof fact.data === 'object' && fact.data !== null ? Reflect.get(fact.data, 'state') : undefined
-        return typeof state === 'string' ? [{ id: fact.id, state }] : []
+        const data = typeof fact.data === 'object' && fact.data !== null ? fact.data : undefined
+        const state: unknown = data ? Reflect.get(data, 'state') : undefined
+        return typeof state === 'string' && data
+          ? [{ id: fact.id, state, label: Reflect.get(data, 'label'), depth: Reflect.get(data, 'depth'), updatedAt: Reflect.get(data, 'updatedAt') }]
+          : []
       })
       // Stored "working" is stale here: nothing runs in a project that is not mounted.
-      const summary = { threads: summarizeThreads(threads, record.coordinatorId, undefined, openDecisionCount(await board.list('decision'))), resources: await board.list('resource') }
+      const summary = { threads: summarizeThreads(threads, record.coordinatorId, undefined, openDecisionCount(await board.list('decision'))), threadList: listThreads(threads, record.coordinatorId), resources: await board.list('resource') }
       if (!this.open.has(record.id)) this.idleSummaries.set(record.id, summary)
       return summary
     } finally {
