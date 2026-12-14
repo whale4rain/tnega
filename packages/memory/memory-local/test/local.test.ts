@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@tnega/core'
 import { MemoryError } from '@tnega/memory'
 import { memoryLocal } from '../src/index.js'
@@ -63,4 +63,72 @@ it('keeps global memory in the Tnega home so TNEGA_HOME can isolate it', async (
     else process.env.TNEGA_HOME = previous
     await root.fiber.dispose()
   }
+})
+
+describe('topic files', () => {
+  async function open() {
+    const cwd = await mkdtemp(join(tmpdir(), 'tnega-memory-'))
+    directories.push(cwd)
+    const root = new Context()
+    await root.plugin(memoryLocal, { cwd, globalFile: join(cwd, 'home', 'MEMORY.md'), today: () => '2026-12-14' })
+    return { cwd, root, memory: root.memory }
+  }
+
+  it('stores topic files beside the core with provider-owned frontmatter and history', async () => {
+    const { cwd, root, memory } = await open()
+    try {
+      await memory.writeFile('project', 'decisions/auth.md', { description: ' Read when  touching tokens ', body: '---\ndescription: ignored\nupdated: 1999-01-01\n---\n- Tokens in Postgres' }, { author: 'agent' })
+      expect(await readFile(join(cwd, '.tnega', 'memory', 'decisions', 'auth.md'), 'utf8'))
+        .toBe('---\ndescription: Read when touching tokens\nupdated: 2026-12-14\n---\n- Tokens in Postgres\n')
+      expect(await memory.list('project')).toEqual([{ path: 'decisions/auth.md', description: 'Read when touching tokens', updated: '2026-12-14', size: expect.any(Number) }])
+      expect(await memory.list('global')).toEqual([])
+      await memory.editFile('project', 'decisions/auth.md', 'Postgres', 'Postgres (shared by nodes)', { author: 'dream' })
+      expect(await memory.readFile('project', 'decisions/auth.md')).toContain('Postgres (shared by nodes)')
+      await memory.deleteFile('project', 'decisions/auth.md', { author: 'user' })
+      expect(await memory.readFile('project', 'decisions/auth.md')).toBeUndefined()
+      expect((await memory.history('project')).map(entry => `${entry.op}:${entry.by}`)).toEqual(['delete:user', 'write:dream', 'create:agent'])
+    } finally {
+      await root.fiber.dispose()
+    }
+  })
+
+  it('reads and edits the core through MEMORY.md and keeps it undeletable', async () => {
+    const { root, memory } = await open()
+    try {
+      await memory.writeProject('- Use pnpm')
+      expect(await memory.readFile('project', 'MEMORY.md')).toBe('- Use pnpm\n')
+      await memory.editFile('project', 'MEMORY.md', 'pnpm', 'pnpm 10', { author: 'agent' })
+      expect(await memory.read('project')).toBe('- Use pnpm 10\n')
+      await expect(memory.deleteFile('project', 'MEMORY.md', { author: 'agent' })).rejects.toMatchObject({ code: 'MEMORY_INVALID' })
+      expect((await memory.history('project'))[0]).toMatchObject({ op: 'edit', by: 'agent', path: 'MEMORY.md' })
+    } finally {
+      await root.fiber.dispose()
+    }
+  })
+
+  it('fences paths, requires a description and refuses secrets', async () => {
+    const { root, memory } = await open()
+    try {
+      for (const path of ['../escape.md', '/../x.md', 'a/../../b.md', '.hidden.md', 'notes.txt', 'a\\b.md', 'a/b/c/d.md']) {
+        await expect(memory.writeFile('project', path, { description: 'x', body: 'y' }, { author: 'agent' })).rejects.toMatchObject({ code: 'MEMORY_INVALID' })
+      }
+      await expect(memory.writeFile('project', 'a.md', { body: 'y' }, { author: 'agent' })).rejects.toMatchObject({ code: 'MEMORY_INVALID' })
+      await expect(memory.writeFile('project', 'keys.md', { description: 'Keys', body: 'token sk-abcdefghijklmnopqrstuvwx' }, { author: 'agent' })).rejects.toThrow(/credential/)
+      await expect(memory.editFile('project', 'missing.md', 'a', 'b', { author: 'agent' })).rejects.toMatchObject({ code: 'MEMORY_NOT_FOUND' })
+      expect(await memory.list('project')).toEqual([])
+    } finally {
+      await root.fiber.dispose()
+    }
+  })
+
+  it('refuses an edit whose text is not found exactly once', async () => {
+    const { root, memory } = await open()
+    try {
+      await memory.writeFile('project', 'a.md', { description: 'A', body: '- x\n- x' }, { author: 'agent' })
+      await expect(memory.editFile('project', 'a.md', '- x', '- y', { author: 'agent' })).rejects.toThrow(/2 times/)
+      await expect(memory.editFile('project', 'a.md', '- z', '- y', { author: 'agent' })).rejects.toThrow(/0 times/)
+    } finally {
+      await root.fiber.dispose()
+    }
+  })
 })

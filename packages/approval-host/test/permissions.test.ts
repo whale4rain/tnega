@@ -291,6 +291,19 @@ it('gates fixed-home skill writes, including narrower child permissions', async 
   expect(await readonly(request('skill', { action: 'read', name: 'tdd' }))).toBeUndefined()
 })
 
+it('lets memory reads through and gates memory writes like workspace writes', async () => {
+  const approvals = new ApprovalBroker()
+  const readonly = permissionGuard('read-only', 'session', approvals, { workspace: process.cwd() })
+  const writable = permissionGuard('workspace-write', 'session', approvals, { workspace: process.cwd() })
+  for (const command of ['list', 'read', 'search']) {
+    expect(await readonly(request('memory', { command, scope: 'workspace' }))).toBeUndefined()
+  }
+  for (const command of ['write', 'edit', 'delete']) {
+    expect(await readonly(request('memory', { command, scope: 'workspace' }))).toMatch(/approval/)
+    expect(await writable(request('memory', { command, scope: 'workspace' }))).toBeUndefined()
+  }
+})
+
 it('tells the model when nobody answered an approval in time, apart from a refusal', async () => {
   vi.useFakeTimers()
   try {

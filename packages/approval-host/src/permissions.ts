@@ -51,6 +51,11 @@ const ALWAYS_ALLOWED = new Set([
   'tool_search',
 ])
 
+/** Whether a `memory` call changes a memory file rather than reads one. */
+function memoryActionWrites(input: Record<string, unknown>): boolean {
+  return input.command === 'write' || input.command === 'edit' || input.command === 'delete'
+}
+
 /** Whether a `skill` call writes (creates or installs) rather than reads. */
 function skillActionWrites(input: Record<string, unknown>): boolean {
   return input.action === 'create' || input.action === 'install'
@@ -253,6 +258,9 @@ export function permissionGuard(
     // One tool, several verbs: reading skills never needs approval, writing
     // one into the user's home directory is the same tier as a workspace write.
     if (request.name === 'skill' && !skillActionWrites(input)) return undefined
+    // Memory: reading is always fine; writing its own folder is the workspace-write tier.
+    if (request.name === 'memory' && !memoryActionWrites(input)) return undefined
+    if (effective === 'workspace-write' && request.name === 'memory') return undefined
     if (ALWAYS_ALLOWED.has(request.name) && scoped
       && !(request.name === 'http_get' && unrestricted)) return undefined
     if (effective === 'workspace-write' && request.name === 'skill' && skillActionWrites(input)) return undefined

@@ -230,11 +230,15 @@ export async function dreamWorkspace(options: DreamOptions): Promise<DreamOutcom
   }
 
   const current = await options.memory.read('project')
+  const topics = await options.memory.list('project')
+  const index = topics.length
+    ? `\n<memory-files>\nAlready kept in topic files (do not copy them into MEMORY.md):\n${topics.map(file => `- ${file.path}: ${file.description}`).join('\n')}\n</memory-files>`
+    : ''
   let next: string
   try {
     const completion = await options.llm.complete([
       { role: 'system', content: DREAM_PROMPT },
-      { role: 'user', content: `<current-memory>\n${current.trim()}\n</current-memory>\n<conversations>\n${excerpts.join('\n\n')}\n</conversations>` },
+      { role: 'user', content: `<current-memory>\n${current.trim()}\n</current-memory>${index}\n<conversations>\n${excerpts.join('\n\n')}\n</conversations>` },
     ], [], options.signal ? { signal: options.signal } : {})
     next = completion.content?.trim() ?? ''
   } catch (error) {
@@ -250,7 +254,7 @@ export async function dreamWorkspace(options: DreamOptions): Promise<DreamOutcom
   if (next.length > MAX_PROJECT_MEMORY_CHARS) {
     return finish({ status: 'failed', sessions: pending.length, reason: 'reply is longer than project memory allows' })
   }
-  await options.memory.writeProject(next)
+  await options.memory.writeProject(next, { author: 'dream' })
   advance()
   return finish({ status: 'updated', sessions: pending.length })
 }

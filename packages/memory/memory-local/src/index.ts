@@ -1,20 +1,59 @@
-import { randomUUID } from 'node:crypto'
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
+import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve, sep } from 'node:path'
 import type { Context } from '@tnega/core'
 import { resolveTnegaHome } from '@tnega/home'
 import {
+  formatMemoryFile,
   MAX_GLOBAL_MEMORY_CHARS,
+  MAX_MEMORY_FILE_CHARS,
+  MAX_MEMORY_FILES,
   MAX_PROJECT_MEMORY_CHARS,
+  MEMORY_CORE,
   MemoryError,
   MemoryService,
+  normalizeMemoryDescription,
+  normalizeMemoryPath,
+  parseMemoryFile,
+  type MemoryFileInfo,
+  type MemoryHistoryEntry,
   type MemoryScope,
+  type MemoryWriteOptions,
 } from '@tnega/memory'
 
 export interface LocalMemoryConfig {
   cwd?: string
   /** Defaults to MEMORY.md in the Tnega home (`TNEGA_HOME`). Useful for isolated installations and tests. */
   globalFile?: string
+  /** Today's date for the `updated` stamp; a test seam. */
+  today?: () => string
+}
+
+const HISTORY = '.history.jsonl'
+const HISTORY_READ_LIMIT = 500
+/** Text that is almost certainly a credential; memory must never hold one. */
+const SECRET = /(?:\bsk-[A-Za-z0-9_-]{20,}|\bgh[pousr]_[A-Za-z0-9]{30,}|\bAKIA[0-9A-Z]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bxox[abposr]-[A-Za-z0-9-]{10,})/
+
+function hash(text: string | undefined): string | null {
+  return text === undefined ? null : createHash('sha256').update(text).digest('hex').slice(0, 12)
+}
+
+function localDate(): string {
+  const now = new Date()
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+}
+
+function rejectSecrets(text: string): void {
+  if (SECRET.test(text)) throw new MemoryError('this looks like a credential; memory never stores secrets', 'MEMORY_INVALID')
+}
+
+function isHistoryEntry(value: unknown): value is MemoryHistoryEntry {
+  return typeof value === 'object' && value !== null
+    && typeof Reflect.get(value, 'at') === 'string'
+    && typeof Reflect.get(value, 'by') === 'string'
+    && typeof Reflect.get(value, 'op') === 'string'
+    && typeof Reflect.get(value, 'path') === 'string'
 }
 
 const writes = new Map<string, Promise<void>>()
@@ -83,11 +122,177 @@ async function writeAtomic(path: string, content: string): Promise<void> {
 export class LocalMemoryService extends MemoryService {
   private readonly globalFile: string
   private readonly projectFile: string
+  private readonly today: () => string
 
   constructor(ctx: Context, config: LocalMemoryConfig = {}) {
     super(ctx)
     this.globalFile = resolve(config.globalFile ?? join(resolveTnegaHome(), 'MEMORY.md'))
     this.projectFile = resolve(config.cwd ?? process.cwd(), '.tnega', 'MEMORY.md')
+    this.today = config.today ?? localDate
+  }
+
+  private coreFile(scope: MemoryScope): string {
+    if (scope === 'global') return this.globalFile
+    if (scope === 'project') return this.projectFile
+    throw new MemoryError(`invalid memory scope: ${String(scope)}`, 'MEMORY_INVALID')
+  }
+
+  /** Topic files live in a `memory/` folder beside the core file. */
+  private folder(scope: MemoryScope): string {
+    return join(dirname(this.coreFile(scope)), 'memory')
+  }
+
+  private topicFile(scope: MemoryScope, path: string): string {
+    const folder = this.folder(scope)
+    const full = resolve(folder, ...path.split('/'))
+    if (!full.startsWith(folder + sep)) throw new MemoryError(`memory path leaves its folder: ${path}`, 'MEMORY_INVALID')
+    return full
+  }
+
+  private async record(scope: MemoryScope, entry: Omit<MemoryHistoryEntry, 'at'>): Promise<void> {
+    const folder = this.folder(scope)
+    await mkdir(folder, { recursive: true })
+    await appendFile(join(folder, HISTORY), `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`, 'utf8')
+  }
+
+  private async readOptional(path: string): Promise<string | undefined> {
+    try {
+      return await readFile(path, 'utf8')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT' || (error as NodeJS.ErrnoException).code === 'EISDIR') return undefined
+      throw new MemoryError(`could not read memory file ${path}`, 'MEMORY_FAILED', { cause: error })
+    }
+  }
+
+  private async walk(directory: string, prefix: string, depth: number): Promise<string[]> {
+    let entries
+    try {
+      entries = await readdir(directory, { withFileTypes: true })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+      throw new MemoryError(`could not list memory folder ${directory}`, 'MEMORY_FAILED', { cause: error })
+    }
+    const paths: string[] = []
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue
+      const path = prefix ? `${prefix}/${entry.name}` : entry.name
+      if (entry.isDirectory() && depth < 3) paths.push(...await this.walk(join(directory, entry.name), path, depth + 1))
+      else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) paths.push(path)
+    }
+    return paths
+  }
+
+  override async list(scope: MemoryScope): Promise<MemoryFileInfo[]> {
+    const folder = this.folder(scope)
+    const paths = (await this.walk(folder, '', 1)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    const files: MemoryFileInfo[] = []
+    for (const path of paths) {
+      const text = await this.readOptional(join(folder, ...path.split('/')))
+      if (text === undefined) continue
+      const topic = parseMemoryFile(text)
+      files.push({ path, description: topic.description.replace(/\s+/g, ' ').trim(), size: text.length, ...(topic.updated ? { updated: topic.updated } : {}) })
+    }
+    return files
+  }
+
+  override async readFile(scope: MemoryScope, path: string): Promise<string | undefined> {
+    const normalized = normalizeMemoryPath(path)
+    if (normalized === MEMORY_CORE) return this.read(scope)
+    return this.readOptional(this.topicFile(scope, normalized))
+  }
+
+  private async writeCore(scope: MemoryScope, content: string, options: MemoryWriteOptions, op: 'write' | 'edit'): Promise<void> {
+    rejectSecrets(content)
+    const limit = scope === 'global' ? MAX_GLOBAL_MEMORY_CHARS : MAX_PROJECT_MEMORY_CHARS
+    const next = content.trim()
+    if (next.length > limit) {
+      throw new MemoryError(`${MEMORY_CORE} is limited to ${limit} characters; move detail into topic files`, 'MEMORY_FULL')
+    }
+    const file = this.coreFile(scope)
+    await exclusive(file, async () => {
+      await migrateLegacyFile(file)
+      const before = await readText(file)
+      const after = next ? `${next}\n` : ''
+      if (before === after) return
+      await writeAtomic(file, after)
+      await this.record(scope, { by: options.author, op, path: MEMORY_CORE, before: before ? hash(before) : null, after: hash(after) })
+    })
+  }
+
+  override async writeFile(scope: MemoryScope, path: string, topic: { description?: string; body: string }, options: MemoryWriteOptions): Promise<void> {
+    const normalized = normalizeMemoryPath(path)
+    if (typeof topic.body !== 'string') throw new MemoryError('memory content must be a string', 'MEMORY_INVALID')
+    if (normalized === MEMORY_CORE) return this.writeCore(scope, topic.body, options, 'write')
+    const description = normalizeMemoryDescription(topic.description)
+    // A body that carries its own frontmatter keeps only the text below it: the provider owns the stamps.
+    const body = parseMemoryFile(topic.body).body
+    if (!body.trim()) throw new MemoryError('memory content is empty; delete the file instead', 'MEMORY_INVALID')
+    rejectSecrets(`${description}\n${body}`)
+    const text = formatMemoryFile({ description, body, updated: this.today() })
+    if (text.length > MAX_MEMORY_FILE_CHARS) {
+      throw new MemoryError(`a memory file is limited to ${MAX_MEMORY_FILE_CHARS} characters; split it`, 'MEMORY_FULL')
+    }
+    const file = this.topicFile(scope, normalized)
+    await exclusive(file, async () => {
+      const before = await this.readOptional(file)
+      if (before === undefined && (await this.list(scope)).length >= MAX_MEMORY_FILES) {
+        throw new MemoryError(`a memory folder holds at most ${MAX_MEMORY_FILES} files; merge or delete some`, 'MEMORY_FULL')
+      }
+      if (before === text) return
+      await writeAtomic(file, text)
+      await this.record(scope, { by: options.author, op: before === undefined ? 'create' : 'write', path: normalized, before: hash(before), after: hash(text) })
+    })
+  }
+
+  override async editFile(scope: MemoryScope, path: string, oldText: string, newText: string, options: MemoryWriteOptions): Promise<void> {
+    const normalized = normalizeMemoryPath(path)
+    if (typeof oldText !== 'string' || !oldText) throw new MemoryError('the text to replace is empty', 'MEMORY_INVALID')
+    if (typeof newText !== 'string') throw new MemoryError('the replacement must be a string', 'MEMORY_INVALID')
+    const replaceOnce = (text: string): string => {
+      const count = text.split(oldText).length - 1
+      if (count !== 1) throw new MemoryError(`the text to replace occurs ${count} times in ${normalized}; it must occur once`, 'MEMORY_INVALID')
+      return text.replace(oldText, () => newText)
+    }
+    if (normalized === MEMORY_CORE) {
+      const current = await this.read(scope)
+      return this.writeCore(scope, replaceOnce(current), options, 'edit')
+    }
+    const file = this.topicFile(scope, normalized)
+    const current = await this.readOptional(file)
+    if (current === undefined) throw new MemoryError(`${normalized} does not exist`, 'MEMORY_NOT_FOUND')
+    const topic = parseMemoryFile(current)
+    const body = replaceOnce(topic.body)
+    await this.writeFile(scope, normalized, { description: topic.description, body }, options)
+  }
+
+  override async deleteFile(scope: MemoryScope, path: string, options: MemoryWriteOptions): Promise<void> {
+    const normalized = normalizeMemoryPath(path)
+    if (normalized === MEMORY_CORE) throw new MemoryError(`${MEMORY_CORE} cannot be deleted; write it empty instead`, 'MEMORY_INVALID')
+    const file = this.topicFile(scope, normalized)
+    await exclusive(file, async () => {
+      const before = await this.readOptional(file)
+      if (before === undefined) throw new MemoryError(`${normalized} does not exist`, 'MEMORY_NOT_FOUND')
+      try {
+        await rm(file)
+      } catch (error) {
+        throw new MemoryError(`could not delete memory file ${normalized}`, 'MEMORY_FAILED', { cause: error })
+      }
+      await this.record(scope, { by: options.author, op: 'delete', path: normalized, before: hash(before), after: null })
+    })
+  }
+
+  override async history(scope: MemoryScope, limit = 50): Promise<MemoryHistoryEntry[]> {
+    const text = await this.readOptional(join(this.folder(scope), HISTORY))
+    if (!text) return []
+    const entries: MemoryHistoryEntry[] = []
+    for (const line of text.split('\n').slice(-HISTORY_READ_LIMIT)) {
+      if (!line.trim()) continue
+      try {
+        const value: unknown = JSON.parse(line)
+        if (isHistoryEntry(value)) entries.push(value)
+      } catch { /* a torn last line */ }
+    }
+    return entries.reverse().slice(0, Math.max(0, limit))
   }
 
   override read(scope: MemoryScope): Promise<string> {
@@ -116,19 +321,23 @@ export class LocalMemoryService extends MemoryService {
         throw new MemoryError(`global memory is full; edit ${this.globalFile} before adding more`, 'MEMORY_FULL')
       }
       await writeAtomic(this.globalFile, next)
+      await this.record('global', { by: 'agent', op: 'edit', path: MEMORY_CORE, before: current ? hash(`${current}\n`) : null, after: hash(next) })
       return next
     })
   }
 
-  override writeProject(content: string): Promise<void> {
+  override writeProject(content: string, options: MemoryWriteOptions = { author: 'compaction' }): Promise<void> {
     const next = content.trim()
     if (next.length > MAX_PROJECT_MEMORY_CHARS) {
       throw new MemoryError('project memory exceeds its 4000 character limit', 'MEMORY_FULL')
     }
     return exclusive(this.projectFile, async () => {
       await migrateLegacyFile(this.projectFile)
-      if ((await readText(this.projectFile)).trim() === next) return
-      await writeAtomic(this.projectFile, next ? `${next}\n` : '')
+      const before = await readText(this.projectFile)
+      if (before.trim() === next) return
+      const after = next ? `${next}\n` : ''
+      await writeAtomic(this.projectFile, after)
+      await this.record('project', { by: options.author, op: 'write', path: MEMORY_CORE, before: before ? hash(before) : null, after: hash(after) })
     })
   }
 }

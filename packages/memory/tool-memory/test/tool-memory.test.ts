@@ -2,12 +2,12 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { agent, systemPrompt, type AgentService, type LLMAdapter } from '@tnega/agent'
+import { agent, agents, systemPrompt, type AgentService, type LLMAdapter } from '@tnega/agent'
 import { Context } from '@tnega/core'
 import { memoryLocal } from '@tnega/memory-local'
 import { SessionLog } from '@tnega/session'
 import { tools, type ToolsService } from '@tnega/tools'
-import { consolidateProjectMemory, toolMemory } from '../src/index.js'
+import { consolidateProjectMemory, MEMORY_INDEX_LINES, memoryFrame, toolMemory } from '../src/index.js'
 
 const directories: string[] = []
 afterEach(async () => {
@@ -75,19 +75,102 @@ it('keeps the frame byte for byte across steps and runs when memory changes', as
   }
 })
 
-it('allows global writes only during a turn with an explicit memory request', async () => {
+it('writes user memory only during a turn with an explicit memory request', async () => {
   const { root, session } = await setup()
   try {
-    root.emit('agent/turn-start', {
-      input: { text: 'How does memory work?' }, messages: [], injected: new Map(),
-    })
     const registry = root.get('tools') as ToolsService
-    expect((await registry.execute('remember_global', { content: 'Prefers Chinese' })).ok).toBe(false)
-    root.emit('agent/turn-start', {
-      input: { text: '请记住我喜欢中文回复' }, messages: [], injected: new Map(),
-    })
-    expect((await registry.execute('remember_global', { content: 'Prefers Chinese' })).ok).toBe(true)
-    expect(await root.memory.read('global')).toContain('Prefers Chinese')
+    const save = { command: 'write', scope: 'user', path: 'preferences.md', description: 'Read before replying', content: '- Prefers Chinese' }
+    root.emit('agent/turn-start', { input: { text: 'How does memory work?' }, messages: [], injected: new Map() })
+    const refused = await registry.execute('memory', save)
+    expect(refused.ok).toBe(false)
+    expect(await root.memory.list('global')).toEqual([])
+    root.emit('agent/turn-start', { input: { text: '请记住我喜欢中文回复' }, messages: [], injected: new Map() })
+    expect((await registry.execute('memory', save)).ok).toBe(true)
+    expect(await root.memory.readFile('global', 'preferences.md')).toContain('- Prefers Chinese')
+    // Workspace memory needs no such request.
+    root.emit('agent/turn-start', { input: { text: 'We always use pnpm' }, messages: [], injected: new Map() })
+    const workspace = await registry.execute('memory', { command: 'write', scope: 'workspace', path: 'conventions.md', description: 'Read before running commands', content: '- Use pnpm' })
+    expect(workspace.ok).toBe(true)
+  } finally {
+    await session.close()
+    await root.fiber.dispose()
+  }
+})
+
+it('lets a subagent read memory but not write it', async () => {
+  const { root, session } = await setup()
+  try {
+    await root.plugin(agents)
+    await root.memory.writeFile('project', 'conventions.md', { description: 'Read before running commands', body: '- Use pnpm' }, { author: 'agent' })
+    const llm: LLMAdapter = { async complete() { return { content: 'done', finishReason: 'stop' } } }
+    const child = await root.get('agents').create({ id: 'child', file: join(directories[0]!, 'child.jsonl'), llm, subagentMode: 'spawn', manualStreaming: true })
+    try {
+      const registry = root.get('tools') as ToolsService
+      const read = await registry.execute('memory', { command: 'read', scope: 'workspace', path: 'conventions.md' }, { agentId: 'child' })
+      expect(read.ok).toBe(true)
+      const write = await registry.execute('memory', { command: 'edit', scope: 'workspace', path: 'conventions.md', old_text: 'pnpm', new_text: 'npm' }, { agentId: 'child' })
+      expect(write.ok).toBe(false)
+      expect(await root.memory.readFile('project', 'conventions.md')).toContain('- Use pnpm')
+    } finally {
+      await child.dispose()
+    }
+  } finally {
+    await session.close()
+    await root.fiber.dispose()
+  }
+})
+
+it('puts each core in full and one index line per topic file in the frame', async () => {
+  const { root, session } = await setup()
+  try {
+    await root.memory.writeProject('- TypeScript strict')
+    await root.memory.writeFile('project', 'decisions/auth.md', { description: 'Read when touching token storage', body: '- Tokens live in Postgres' }, { author: 'agent' })
+    const frame = await memoryFrame(root.memory)
+    expect(frame).toContain('<core>\n- TypeScript strict\n</core>')
+    expect(frame).toContain('- decisions/auth.md: Read when touching token storage')
+    // Bodies stay out of the frame; the model opens them with the tool.
+    expect(frame).not.toContain('Tokens live in Postgres')
+    expect(frame).not.toContain('<user-memory>')
+  } finally {
+    await session.close()
+    await root.fiber.dispose()
+  }
+})
+
+it('caps the index and points at the rest', async () => {
+  const { root, session } = await setup()
+  try {
+    for (let index = 0; index < MEMORY_INDEX_LINES + 3; index += 1) {
+      await root.memory.writeFile('project', `topic-${String(index).padStart(3, '0')}.md`, { description: `Topic ${index}`, body: '- fact' }, { author: 'agent' })
+    }
+    const frame = await memoryFrame(root.memory)
+    expect(frame.split('\n').filter(line => /^- topic-/.test(line))).toHaveLength(MEMORY_INDEX_LINES)
+    expect(frame).toContain('(3 more: memory list)')
+  } finally {
+    await session.close()
+    await root.fiber.dispose()
+  }
+})
+
+it('keeps the frame byte for byte when the agent writes memory mid-session', async () => {
+  const { root, session } = await setup()
+  try {
+    await root.memory.writeProject('- Use pnpm')
+    const requests: string[] = []
+    let step = 0
+    const llm: LLMAdapter = { async complete(messages) {
+      requests.push(messages[0]!.content)
+      step += 1
+      return step === 1
+        ? { content: '', toolCalls: [{ id: 'save', name: 'memory', arguments: { command: 'write', scope: 'workspace', path: 'decisions.md', description: 'Read when touching auth', content: '- Tokens in Postgres' } }], finishReason: 'tool_calls' }
+        : { content: 'saved', finishReason: 'stop' }
+    } }
+    root.provide('session', session)
+    await root.plugin(agent, { session, llm })
+    await (root.get('agent') as AgentService).run({ text: 'We decided tokens live in Postgres' })
+    expect(requests).toHaveLength(2)
+    expect(requests[1]).toBe(requests[0])
+    expect(await root.memory.readFile('project', 'decisions.md')).toContain('- Tokens in Postgres')
   } finally {
     await session.close()
     await root.fiber.dispose()
