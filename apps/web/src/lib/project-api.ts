@@ -15,6 +15,7 @@ import type {
   RoutineSchedule,
   ThreadDetail,
   ThreadRecord,
+  UserDecision,
 } from './project-types'
 
 async function call<T>(path: string, workspace: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
@@ -102,6 +103,8 @@ export const projectApi = {
     }),
   approve: (workspace: string, id: string, approvalId: string, allow: boolean) =>
     call<{ accepted: boolean }>(`${base(id)}/approvals/${approvalId}`, workspace, { method: 'POST', body: { allow } }),
+  answerDecision: (workspace: string, id: string, decisionId: string, choice: number) =>
+    call<{ decision: UserDecision }>(`${base(id)}/decisions/${decisionId}`, workspace, { method: 'POST', body: { choice } }),
 
   addMemory: (workspace: string, id: string, text: string, tags?: string[]) =>
     call<{ record: MemoryFact }>(`${base(id)}/memory`, workspace, { method: 'POST', body: { text, ...(tags?.length ? { tags } : {}) } }),

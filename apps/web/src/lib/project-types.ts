@@ -39,8 +39,9 @@ export interface ProjectPullRequest {
   state: PullRequestState
 }
 
-/** Threads waiting on the user (or blocked), failed, and working now. */
+/** Open decision cards waiting on the user, failed threads, and threads working now. */
 export interface ProjectThreadSummary {
+  /** Open decision cards (older servers counted waiting or blocked threads). */
   waiting: number
   failed: number
   working: number
@@ -234,6 +235,23 @@ export interface ProjectSnapshot {
   routines?: RoutineFact[]
   /** Older servers omit reactions. */
   reactions?: BoxReaction[]
+  /** Decisions waiting on the user; older servers omit this field. */
+  decisions?: UserDecision[]
+}
+
+/** A decision only the user can make, shown as a card until answered (`@tnega/attention`). */
+export interface UserDecision {
+  id: string
+  askedBy: string
+  threadId?: string
+  question: string
+  options: { label: string; consequence: string }[]
+  recommended: number
+  reason?: string
+  state: 'open' | 'answered' | 'withdrawn'
+  choice?: number
+  createdAt: number
+  closedAt?: number
 }
 
 export interface ThreadDetail {

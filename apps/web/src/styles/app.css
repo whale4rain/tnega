@@ -4470,6 +4470,146 @@ input[type="radio"]:focus-visible {
   font-size: var(--text-sm);
 }
 
+/* A decision the coordinator put to the user: the question, then each option as a row that is the button. */
+.decision-thread {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-md);
+  font-weight: 500;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.decision-thread:hover {
+  color: var(--text);
+}
+
+.decision-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.decision-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
+}
+
+.decision-option:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.decision-option:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.decision-option:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.decision-option.recommended {
+  border-color: var(--border-strong);
+}
+
+.decision-option-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.decision-option-label {
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.decision-option-tag {
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+
+.decision-option-consequence {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+
+.decision-reason {
+  margin: 10px 0 0;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .decision-option { transition: none; }
+}
+
+/* "While you were away": the results that came in during an absence, once, as plain rows. */
+.away-digest {
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.away-digest-body {
+  min-width: 0;
+}
+
+.away-digest-list {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.away-digest-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.away-digest-thread {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.away-digest-thread:hover {
+  text-decoration: underline;
+}
+
+.away-digest-thread:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
 /* The plan: a white card with its title and count, one hatched bar, then the steps with their marks. */
 .plan-panel {
   padding: 12px 16px 14px;
