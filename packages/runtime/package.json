@@ -42,6 +42,7 @@
     "@tnega/machine-e2b": "workspace:*",
     "@tnega/machine-gvisor": "workspace:*",
     "@tnega/machine-pool": "workspace:*",
+    "@tnega/memory": "workspace:*",
     "@tnega/memory-local": "workspace:*",
     "@tnega/mtls": "workspace:*",
     "@tnega/owner-guard": "workspace:*",

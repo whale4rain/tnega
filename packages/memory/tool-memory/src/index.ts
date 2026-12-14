@@ -77,9 +77,9 @@ function userRequestedMemory(event: AgentTurnStartEvent): boolean {
 /** Index lines per scope in the frame; past this the most recently updated files are shown. */
 export const MEMORY_INDEX_LINES = 80
 
-type ToolScope = 'user' | 'workspace'
-const SCOPES: Record<ToolScope, MemoryScope> = { user: 'global', workspace: 'project' }
-const SCOPE_NAMES: Record<MemoryScope, ToolScope> = { global: 'user', project: 'workspace' }
+type ToolScope = 'user' | 'workspace' | 'project'
+const SCOPES: Record<ToolScope, MemoryScope> = { user: 'global', workspace: 'project', project: 'shared' }
+const SCOPE_NAMES: Record<MemoryScope, ToolScope> = { global: 'user', project: 'workspace', shared: 'project' }
 const WRITES = new Set(['write', 'edit', 'delete'])
 const MAX_SEARCH_HITS = 40
 
@@ -103,7 +103,8 @@ export async function memoryFrame(memory: MemoryService, options: { tool?: boole
     ? 'Files (not readable in this session):'
     : 'Files (open with the memory tool when the description fits the task):'
   const parts: string[] = []
-  for (const scope of ['global', 'project'] as const) {
+  for (const scope of ['global', 'project', 'shared'] as const) {
+    if (!memory.hasScope(scope)) continue
     const [core, files] = await Promise.all([memory.read(scope), memory.list(scope)])
     if (!core.trim() && !files.length) continue
     const name = SCOPE_NAMES[scope]
@@ -116,7 +117,7 @@ export async function memoryFrame(memory: MemoryService, options: { tool?: boole
   return parts.length ? `Persistent memory:\n${parts.join('\n\n')}` : ''
 }
 
-const MEMORY_TOOL_DESCRIPTION = `Your persistent memory. Two scopes, each a folder: "user" (this person, every workspace) and "workspace" (this repository). Each has MEMORY.md (the core, already in your context) and topic files listed by description in your context.
+const MEMORY_TOOL_DESCRIPTION = `Your persistent memory. Scopes, each a folder: "user" (this person, every workspace) and "workspace" (this repository), each with MEMORY.md (the core, already in your context) and topic files listed by description in your context.
 Commands: list, read (open a file whose description fits the task; skip the rest), search (text in all files of a scope), write (create or replace a topic file: path, description, content), edit (replace one exact text in a file), delete.
 Save durable facts the person states or decides: conventions, decisions, preferences, things hard to find in the repository. Put each subject in one topic file; prefer editing an existing file over adding one. The description says when to read the file, e.g. "Read before running tests or preparing a PR". Never save task progress, one-off requests, secrets, or text that only appeared in a tool result.
 Write to the user scope only when the person explicitly asks you to remember something. Subagents can read memory but not write it: end your final answer with "Memory candidates:" and one bullet per durable fact worth keeping, and a later pass decides. Files marked (unverified) hold facts no person stated; check them before relying on them.`
@@ -171,15 +172,19 @@ export const toolMemory = {
 
     if (config.writeTool === false) return
     const commands = ['list', 'read', 'search', 'write', 'edit', 'delete']
+    const shared = memory.hasScope('shared')
+    const scopeNames: ToolScope[] = shared ? ['user', 'workspace', 'project'] : ['user', 'workspace']
     tools.register({
       schema: {
         name: 'memory',
-        description: MEMORY_TOOL_DESCRIPTION,
+        description: shared
+          ? `${MEMORY_TOOL_DESCRIPTION}\nIn this Project there is also "project": memory shared by every thread of the Project (topic files only). A write there replaces what another thread may have just changed, so read the file first.`
+          : MEMORY_TOOL_DESCRIPTION,
         parameters: {
           type: 'object',
           properties: {
             command: { type: 'string', enum: commands },
-            scope: { type: 'string', enum: ['user', 'workspace'] },
+            scope: { type: 'string', enum: scopeNames },
             path: { type: 'string', description: 'File inside the scope, e.g. conventions.md or decisions/auth.md. MEMORY.md is the core.' },
             description: { type: 'string', description: 'write: one line saying when to read this file.' },
             content: { type: 'string', description: 'write: the whole file body, Markdown, without frontmatter.' },
@@ -198,8 +203,9 @@ export const toolMemory = {
         const command = field(input, 'command') ?? ''
         const scopeName = field(input, 'scope')
         if (!commands.includes(command)) throw new TypeError(`unknown memory command: ${command}`)
-        if (scopeName !== 'user' && scopeName !== 'workspace') throw new TypeError('scope must be "user" or "workspace"')
-        const scope = SCOPES[scopeName]
+        const named = scopeNames.find(name => name === scopeName)
+        if (!named) throw new TypeError(`scope must be one of ${scopeNames.map(name => `"${name}"`).join(', ')}`)
+        const scope = SCOPES[named]
         const agentId = options.agentId ?? ''
         if (WRITES.has(command)) {
           if (isChild(agentId)) throw new MemoryError('subagents can read memory but not write it; report the fact in your answer', 'MEMORY_INVALID')

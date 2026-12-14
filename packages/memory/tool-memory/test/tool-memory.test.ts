@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { agent, agents, systemPrompt, type AgentService, type LLMAdapter } from '@tnega/agent'
 import { Context } from '@tnega/core'
-import { applyMemoryOps } from '@tnega/memory'
+import { applyMemoryOps, type MemoryFolder } from '@tnega/memory'
 import { memoryLocal } from '@tnega/memory-local'
 import { SessionLog } from '@tnega/session'
 import { tools, type ToolsService } from '@tnega/tools'
@@ -295,6 +295,54 @@ it('keeps an existing durable frame and leaves memory to the next compaction', a
       .toEqual(['Coding persona', 'go', 'done'])
   } finally {
     await session.close()
+    await root.fiber.dispose()
+  }
+})
+
+function sharedFolder(): MemoryFolder & { files: Map<string, string> } {
+  const files = new Map<string, string>()
+  return {
+    files,
+    async list() { return [...files].map(([path, body]) => ({ path, description: `About ${path}`, size: body.length })) },
+    async readFile(path) { return files.get(path) },
+    async writeFile(path, topic) { files.set(path, topic.body) },
+    async editFile() {},
+    async deleteFile(path) { files.delete(path) },
+    async history() { return [] },
+    async previousVersion() { return undefined },
+    async restore() {},
+  }
+}
+
+it('offers a Project scope only when the provider has a shared folder', async () => {
+  const { root, session } = await setup()
+  const cwd = await mkdtemp(join(tmpdir(), 'tnega-tool-memory-shared-'))
+  directories.push(cwd)
+  const project = new Context()
+  const folder = sharedFolder()
+  folder.files.set('release.md', 'Tags are pushed by the user.')
+  try {
+    await project.plugin(tools)
+    await project.plugin(systemPrompt)
+    await project.plugin(memoryLocal, { cwd, globalFile: join(cwd, 'global.md'), shared: folder })
+    await project.plugin(toolMemory)
+    const scopeEnum = (registry: ToolsService): unknown => {
+      const properties = registry.list().find(definition => definition.schema.name === 'memory')?.schema.parameters?.properties
+      return properties && typeof properties === 'object' ? Reflect.get(Reflect.get(properties, 'scope') ?? {}, 'enum') : undefined
+    }
+    expect(scopeEnum(root.get('tools'))).toEqual(['user', 'workspace'])
+    const registry: ToolsService = project.get('tools')
+    expect(scopeEnum(registry)).toEqual(['user', 'workspace', 'project'])
+    const text = (await project.get('systemPrompt').assemble()).text
+    expect(text).toContain('<project-memory>')
+    expect(text).toContain('- release.md: About release.md')
+    project.emit('agent/turn-start', { input: { text: 'Note the plan' }, messages: [], injected: new Map() })
+    const saved = await registry.execute('memory', { command: 'write', scope: 'project', path: 'plan.md', description: 'The plan', content: 'Ship M3.' })
+    expect(saved.ok).toBe(true)
+    expect(folder.files.get('plan.md')).toBe('Ship M3.')
+  } finally {
+    await session.close()
+    await project.fiber.dispose()
     await root.fiber.dispose()
   }
 })

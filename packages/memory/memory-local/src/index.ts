@@ -18,9 +18,12 @@ import {
   MAX_MEMORY_CANDIDATES,
   type MemoryCandidate,
   type MemoryFileInfo,
+  type MemoryFolder,
   type MemoryHistoryEntry,
   type MemoryScope,
   type MemoryWriteOptions,
+  looksLikeSecret,
+  rejectMemorySecrets,
 } from '@tnega/memory'
 
 export interface LocalMemoryConfig {
@@ -29,6 +32,8 @@ export interface LocalMemoryConfig {
   globalFile?: string
   /** Today's date for the `updated` stamp; a test seam. */
   today?: () => string
+  /** The `shared` scope (a Project's memory), served from elsewhere. */
+  shared?: MemoryFolder
 }
 
 const HISTORY = '.history.jsonl'
@@ -40,8 +45,6 @@ const HISTORY_KEEP_ENTRIES = 600
 /** Contents kept per file after a trim; older changes stay listed but cannot be restored. */
 const HISTORY_VERSIONS_PER_FILE = 20
 /** Text that is almost certainly a credential; memory must never hold one. */
-const SECRET = /(?:\bsk-[A-Za-z0-9_-]{20,}|\bgh[pousr]_[A-Za-z0-9]{30,}|\bAKIA[0-9A-Z]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bxox[abposr]-[A-Za-z0-9-]{10,})/
-
 function hash(text: string | undefined): string | null {
   return text === undefined ? null : createHash('sha256').update(text).digest('hex').slice(0, 12)
 }
@@ -52,9 +55,7 @@ function localDate(): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 }
 
-function rejectSecrets(text: string): void {
-  if (SECRET.test(text)) throw new MemoryError('this looks like a credential; memory never stores secrets', 'MEMORY_INVALID')
-}
+const rejectSecrets = rejectMemorySecrets
 
 function isHistoryEntry(value: unknown): value is MemoryHistoryEntry {
   return typeof value === 'object' && value !== null
@@ -131,12 +132,23 @@ export class LocalMemoryService extends MemoryService {
   private readonly globalFile: string
   private readonly projectFile: string
   private readonly today: () => string
+  private readonly shared: MemoryFolder | undefined
 
   constructor(ctx: Context, config: LocalMemoryConfig = {}) {
     super(ctx)
+    this.shared = config.shared
     this.globalFile = resolve(config.globalFile ?? join(resolveTnegaHome(), 'MEMORY.md'))
     this.projectFile = resolve(config.cwd ?? process.cwd(), '.tnega', 'MEMORY.md')
     this.today = config.today ?? localDate
+  }
+
+  override hasScope(scope: MemoryScope): boolean {
+    return scope === 'global' || scope === 'project' || (scope === 'shared' && this.shared !== undefined)
+  }
+
+  private sharedFolder(): MemoryFolder {
+    if (!this.shared) throw new MemoryError('there is no Project memory here', 'MEMORY_INVALID')
+    return this.shared
   }
 
   private coreFile(scope: MemoryScope): string {
@@ -254,6 +266,7 @@ export class LocalMemoryService extends MemoryService {
   }
 
   override async list(scope: MemoryScope): Promise<MemoryFileInfo[]> {
+    if (scope === 'shared') return this.sharedFolder().list()
     const folder = this.folder(scope)
     const paths = (await this.walk(folder, '', 1)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
     const files: MemoryFileInfo[] = []
@@ -273,6 +286,7 @@ export class LocalMemoryService extends MemoryService {
   }
 
   override async readFile(scope: MemoryScope, path: string): Promise<string | undefined> {
+    if (scope === 'shared') return this.sharedFolder().readFile(path)
     const normalized = normalizeMemoryPath(path)
     if (normalized === MEMORY_CORE) return this.read(scope)
     return this.readOptional(this.topicFile(scope, normalized))
@@ -297,6 +311,7 @@ export class LocalMemoryService extends MemoryService {
   }
 
   override async writeFile(scope: MemoryScope, path: string, topic: { description?: string; body: string }, options: MemoryWriteOptions): Promise<void> {
+    if (scope === 'shared') return this.sharedFolder().writeFile(path, topic, options)
     const normalized = normalizeMemoryPath(path)
     if (typeof topic.body !== 'string') throw new MemoryError('memory content must be a string', 'MEMORY_INVALID')
     if (normalized === MEMORY_CORE) return this.writeCore(scope, topic.body, options, 'write')
@@ -322,6 +337,7 @@ export class LocalMemoryService extends MemoryService {
   }
 
   override async editFile(scope: MemoryScope, path: string, oldText: string, newText: string, options: MemoryWriteOptions): Promise<void> {
+    if (scope === 'shared') return this.sharedFolder().editFile(path, oldText, newText, options)
     const normalized = normalizeMemoryPath(path)
     if (typeof oldText !== 'string' || !oldText) throw new MemoryError('the text to replace is empty', 'MEMORY_INVALID')
     if (typeof newText !== 'string') throw new MemoryError('the replacement must be a string', 'MEMORY_INVALID')
@@ -344,6 +360,7 @@ export class LocalMemoryService extends MemoryService {
   }
 
   override async deleteFile(scope: MemoryScope, path: string, options: MemoryWriteOptions): Promise<void> {
+    if (scope === 'shared') return this.sharedFolder().deleteFile(path, options)
     const normalized = normalizeMemoryPath(path)
     if (normalized === MEMORY_CORE) throw new MemoryError(`${MEMORY_CORE} cannot be deleted; write it empty instead`, 'MEMORY_INVALID')
     const file = this.topicFile(scope, normalized)
@@ -360,6 +377,7 @@ export class LocalMemoryService extends MemoryService {
   }
 
   override async history(scope: MemoryScope, limit = 50, path?: string): Promise<MemoryHistoryEntry[]> {
+    if (scope === 'shared') return this.sharedFolder().history(limit, path)
     const normalized = path === undefined ? undefined : normalizeMemoryPath(path)
     return (await this.historyLines(scope))
       .filter(line => normalized === undefined || line.entry.path === normalized)
@@ -368,11 +386,13 @@ export class LocalMemoryService extends MemoryService {
   }
 
   override async previousVersion(scope: MemoryScope, path: string, at: string): Promise<string | null | undefined> {
+    if (scope === 'shared') return this.sharedFolder().previousVersion(path, at)
     const normalized = normalizeMemoryPath(path)
     return (await this.historyLines(scope)).find(line => line.entry.path === normalized && line.entry.at === at)?.previous
   }
 
   override async restore(scope: MemoryScope, path: string, at: string, options: MemoryWriteOptions): Promise<void> {
+    if (scope === 'shared') return this.sharedFolder().restore(path, at, options)
     const normalized = normalizeMemoryPath(path)
     const previous = await this.previousVersion(scope, normalized, at)
     if (previous === undefined) throw new MemoryError(`no restorable change of ${normalized} at ${at}`, 'MEMORY_NOT_FOUND')
@@ -425,7 +445,8 @@ export class LocalMemoryService extends MemoryService {
   }
 
   override addCandidates(scope: MemoryScope, from: string, texts: readonly string[]): Promise<void> {
-    const fresh = [...new Set(texts.map(text => text.replace(/\s+/g, ' ').trim()))].filter(text => text && text.length <= 1_000 && !SECRET.test(text))
+    if (scope === 'shared') return Promise.reject(new MemoryError('candidates are queued in the workspace scope', 'MEMORY_INVALID'))
+    const fresh = [...new Set(texts.map(text => text.replace(/\s+/g, ' ').trim()))].filter(text => text && text.length <= 1_000 && !looksLikeSecret(text))
     if (!fresh.length) return Promise.resolve()
     const file = join(this.folder(scope), CANDIDATES)
     return exclusive(file, async () => {
@@ -438,10 +459,12 @@ export class LocalMemoryService extends MemoryService {
   }
 
   override candidates(scope: MemoryScope): Promise<MemoryCandidate[]> {
+    if (scope === 'shared') return Promise.resolve([])
     return this.readCandidates(scope)
   }
 
   override clearCandidates(scope: MemoryScope, ids: readonly string[]): Promise<void> {
+    if (scope === 'shared') return Promise.resolve()
     if (!ids.length) return Promise.resolve()
     const drop = new Set(ids)
     const file = join(this.folder(scope), CANDIDATES)
@@ -451,6 +474,8 @@ export class LocalMemoryService extends MemoryService {
   }
 
   override read(scope: MemoryScope): Promise<string> {
+    // A Project's shared memory has topic files only.
+    if (scope === 'shared') return Promise.resolve('')
     if (scope !== 'global' && scope !== 'project') {
       throw new MemoryError(`invalid memory scope: ${String(scope)}`, 'MEMORY_INVALID')
     }

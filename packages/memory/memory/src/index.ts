@@ -6,7 +6,12 @@ declare module '@tnega/core' {
   }
 }
 
-export type MemoryScope = 'global' | 'project'
+/**
+ * `global`: the person, every workspace. `project`: this workspace.
+ * `shared`: a tnega Project's memory, shared by its threads; only where the
+ * composition gives the provider a folder for it (see `MemoryFolder`).
+ */
+export type MemoryScope = 'global' | 'project' | 'shared'
 
 export const MAX_GLOBAL_MEMORY_CHARS = 4_000
 export const MAX_PROJECT_MEMORY_CHARS = 4_000
@@ -104,6 +109,18 @@ export function parseMemoryFile(text: string): MemoryTopic {
   }
 }
 
+const SECRET = /(?:\bsk-[A-Za-z0-9_-]{20,}|\bgh[pousr]_[A-Za-z0-9]{30,}|\bAKIA[0-9A-Z]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bxox[abposr]-[A-Za-z0-9-]{10,})/
+
+/** Whether text looks like a credential. */
+export function looksLikeSecret(text: string): boolean {
+  return SECRET.test(text)
+}
+
+/** Refuse text that looks like a credential: memory never stores secrets. */
+export function rejectMemorySecrets(text: string): void {
+  if (looksLikeSecret(text)) throw new MemoryError('this looks like a credential; memory never stores secrets', 'MEMORY_INVALID')
+}
+
 /** The text a provider stores for a topic file: frontmatter it owns, then the body. */
 export function formatMemoryFile(topic: MemoryTopic): string {
   const lines = ['---', `description: ${topic.description}`]
@@ -129,7 +146,7 @@ export function normalizeMemoryPath(path: string): string {
     if (!segment || segment === '.' || segment === '..' || segment.startsWith('.')) {
       throw new MemoryError(`invalid memory path: ${path}`, 'MEMORY_INVALID')
     }
-    if (!/^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u.test(segment)) throw new MemoryError(`invalid memory path: ${path}`, 'MEMORY_INVALID')
+    if (!/^[\p{L}\p{N}][\p{L}\p{N} ._+-]*$/u.test(segment)) throw new MemoryError(`invalid memory path: ${path}`, 'MEMORY_INVALID')
   }
   if (!trimmed.toLowerCase().endsWith('.md')) throw new MemoryError(`memory files end in .md: ${path}`, 'MEMORY_INVALID')
   return segments.join('/')
@@ -144,6 +161,22 @@ export function normalizeMemoryDescription(description: unknown): string {
 }
 
 /**
+ * A memory folder kept somewhere else than the provider's own storage, such
+ * as a Project's shared records. It has topic files only, no core. The
+ * composition hands one to a provider; the provider serves it as `shared`.
+ */
+export interface MemoryFolder {
+  list(): Promise<MemoryFileInfo[]>
+  readFile(path: string): Promise<string | undefined>
+  writeFile(path: string, topic: { description?: string; body: string }, options: MemoryWriteOptions): Promise<void>
+  editFile(path: string, oldText: string, newText: string, options: MemoryWriteOptions): Promise<void>
+  deleteFile(path: string, options: MemoryWriteOptions): Promise<void>
+  history(limit?: number, path?: string): Promise<MemoryHistoryEntry[]>
+  previousVersion(path: string, at: string): Promise<string | null | undefined>
+  restore(path: string, at: string, options: MemoryWriteOptions): Promise<void>
+}
+
+/**
  * Persistent memory. Each scope is a folder: a core file (`MEMORY.md`, always
  * loaded) and topic files the agent reads on demand. The provider owns paths,
  * size limits, atomic writes, frontmatter stamps and the change history.
@@ -153,7 +186,10 @@ export abstract class MemoryService extends Service {
     super(ctx, 'memory')
   }
 
-  /** The core file of a scope. */
+  /** Whether this provider serves a scope here; `shared` only inside a Project. */
+  abstract hasScope(scope: MemoryScope): boolean
+
+  /** The core file of a scope (`shared` has none and reads empty). */
   abstract read(scope: MemoryScope): Promise<string>
 
   /** Called only in response to an explicit user request to remember something. */

@@ -1559,6 +1559,22 @@ importers:
         specifier: workspace:*
         version: link:../../core
 
+  packages/memory/memory-blackboard:
+    dependencies:
+      '@tnega/blackboard':
+        specifier: workspace:*
+        version: link:../../project/blackboard
+      '@tnega/memory':
+        specifier: workspace:*
+        version: link:../memory
+    devDependencies:
+      '@tnega/blackboard-local':
+        specifier: workspace:*
+        version: link:../../project/blackboard-local
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+
   packages/memory/memory-dream:
     dependencies:
       '@tnega/agent':
@@ -1861,6 +1877,9 @@ importers:
       '@tnega/loop-guard':
         specifier: workspace:*
         version: link:../../loop/loop-guard
+      '@tnega/memory-blackboard':
+        specifier: workspace:*
+        version: link:../../memory/memory-blackboard
       '@tnega/project':
         specifier: workspace:*
         version: link:../project
@@ -2365,6 +2384,9 @@ importers:
       '@tnega/machine-pool':
         specifier: workspace:*
         version: link:../machine/machine-pool
+      '@tnega/memory':
+        specifier: workspace:*
+        version: link:../memory/memory
       '@tnega/memory-local':
         specifier: workspace:*
         version: link:../memory/memory-local
