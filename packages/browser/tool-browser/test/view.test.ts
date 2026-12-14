@@ -58,6 +58,16 @@ describe('pageView', () => {
     expect(added.text).not.toContain('No change')
   })
 
+  it('drops text inside a named element that only repeats its name, and a field\'s repeated label', () => {
+    const view = pageView(tree([
+      node('link', { name: 'Mount Rainier Stratovolcano in Washington', ref: 'e1' }, [node('generic', {}, ['Mount Rainier']), node('generic', {}, ['Stratovolcano in Washington'])]),
+      node('combobox', { name: 'Search Wikipedia', ref: 'e2' }, ['Search Wikipedia Mount Rainier']),
+      node('radio', { name: 'Small', ref: 'e3', checked: true }), node('generic', { text: 'Small' }),
+    ]), undefined)
+    expect(view.text).toContain('Page:\n[e1] link "Mount Rainier Stratovolcano in Washington"\n[e2] combobox "Search Wikipedia" value="Mount Rainier"\n[e3] radio "Small" [checked]')
+    expect(view.text).not.toContain('[checked]\nSmall')
+  })
+
   it('cuts a large page to the viewport and gives an outline on a new page only', () => {
     const first = pageView(longPage(), undefined)
     expect(first.text).toContain('Viewport: y 0–600 of 24100 px; more below. browser_find searches the whole page.')
@@ -107,6 +117,13 @@ describe('findText', () => {
     const page = longPage()
     expect(findText(page, 'load more', 10)).toContain('[more] button (below the viewport): Load more')
     expect(findText(page, 'nowhere to be found', 10)).toBe('No match for "nowhere to be found" on https://example.test/.')
+  })
+
+  it('points at a small link deep in a table, not the table around it', () => {
+    const rows = Array.from({ length: 5 }, (_, index) => node('row', {}, [node('cell', {}, [`Story ${index} with a title long enough to matter, posted an hour ago by someone`])]))
+    const page = tree([node('table', { ref: 't' }, [node('rowgroup', { ref: 'g' }, [...rows, node('row', {}, [node('cell', {}, [node('link', { name: 'More', ref: 'm' }, ['More'])])])])])])
+    expect(findText(page, 'more', 10)).toContain('1 match for "more".')
+    expect(findText(page, 'more', 10)).toContain('[m] link: More')
   })
 
   it('limits the matches it lists', () => {

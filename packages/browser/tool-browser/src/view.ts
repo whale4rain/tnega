@@ -54,9 +54,19 @@ function meaningful(text: string): boolean {
   return /[\p{L}\p{N}]/u.test(text)
 }
 
+/** What a field holds when the page gives no value: its text, without the label or placeholder it repeats. */
+function fieldText(node: BrowserTreeNode): string | undefined {
+  if (!FIELDS.has(node.role) || !node.children.every(item => typeof item === 'string')) return undefined
+  let typed = flat(node)
+  for (const label of [node.name, node.placeholder]) {
+    if (label && typed.startsWith(label)) typed = typed.slice(label.length).trim()
+  }
+  return typed
+}
+
 function flags(node: BrowserTreeNode): string {
   const out: string[] = []
-  const typed = node.value ?? (FIELDS.has(node.role) && node.children.every(item => typeof item === 'string') ? flat(node) : undefined)
+  const typed = node.value ?? fieldText(node)
   if (node.level !== undefined && node.role === 'heading') out.push(`[level=${node.level}]`)
   if (node.checked === true) out.push('[checked]')
   else if (node.checked === 'mixed') out.push('[checked=mixed]')
@@ -86,11 +96,17 @@ interface RenderOptions {
   urls?: boolean
 }
 
+/** Whether `value` is just the name of the row before it, as a radio's label or a button's caption often is. */
+function repeatsLast(out: readonly Line[], value: string): boolean {
+  const last = out[out.length - 1]
+  return last !== undefined && last.text.includes(` ${JSON.stringify(value.replace(/\s+/gu, ' ').trim())}`)
+}
+
 function render(children: readonly BrowserTreeChild[], options: RenderOptions, depth: number, out: Line[]): void {
   const lineChars = options.lineChars ?? Number.POSITIVE_INFINITY
   for (const child of children) {
     if (typeof child === 'string') {
-      if (meaningful(child)) out.push({ text: clip(child, lineChars), depth })
+      if (meaningful(child) && !repeatsLast(out, child)) out.push({ text: clip(child, lineChars), depth })
       continue
     }
     if (options.viewportHeight !== undefined && offscreen(child, options.viewportHeight)) continue
@@ -109,13 +125,25 @@ function render(children: readonly BrowserTreeChild[], options: RenderOptions, d
     }
     // A field's text is its value, already on its line; a native select's options stay listed.
     if (FIELDS.has(child.role) && !child.children.some(item => typeof item !== 'string')) continue
-    if (child.text !== undefined && meaningful(child.text) && child.text.trim() !== name) {
+    if (child.text !== undefined && meaningful(child.text) && child.text.trim() !== name && (shown || !repeatsLast(out, child.text))) {
       out.push({ text: clip(child.text, lineChars), depth: inner })
     }
     // A named node whose only content is its own name says nothing more below.
     const texts = child.children.filter((item): item is string => typeof item === 'string')
     if (shown && name && texts.length === child.children.length && texts.join(' ').replace(/\s+/gu, ' ').trim() === name) continue
-    render(child.children, options, inner, out)
+    if (!shown || !name) {
+      render(child.children, options, inner, out)
+      continue
+    }
+    // Text inside a named element that only repeats its name (a link's title and
+    // subtitle, a button's label) says nothing new.
+    const below: Line[] = []
+    render(child.children, options, inner, below)
+    const squashedName = squash(name)
+    for (const row of below) {
+      if (row.ref === undefined && row.level === undefined && squashedName.includes(squash(row.text))) continue
+      out.push(row)
+    }
   }
 }
 
@@ -238,15 +266,38 @@ function squash(value: string): string {
 /** Below this length a block is too small to show its context; a match goes one level up. */
 const BLOCK_MIN_CHARS = 80
 
-function collect(children: readonly BrowserTreeChild[], query: string, out: BrowserTreeNode[]): void {
+/** A match worth pointing at on its own: something to act on, a heading, or a block with some context. */
+function standsAlone(node: BrowserTreeNode): boolean {
+  return INTERACTIVE.has(node.role) || BLOCKS.has(node.role) || flat(node).length >= BLOCK_MIN_CHARS
+}
+
+/** Roles that read as a unit, however short: a paragraph, a list item, a table cell. */
+const BLOCKS: ReadonlySet<string> = new Set([
+  'heading', 'paragraph', 'listitem', 'term', 'definition', 'cell', 'columnheader', 'rowheader', 'row',
+  'blockquote', 'caption', 'figure', 'article', 'alert', 'status', 'dialog', 'img',
+])
+
+/**
+ * The smallest nodes that contain `query` and stand alone. A tiny match (a
+ * word in a code span) is reported as the nearest enclosing block instead.
+ * Returns whether anything under `children` was reported.
+ */
+function collect(children: readonly BrowserTreeChild[], query: string, out: BrowserTreeNode[]): boolean {
+  let reported = false
   for (const child of children) {
-    if (typeof child === 'string') continue
-    if (!squash(flat(child)).includes(query)) continue
-    const deeper = child.children.some(item => typeof item !== 'string' && squash(flat(item)).includes(query)
-      && (INTERACTIVE.has(item.role) || item.role === 'heading' || flat(item).length >= BLOCK_MIN_CHARS))
-    if (deeper) collect(child.children, query, out)
-    else out.push(child)
+    if (typeof child === 'string' || !squash(flat(child)).includes(query)) continue
+    if (collect(child.children, query, out) || standsAlone(child)) {
+      if (out.length === 0 || !reportedUnder(child, out)) out.push(child)
+      reported = true
+    }
   }
+  return reported
+}
+
+/** Whether a match inside `node` was already reported, so `node` itself need not be. */
+function reportedUnder(node: BrowserTreeNode, out: readonly BrowserTreeNode[]): boolean {
+  const inside = (item: BrowserTreeChild): boolean => typeof item !== 'string' && (out.includes(item) || item.children.some(inside))
+  return node.children.some(inside)
 }
 
 /** Show the part of `value` around the first place `query` matches, ignoring case and spacing. */
@@ -272,7 +323,11 @@ export function findText(tree: BrowserTree, query: string, limit: number): strin
   const wanted = squash(query)
   if (!wanted) return 'Give some text to search for.'
   const found: BrowserTreeNode[] = []
-  collect(tree.nodes, wanted, found)
+  // Top-level text outside any block still counts: report its own node.
+  for (const child of tree.nodes) {
+    if (typeof child === 'string' || !squash(flat(child)).includes(wanted)) continue
+    if (!collect([child], wanted, found)) found.push(child)
+  }
   if (!found.length) return `No match for ${JSON.stringify(query)} on ${tree.url}.`
   const rows = found.slice(0, limit).map(node => {
     const label = `${node.ref ? `[${node.ref}] ` : ''}${node.role}`
