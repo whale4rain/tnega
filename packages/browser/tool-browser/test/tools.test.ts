@@ -23,6 +23,7 @@ class CounterPage extends BrowserService {
   tabs() { return [{ id: 't1', url: 'https://example.test/', title: 'Counter', active: true }] }
 
   protected async runAction(action: BrowserAction): Promise<BrowserActionResult> {
+    if ('ref' in action && action.ref === 'gone') throw new Error('ref gone is not on the page')
     if (action.op === 'click' && action.ref === 'add') this.items += 1
     return this.page()
   }
@@ -67,6 +68,21 @@ async function mount(config: ToolBrowserConfig = {}) {
 }
 
 describe('tool-browser', () => {
+  it('runs several steps with one view at the end, and stops at the first that fails', async () => {
+    const { page, call } = await mount()
+    await call('browser_snapshot')
+    const readsBefore = page.reads
+    const done = await call('browser_steps', { steps: [{ action: 'click', ref: 'add' }, { action: 'click', ref: 'add' }, { action: 'press', key: 'Enter' }] })
+    expect(done).toContain('1. click add: done\n2. click add: done\n3. press Enter: done')
+    expect(done).toContain('+ Item 1\n+ Item 2')
+    expect(page.reads - readsBefore).toBe(1)
+
+    const failed = await call('browser_steps', { steps: [{ action: 'click', ref: 'add' }, { action: 'click', ref: 'gone' }, { action: 'click', ref: 'add' }] })
+    expect(failed).toContain('2. click gone: failed: ref gone is not on the page\nSteps 3 to 3 did not run.')
+    expect(page.items).toBe(3)
+    await expect(call('browser_steps', { steps: [{ action: 'fly' }] })).rejects.toThrow(/must be one of click/)
+  })
+
   it('answers an action with what changed, not the page again', async () => {
     const { call } = await mount()
     const first = await call('browser_click', { ref: 'add' })
