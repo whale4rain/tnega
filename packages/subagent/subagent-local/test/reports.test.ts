@@ -168,7 +168,7 @@ it('runs a profiled child on its own model with only its tools, and refuses the 
     root.get('tools').register({ schema: { name, description: name, parameters: { type: 'object', properties: {} } }, execute: () => 'ran' })
   }
   const parentLlm: LLMAdapter = { async complete() { return { content: 'parent', finishReason: 'stop' } } }
-  const seen: { system?: string; tools: string[] }[] = []
+  const seen: { system: string | undefined; tools: string[] }[] = []
   const worker: LLMAdapter = { async complete(messages, offered) {
     seen.push({ system: messages.find(message => message.role === 'system')?.content, tools: offered.map(tool => tool.schema.name) })
     return { content: 'found it', finishReason: 'stop' }
