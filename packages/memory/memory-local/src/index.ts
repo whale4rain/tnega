@@ -15,6 +15,8 @@ import {
   normalizeMemoryDescription,
   normalizeMemoryPath,
   parseMemoryFile,
+  MAX_MEMORY_CANDIDATES,
+  type MemoryCandidate,
   type MemoryFileInfo,
   type MemoryHistoryEntry,
   type MemoryScope,
@@ -30,6 +32,7 @@ export interface LocalMemoryConfig {
 }
 
 const HISTORY = '.history.jsonl'
+const CANDIDATES = '.candidates.jsonl'
 const HISTORY_READ_LIMIT = 500
 /** Text that is almost certainly a credential; memory must never hold one. */
 const SECRET = /(?:\bsk-[A-Za-z0-9_-]{20,}|\bgh[pousr]_[A-Za-z0-9]{30,}|\bAKIA[0-9A-Z]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bxox[abposr]-[A-Za-z0-9-]{10,})/
@@ -190,7 +193,13 @@ export class LocalMemoryService extends MemoryService {
       const text = await this.readOptional(join(folder, ...path.split('/')))
       if (text === undefined) continue
       const topic = parseMemoryFile(text)
-      files.push({ path, description: topic.description.replace(/\s+/g, ' ').trim(), size: text.length, ...(topic.updated ? { updated: topic.updated } : {}) })
+      files.push({
+        path,
+        description: topic.description.replace(/\s+/g, ' ').trim(),
+        size: text.length,
+        ...(topic.updated ? { updated: topic.updated } : {}),
+        ...(topic.unverified ? { unverified: true } : {}),
+      })
     }
     return files
   }
@@ -228,7 +237,7 @@ export class LocalMemoryService extends MemoryService {
     const body = parseMemoryFile(topic.body).body
     if (!body.trim()) throw new MemoryError('memory content is empty; delete the file instead', 'MEMORY_INVALID')
     rejectSecrets(`${description}\n${body}`)
-    const text = formatMemoryFile({ description, body, updated: this.today() })
+    const text = formatMemoryFile({ description, body, updated: this.today(), ...(options.unverified ? { unverified: true } : {}) })
     if (text.length > MAX_MEMORY_FILE_CHARS) {
       throw new MemoryError(`a memory file is limited to ${MAX_MEMORY_FILE_CHARS} characters; split it`, 'MEMORY_FULL')
     }
@@ -262,7 +271,8 @@ export class LocalMemoryService extends MemoryService {
     if (current === undefined) throw new MemoryError(`${normalized} does not exist`, 'MEMORY_NOT_FOUND')
     const topic = parseMemoryFile(current)
     const body = replaceOnce(topic.body)
-    await this.writeFile(scope, normalized, { description: topic.description, body }, options)
+    const unverified = options.unverified ?? topic.unverified === true
+    await this.writeFile(scope, normalized, { description: topic.description, body }, { ...options, unverified })
   }
 
   override async deleteFile(scope: MemoryScope, path: string, options: MemoryWriteOptions): Promise<void> {
@@ -293,6 +303,59 @@ export class LocalMemoryService extends MemoryService {
       } catch { /* a torn last line */ }
     }
     return entries.reverse().slice(0, Math.max(0, limit))
+  }
+
+  private async readCandidates(scope: MemoryScope): Promise<MemoryCandidate[]> {
+    const text = await this.readOptional(join(this.folder(scope), CANDIDATES))
+    if (!text) return []
+    const candidates: MemoryCandidate[] = []
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue
+      try {
+        const value: unknown = JSON.parse(line)
+        if (typeof value === 'object' && value !== null
+          && typeof Reflect.get(value, 'id') === 'string' && typeof Reflect.get(value, 'at') === 'string'
+          && typeof Reflect.get(value, 'from') === 'string' && typeof Reflect.get(value, 'text') === 'string') {
+          candidates.push({ id: String(Reflect.get(value, 'id')), at: String(Reflect.get(value, 'at')), from: String(Reflect.get(value, 'from')), text: String(Reflect.get(value, 'text')) })
+        }
+      } catch { /* a torn line */ }
+    }
+    return candidates
+  }
+
+  private async writeCandidates(scope: MemoryScope, candidates: readonly MemoryCandidate[]): Promise<void> {
+    const file = join(this.folder(scope), CANDIDATES)
+    if (!candidates.length) {
+      await rm(file, { force: true })
+      return
+    }
+    await writeAtomic(file, `${candidates.map(candidate => JSON.stringify(candidate)).join('\n')}\n`)
+  }
+
+  override addCandidates(scope: MemoryScope, from: string, texts: readonly string[]): Promise<void> {
+    const fresh = [...new Set(texts.map(text => text.replace(/\s+/g, ' ').trim()))].filter(text => text && text.length <= 1_000 && !SECRET.test(text))
+    if (!fresh.length) return Promise.resolve()
+    const file = join(this.folder(scope), CANDIDATES)
+    return exclusive(file, async () => {
+      const current = await this.readCandidates(scope)
+      const known = new Set(current.map(candidate => candidate.text))
+      const at = new Date().toISOString()
+      const next = [...current, ...fresh.filter(text => !known.has(text)).map(text => ({ id: randomUUID(), at, from, text }))]
+      await this.writeCandidates(scope, next.slice(-MAX_MEMORY_CANDIDATES))
+    })
+  }
+
+  override candidates(scope: MemoryScope): Promise<MemoryCandidate[]> {
+    return this.readCandidates(scope)
+  }
+
+  override clearCandidates(scope: MemoryScope, ids: readonly string[]): Promise<void> {
+    if (!ids.length) return Promise.resolve()
+    const drop = new Set(ids)
+    const file = join(this.folder(scope), CANDIDATES)
+    return exclusive(file, async () => {
+      await this.writeCandidates(scope, (await this.readCandidates(scope)).filter(candidate => !drop.has(candidate.id)))
+    })
   }
 
   override read(scope: MemoryScope): Promise<string> {

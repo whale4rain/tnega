@@ -35,13 +35,19 @@ async function session(workspace: string, title: string, write: (log: SessionLog
   return id
 }
 
+const NONE = '{"ops":[]}'
+function ops(...list: object[]): string {
+  return JSON.stringify({ ops: list })
+}
+const core = (content: string) => ops({ op: 'write', path: 'MEMORY.md', description: 'core', content, stated_by_user: true })
+
 function model(replies: Array<string | Error>): LLMAdapter & { calls: ModelMessage[][] } {
   const calls: ModelMessage[][] = []
   return {
     calls,
     async complete(messages) {
       calls.push([...messages])
-      const reply = replies.shift() ?? 'NO_CHANGE'
+      const reply = replies.shift() ?? NONE
       if (reply instanceof Error) throw reply
       return { content: reply, toolCalls: [], finishReason: 'stop' }
     },
@@ -63,11 +69,13 @@ it('folds quiet sessions into project memory and reads only what is new next tim
     await log.append('assistant/message', { content: 'Understood, docs/releases it is.' })
   })
   const before = await readFile(sessionFile(workspace, id), 'utf8')
-  const llm = model(['# Project memory\n\n- Release notes live in docs/releases.'])
+  const llm = model([ops({ op: 'write', path: 'releases.md', description: 'Read before writing release notes', content: '- Release notes live in docs/releases.', stated_by_user: true })])
 
   const first = await dreamWorkspace({ workspace, sessions, memory, llm, ledgerFile, now: later })
   expect(first).toMatchObject({ status: 'updated', sessions: 1 })
-  expect(await memory.read('project')).toContain('docs/releases')
+  expect(await memory.readFile('project', 'releases.md')).toContain('docs/releases')
+  expect((await memory.list('project'))[0]?.unverified).toBeUndefined()
+  expect((await memory.history('project'))[0]).toMatchObject({ by: 'dream', op: 'create', path: 'releases.md' })
   const prompt = llm.calls[0]?.[1]?.content ?? ''
   expect(prompt).toContain('User: From now on, release notes go in docs/releases.')
   expect(prompt).toContain('Assistant: Understood')
@@ -90,7 +98,8 @@ it('folds quiet sessions into project memory and reads only what is new next tim
   const second = llm.calls[0]?.[1]?.content ?? ''
   expect(second).toContain('pnpm lint')
   expect(second).not.toContain('From now on')
-  expect(second).toContain('<current-memory>\n# Project memory')
+  expect(second).toContain('<file path="releases.md">')
+  expect(second).toContain('Release notes live in docs/releases.')
 })
 
 it('waits for a session to go quiet', async () => {
@@ -112,7 +121,7 @@ it('dreams the other sessions when one is deleted after it was listed', async ()
   const listed = await sessions.list(workspace)
   await deleteSession(workspace, gone)
   vi.spyOn(sessions, 'list').mockResolvedValue(listed)
-  const llm = model(['- Prefer pnpm.'])
+  const llm = model([core('- Prefer pnpm.')])
   expect(await dreamWorkspace({ workspace, sessions, memory, llm, ledgerFile, now: later })).toMatchObject({ status: 'updated', sessions: 2 })
   expect(llm.calls[0]?.[1]?.content).toContain('Prefer pnpm.')
 })
@@ -127,10 +136,10 @@ it('treats a session whose file time runs ahead of the clock as just written', a
   expect(llm.calls).toHaveLength(1)
 })
 
-it('keeps the sessions pending when the request fails or the reply is too long', async () => {
+it('keeps the sessions pending when the request fails or the reply is not operations', async () => {
   const { workspace, memory, sessions, ledgerFile } = await setup()
   const id = await session(workspace, 'Prefs', log => log.append('user/message', { content: 'Answer in Chinese.' }).then(() => {}))
-  const llm = model([new Error('rate limited'), 'x'.repeat(5000), '- Answer in Chinese.'])
+  const llm = model([new Error('rate limited'), 'x'.repeat(5000), core('- Answer in Chinese.')])
 
   expect(await dreamWorkspace({ workspace, sessions, memory, llm, ledgerFile, now: later })).toMatchObject({ status: 'failed', reason: 'rate limited' })
   expect((await readDreamLedger(ledgerFile)).sessions[id]).toBeUndefined()
@@ -145,7 +154,7 @@ it('keeps the sessions pending when the request fails or the reply is too long',
 it('runs dreams in the background service and stops them on dispose', async () => {
   const { workspace } = await setup()
   await session(workspace, 'Prefs', log => log.append('user/message', { content: 'Prefer pnpm.' }).then(() => {}))
-  const llm = model(['- Prefer pnpm.'])
+  const llm = model([core('- Prefer pnpm.')])
   const root = new Context()
   let opened = 0
   let closed = 0
@@ -192,4 +201,22 @@ it('does nothing while dreaming is turned off', async () => {
   })
   await root.get('memoryDream').pass()
   expect(asked).toBe(0)
+})
+
+it('weighs subagent candidates even with no new conversation, marks inferred facts and clears the queue', async () => {
+  const { workspace, memory, sessions, ledgerFile } = await setup()
+  await memory.addCandidates('project', 'subagent:a', ['TokenStore takes an injected pg Pool', 'TokenStore takes an injected pg Pool', 'Integration tests need DATABASE_URL'])
+  expect(await memory.candidates('project')).toHaveLength(2)
+  const llm = model([ops(
+    { op: 'write', path: 'testing.md', description: 'Read before writing tests', content: '- TokenStore takes an injected pg Pool; tests pass a fake.', stated_by_user: false },
+    { op: 'edit', path: 'missing.md', old_text: 'a', new_text: 'b', stated_by_user: false },
+  )])
+  const outcome = await dreamWorkspace({ workspace, sessions, memory, llm, ledgerFile, now: later })
+  expect(outcome).toMatchObject({ status: 'updated', sessions: 0 })
+  expect(outcome.reason).toContain('missing.md')
+  expect(llm.calls[0]?.[1]?.content).toContain('<subagent-candidates>\n- TokenStore takes an injected pg Pool\n- Integration tests need DATABASE_URL')
+  expect(await memory.list('project')).toMatchObject([{ path: 'testing.md', unverified: true }])
+  expect(await memory.candidates('project')).toEqual([])
+  // Nothing left to weigh.
+  expect(await dreamWorkspace({ workspace, sessions, memory, llm, ledgerFile, now: later })).toMatchObject({ status: 'idle' })
 })

@@ -4,10 +4,11 @@ import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { agent, agents, systemPrompt, type AgentService, type LLMAdapter } from '@tnega/agent'
 import { Context } from '@tnega/core'
+import { applyMemoryOps } from '@tnega/memory'
 import { memoryLocal } from '@tnega/memory-local'
 import { SessionLog } from '@tnega/session'
 import { tools, type ToolsService } from '@tnega/tools'
-import { consolidateProjectMemory, MEMORY_INDEX_LINES, memoryFrame, toolMemory } from '../src/index.js'
+import { consolidateProjectMemory, MEMORY_INDEX_LINES, memoryCandidatesIn, memoryFrame, toolMemory } from '../src/index.js'
 
 const directories: string[] = []
 afterEach(async () => {
@@ -177,19 +178,72 @@ it('keeps the frame byte for byte when the agent writes memory mid-session', asy
   }
 })
 
-it('curates project memory from compaction and skips an unchanged result', async () => {
+it('curates the memory folder from compaction with file operations', async () => {
   const { root, session } = await setup()
   try {
-    const outputs = ['# Project memory\n\n- Use pnpm', 'NO_CHANGE']
+    await root.memory.writeFile('project', 'tooling.md', { description: 'Read before running commands', body: '- Use npm' }, { author: 'agent' })
+    const outputs = [
+      JSON.stringify({ ops: [{ op: 'edit', path: 'tooling.md', old_text: '- Use npm', new_text: '- Use pnpm, never npm', stated_by_user: true }] }),
+      JSON.stringify({ ops: [] }),
+    ]
     const llm: LLMAdapter = {
       async complete(messages) {
         expect(messages[1]?.content).toContain('User repeatedly asks for pnpm')
-        return { content: outputs.shift() ?? 'NO_CHANGE', finishReason: 'stop' }
+        expect(messages[1]?.content).toContain('<file path="tooling.md">')
+        return { content: outputs.shift() ?? '{"ops":[]}', finishReason: 'stop' }
       },
     }
     expect(await consolidateProjectMemory(root.memory, llm, 'User repeatedly asks for pnpm')).toBe(true)
-    expect(await root.memory.read('project')).toContain('Use pnpm')
+    expect(await root.memory.readFile('project', 'tooling.md')).toContain('- Use pnpm, never npm')
+    expect((await root.memory.history('project'))[0]).toMatchObject({ by: 'compaction', op: 'write', path: 'tooling.md' })
     expect(await consolidateProjectMemory(root.memory, llm, 'User repeatedly asks for pnpm')).toBe(false)
+    // An edit can widen the description so the index still fits the file.
+    await applyMemoryOps(root.memory, 'project', [{ op: 'edit', path: 'tooling.md', oldText: 'never npm', newText: 'never npm; pnpm 10', statedByUser: true, description: 'Read before running commands or installing packages' }], 'dream')
+    expect(await root.memory.list('project')).toMatchObject([{ path: 'tooling.md', description: 'Read before running commands or installing packages' }])
+  } finally {
+    await session.close()
+    await root.fiber.dispose()
+  }
+})
+
+it('marks unverified files in the index', async () => {
+  const { root, session } = await setup()
+  try {
+    await root.memory.writeFile('project', 'guess.md', { description: 'Read when testing', body: '- Tests need DATABASE_URL' }, { author: 'dream', unverified: true })
+    expect(await memoryFrame(root.memory)).toContain('- guess.md: Read when testing (unverified)')
+    // An edit keeps the mark unless the writer says otherwise.
+    await root.memory.editFile('project', 'guess.md', 'need', 'require', { author: 'agent' })
+    expect((await root.memory.list('project'))[0]?.unverified).toBe(true)
+    await root.memory.editFile('project', 'guess.md', 'require', 'need', { author: 'agent', unverified: false })
+    expect((await root.memory.list('project'))[0]?.unverified).toBeUndefined()
+  } finally {
+    await session.close()
+    await root.fiber.dispose()
+  }
+})
+
+it('reads memory candidates from the end of an answer', () => {
+  expect(memoryCandidatesIn('Done.\n\nMemory candidates:\n- TokenStore takes a Pool\n* Tests skip without DATABASE_URL\n\nThanks')).toEqual(['TokenStore takes a Pool', 'Tests skip without DATABASE_URL'])
+  expect(memoryCandidatesIn('**Memory candidates:** none — the rules are already recorded.')).toEqual([])
+  expect(memoryCandidatesIn('Memory candidates: Use pnpm 10')).toEqual(['Use pnpm 10'])
+  expect(memoryCandidatesIn('No section here')).toEqual([])
+})
+
+it('queues what a subagent suggests for the dreamer, never what the main agent says', async () => {
+  const { root, session } = await setup()
+  try {
+    await root.plugin(agents)
+    const llm: LLMAdapter = { async complete() { return { content: 'done', finishReason: 'stop' } } }
+    const child = await root.get('agents').create({ id: 'child', file: join(directories[0]!, 'child.jsonl'), llm, subagentMode: 'spawn', manualStreaming: true })
+    try {
+      const result = (output: string) => ({ input: { text: 'go' }, output, finishReason: 'stop' as const, steps: [], messages: [] })
+      await root.parallel('agent/run-completed', { agentId: 'main', session, result: result('Memory candidates:\n- Main agent fact') })
+      await root.parallel('agent/run-completed', { agentId: 'child', session, result: result('Review done.\n\nMemory candidates:\n- TokenStore takes an injected Pool') })
+      expect((await root.memory.candidates('project')).map(candidate => [candidate.from, candidate.text]))
+        .toEqual([['subagent:child', 'TokenStore takes an injected Pool']])
+    } finally {
+      await child.dispose()
+    }
   } finally {
     await session.close()
     await root.fiber.dispose()
