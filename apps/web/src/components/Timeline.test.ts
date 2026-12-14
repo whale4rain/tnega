@@ -58,7 +58,7 @@ const completed: Entry = {
 it('shows final reply and files by default and reveals completed process on demand', () => {
   const view = render(createElement(Timeline, { entries: [completed], running: false, actions: {} }))
   expect(view.getByText('Finished the work.')).toBeTruthy()
-  expect(view.getByText('src/main.ts')).toBeTruthy()
+  expect(view.getByText('main.ts')).toBeTruthy()
   expect(view.getByText('A retry was required.')).toBeTruthy()
   expect(view.queryByText('Investigating the problem.')).toBeNull()
   const toggle = view.getByRole('button', { name: 'Show details' })
@@ -87,9 +87,9 @@ it('reveals PTC child tools and their errors inside the outer tool details', () 
   }] }
   const view = render(createElement(Timeline, { entries: [entry], running: false, actions: {} }))
   // An ordinary failure is the agent's to handle: it folds with the rest of the process.
-  expect(view.queryByText('1 tool call · 1 done')).toBeNull()
+  expect(view.queryByText('· 1 tool call')).toBeNull()
   fireEvent.click(view.getByRole('button', { name: /^Used a tool/ }))
-  expect(view.getByText('1 tool call · 1 done')).toBeTruthy()
+  expect(view.getByText('· 1 tool call')).toBeTruthy()
   expect(view.queryByText('Tests failed')).toBeNull()
   fireEvent.click(view.getByRole('button', { name: /CodeMode/ }))
   fireEvent.click(view.getByRole('button', { name: /Ran.*cargo test/ }))
@@ -116,7 +116,7 @@ it('keeps model-facing tool errors quiet and flags only failures a person must a
   expect(view.container.querySelectorAll('.tool-row.status-note')).toHaveLength(1)
 })
 
-it('folds tool calls behind one line that names the current step while a turn streams', () => {
+it('shows the steps the turn takes now under one open Working line, and folds them once it answers', () => {
   const block = (callId: string, status: ToolView['status']): Block => ({
     kind: 'tool', id: callId, tool: { callId, name: 'read_file', args: { path: `${callId}.ts` }, status },
   })
@@ -124,13 +124,13 @@ it('folds tool calls behind one line that names the current step while a turn st
   const live: Entry = { kind: 'agent', id: 'live', status: 'running', blocks: [say, block('a', 'ok'), block('b', 'ok')] }
   const view = render(createElement(Timeline, { entries: [live], running: true, actions: {} }))
   expect(view.getByText('Reading the sources first.')).toBeTruthy()
-  expect(view.queryByRole('button', { name: /Read a.ts/ })).toBeNull()
-  expect(view.getByRole('button', { name: 'Read 2 files' }).getAttribute('aria-expanded')).toBe('false')
+  expect(view.getByRole('button', { name: /^Working/ }).getAttribute('aria-expanded')).toBe('true')
+  expect(view.getByRole('button', { name: 'Read a.ts' })).toBeTruthy()
   view.rerender(createElement(Timeline, { entries: [{ ...live, blocks: [...live.blocks, block('c', 'running')] }], running: true, actions: {} }))
-  expect(view.getByRole('button', { name: 'Reading c.ts, 3 steps, Running' })).toBeTruthy()
-  expect(view.container.querySelectorAll('.tool-row')).toHaveLength(0)
-  fireEvent.click(view.getByRole('button', { name: /^Reading\s*c.ts/ }))
+  expect(view.getByRole('button', { name: 'Reading c.ts, Running' })).toBeTruthy()
   expect(view.container.querySelectorAll('.tool-row')).toHaveLength(3)
+  fireEvent.click(view.getByRole('button', { name: /^Working/ }))
+  expect(view.container.querySelectorAll('.tool-row')).toHaveLength(0)
   const answer: Block = { kind: 'text', id: 'answer', text: 'All three files agree.' }
   view.rerender(createElement(Timeline, { entries: [{ ...live, status: 'done', blocks: [...live.blocks, block('c', 'ok'), answer] }], running: false, actions: {} }))
   expect(view.getByRole('button', { name: 'Read 3 files' }).getAttribute('aria-expanded')).toBe('false')
@@ -177,7 +177,7 @@ it('folds each run of steps again inside an opened process, and lists a single r
     { kind: 'text', id: 'more', text: 'Now the docs.' },
     read('c'),
   ])], running: false, actions: {} }))
-  fireEvent.click(view.getByRole('button', { name: 'Read 3 files, ran a command' }))
+  fireEvent.click(view.getByRole('button', { name: 'Worked for 8s · read 3 files, ran a command' }))
   // Narration stays as written; the run between it folds to one line, not one row per step.
   expect(view.getByText('Reading the sources first.')).toBeTruthy()
   expect(view.getByText('Now the docs.')).toBeTruthy()
@@ -193,7 +193,7 @@ it('folds each run of steps again inside an opened process, and lists a single r
   // thoughts, with the tool calls between two thoughts folded to one line.
   cleanup()
   const single = render(createElement(Timeline, { entries: [done([read('a'), read('b'), thought, read('c'), shell, thought, read('d')])], running: false, actions: {} }))
-  fireEvent.click(single.getByRole('button', { name: 'Read 4 files, ran a command' }))
+  fireEvent.click(single.getByRole('button', { name: 'Worked for 10s · read 4 files, ran a command' }))
   expect(single.getAllByRole('button', { name: 'Thought for 1.0s' })).toHaveLength(2)
   expect(single.getByRole('button', { name: 'Read 2 files' }).getAttribute('aria-expanded')).toBe('false')
   expect(single.getByRole('button', { name: 'Read a file, ran a command' })).toBeTruthy()
@@ -203,7 +203,7 @@ it('folds each run of steps again inside an opened process, and lists a single r
   // Only tool calls and no thought: opening lists them, rather than one more fold.
   cleanup()
   const tools = render(createElement(Timeline, { entries: [done([read('a'), read('b')])], running: false, actions: {} }))
-  fireEvent.click(tools.getByRole('button', { name: 'Read 2 files' }))
+  fireEvent.click(tools.getByRole('button', { name: 'Worked for 2s · read 2 files' }))
   expect(tools.container.querySelectorAll('.tool-row')).toHaveLength(2)
 })
 
@@ -223,7 +223,7 @@ it('opens running CodeMode scripts and child tool progress without showing escap
   expect(view.container.querySelector('.code-block pre code')?.textContent).toBe(code)
   expect(view.getByText('javascript')).toBeTruthy()
   expect(view.container.querySelector('.code-token-keyword')?.textContent).toBe('const')
-  expect(view.getByText('2 tool calls · 1 done · 1 running')).toBeTruthy()
+  expect(view.getByText('· 2 tool calls · 1 running')).toBeTruthy()
   expect(view.getByRole('button', { name: /Read README.md/ })).toBeTruthy()
   expect(view.getByRole('button', { name: /Searching TODO/ })).toBeTruthy()
 })
@@ -316,7 +316,7 @@ it('folds an entire streaming turn into one line when the reader hides the proce
   const view = render(createElement(Timeline, { entries: [live], running: true, actions: {}, processView: 'answer' }))
   expect(view.queryByText('Reading the sources first.')).toBeNull()
   expect(view.container.querySelectorAll('.tool-row')).toHaveLength(0)
-  const head = view.getByRole('button', { name: /^Working:/ })
+  const head = view.getByRole('button', { name: /^Working/ })
   expect(head.getAttribute('aria-expanded')).toBe('false')
   // The line still opens on demand, so the hidden process is one click away.
   fireEvent.click(head)
@@ -347,7 +347,7 @@ it('writes failures on the step line instead of a badge, with one mark for the g
   fireEvent.click(head!)
   // Opened, each failed row says why at its right edge; opening the row shows the whole error instead.
   const reasons = [...view.container.querySelectorAll('.tool-reason')].map(node => node.textContent)
-  expect(reasons).toEqual(['write_file requires human approval in read-only mode', 'write_file requires human approval in read-only mode'])
+  expect(reasons).toEqual(['· write_file requires human approval in read-only mode', '· write_file requires human approval in read-only mode'])
   fireEvent.click(view.getAllByRole('button', { name: /a\.sh, Failed/ })[0]!)
   expect(view.container.querySelectorAll('.tool-reason')).toHaveLength(1)
   expect(view.container.querySelector('.tool-row.open .tool-output.error')?.textContent).toContain('human approval')

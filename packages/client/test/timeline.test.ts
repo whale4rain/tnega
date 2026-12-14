@@ -12,6 +12,23 @@ function ev<T extends SessionEvent['type']>(type: T, payload: Extract<SessionEve
 const SUB = '0f8f6c1e-3b0a-4a39-9d7e-7f1d2a3b4c5d'
 
 describe('fromEvents', () => {
+  it('times each turn from its start to its end', () => {
+    const at = (event: SessionEvent, ts: number): SessionEvent => ({ ...event, ts })
+    const entries = fromEvents([
+      at(ev('turn/start', { turn: 1 }), 1000),
+      at(ev('user/message', { content: 'go' }), 1000),
+      at(ev('assistant/message', { content: 'Working on it.' }), 5000),
+      at(ev('assistant/message', { content: 'Done.' }), 9000),
+      at(ev('turn/end', { turn: 1, finishReason: 'stop' }), 12000),
+      // A later event (a setting, a note) does not move a closed turn's end.
+      at(ev('turn/start', { turn: 2 }), 60000),
+    ])
+    expect(entries[1]).toMatchObject({ kind: 'agent', startedAt: 1000, endedAt: 12000 })
+    const live = beginRun([], 'again', 70000)
+    expect(live[1]).toMatchObject({ kind: 'agent', startedAt: 70000 })
+    expect(applyStream(live, { type: 'done' }).at(-1)).toMatchObject({ status: 'done', endedAt: expect.any(Number) })
+  })
+
   it('shows the loop guard as notices, not as user messages', () => {
     const entries = fromEvents([
       ev('turn/start', { turn: 1 }),

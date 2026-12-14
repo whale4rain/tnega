@@ -899,12 +899,12 @@ export function Conversation({
     }
   }
 
-  const answer = async (approval: Approval, allow: boolean) => {
+  const answer = async (approval: Approval, allow: boolean, once = false) => {
     const id = streamingHere ? streamingFor.current : sessionId
     if (!id) return
     setApprovals(list => list.filter(item => item.id !== approval.id))
     try {
-      await api.approve(workspace, id, approval.id, allow)
+      await api.approve(workspace, id, approval.id, allow, once)
     } catch (reason) {
       setError(errorText(reason))
     }
@@ -1031,6 +1031,18 @@ export function Conversation({
           )}
         </div>
         {inTitleBar(titleSlot, <div className="conv-header-actions">
+          {/* What the task is doing, as a small signal and a grey word; Stop beside it while it works (docs/design/app.md, "Frame"). */}
+          {(live || waiting) && (
+            <span className={`title-status signal-${waiting ? 'you' : 'working'}`} role="status">
+              <span className="signal-dot" aria-hidden />
+              {waiting ? 'Needs you' : 'Working'}
+            </span>
+          )}
+          {streamingHere && (
+            <button type="button" className="button secondary small title-stop" onClick={onComposerStop} aria-label="Stop the task">
+              Stop
+            </button>
+          )}
           <div className="header-group header-tools">
           {!sessionId && onTemporaryChat && (
             <button type="button" className="text-button header-word" onClick={onTemporaryChat} title="A chat beside this one that isn't saved">
@@ -1107,8 +1119,8 @@ export function Conversation({
               <button type="button" className="button small secondary" onClick={() => void resumeInterrupted(sessionId)}>Resume</button>
             </div>
           )}
-          {approvals.map(approval => (
-            <ApprovalCard key={approval.id} approval={approval} onAnswer={allow => void answer(approval, allow)} />
+          {approvals.map((approval, index) => (
+            <ApprovalCard key={approval.id} approval={approval} autoFocus={index === 0} onAnswer={(allow, once) => void answer(approval, allow, once)} />
           ))}
           {sessionId && <QuestionPanel key={`${workspace}:${sessionId}`} workspace={workspace} sessionId={sessionId} running={live} onResumeQueued={() => { pendingResume.current = sessionId; setResumeVersion(version => version + 1) }} />}
           {plan && (plan.items.length > 0 || plan.status === 'pending') && <PlanPanel plan={plan} running={live} />}
@@ -1302,43 +1314,103 @@ function GoalPill({ goal }: { goal: GoalState }) {
   )
 }
 
-export function ApprovalCard({ approval, onAnswer }: { approval: Approval; onAnswer: (allow: boolean) => void }) {
+/**
+ * A call that waits on the person, in the chat right above the composer
+ * (docs/design/app.md, "Chat"): the question with a rust dot, what it runs in
+ * mono, then numbered answers. 1, 2 and 3 (or arrows and Enter) pick one;
+ * Escape says no. "No" hands the composer back to say what to do instead.
+ */
+export function ApprovalCard({ approval, onAnswer, autoFocus = true }: { approval: Approval; onAnswer: (allow: boolean, once?: boolean) => void; autoFocus?: boolean }) {
   const outside = escalation(approval.input)
   const where = approvalWhere(approval.input)
-  const scope = approval.grant ? `First call: ${approval.tool}` : approval.reason ? 'Asks you about this one call' : outside ? 'Asks to leave the sandbox for this one call' : 'Outside the current permission level'
+  const question = approval.tool === 'shell' ? 'Run this command?'
+    : approval.grant ? `Let tnega ${approval.grant.label}?`
+    : `Use ${toolName(approval.tool).toLowerCase()}${approval.via === 'run_code' ? ' from a CodeMode script' : ''}?`
+  const why = approval.reason ? 'Flagged a risk' : outside ? 'Outside the sandbox' : NETWORK_TOOLS.has(approval.tool) ? 'Needs network' : where
+  const answers: Array<{ label: string; pick: () => void }> = [
+    { label: 'Yes', pick: () => onAnswer(true, Boolean(approval.grant)) },
+    ...(approval.grant ? [{ label: `Yes, and ${approval.grant.label} from now on`, pick: () => onAnswer(true) }] : []),
+    { label: 'No, tell tnega what to do instead', pick: () => { onAnswer(false); insertIntoComposer({}) } },
+  ]
+  const [active, setActive] = useState(0)
+  const list = useRef<HTMLDivElement>(null)
+  const focusOnMount = useRef(autoFocus)
+  useEffect(() => {
+    // Take the keys only from the chat itself, and never while the person is typing there: focus in
+    // the terminal, an editor or another panel stays put, so a stray Enter or 1 approves nothing.
+    if (!focusOnMount.current) return
+    const focused = document.activeElement
+    const inChat = !focused || focused === document.body || Boolean(focused.closest('.conv-column'))
+    const typing = focused instanceof HTMLTextAreaElement || focused instanceof HTMLInputElement ? focused.value.trim() !== ''
+      : focused instanceof HTMLElement && focused.isContentEditable
+    if (inChat && !typing) list.current?.querySelector<HTMLButtonElement>('button')?.focus()
+  }, [])
+  const move = (index: number) => {
+    const next = (index + answers.length) % answers.length
+    setActive(next)
+    list.current?.querySelectorAll<HTMLButtonElement>('button')[next]?.focus()
+  }
   return (
     <div
       className="approval-card"
       role="alertdialog"
       aria-label="Permission request"
       onKeyDown={event => {
-        if (event.key !== 'Escape') return
-        event.stopPropagation()
-        onAnswer(false)
+        if (event.key === 'Escape') {
+          event.stopPropagation()
+          onAnswer(false)
+          insertIntoComposer({})
+          return
+        }
+        if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return
+        if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) return
+        const digit = Number(event.key)
+        if (Number.isInteger(digit) && digit >= 1 && digit <= answers.length) {
+          event.preventDefault()
+          answers[digit - 1]!.pick()
+        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault()
+          move(active + (event.key === 'ArrowDown' ? 1 : -1))
+        }
       }}
     >
       <div className="approval-head">
-        <StatusWord kind="you" />
-        <span className="approval-what">{toolName(approval.tool)}{where ? ` · ${where}` : ''}</span>
+        <span className="signal signal-you" aria-hidden><span className="signal-dot" /></span>
+        <span className="approval-question">{question}</span>
+        {why && <span className="approval-why">{why}</span>}
       </div>
-      <p className="approval-ask">
-        {approval.grant
-          ? <>The agent wants to <strong>{approval.grant.label}</strong></>
-          : <>The agent wants to use <strong>{approval.tool}</strong>{approval.via === 'run_code' ? ' from a CodeMode script' : ''}</>}
-        {outside && <>; it <strong>runs outside the sandbox</strong>, with your full access{outside.justification ? `: ${outside.justification}` : '.'}</>}
-      </p>
-      {approval.reason && (
-        <p className="approval-escalation"><strong>The agent flagged a risk</strong>: {approval.reason}</p>
-      )}
       {approval.input && <pre className="approval-input">{approvalText(approval.input)}</pre>}
-      <div className="approval-actions">
-        <button type="button" className="button primary" onClick={() => onAnswer(true)}>{approval.grant ? 'Allow in this session' : 'Allow once'}</button>
-        <button type="button" className="button ghost" onClick={() => onAnswer(false)}>Deny</button>
-        <span className="approval-scope">{scope}</span>
+      {(approval.reason || outside?.justification || approval.via === 'run_code') && (
+        <p className="approval-note">
+          {approval.reason
+            ? <>The agent flagged a risk: {approval.reason}</>
+            : outside?.justification
+            ? <>It runs outside the sandbox, with your full access: {outside.justification}</>
+            : <>A CodeMode script made this call.</>}
+        </p>
+      )}
+      <div className="approval-answers" ref={list} role="group" aria-label="Answers">
+        {answers.map((answer, index) => (
+          <button
+            key={answer.label}
+            type="button"
+            className={`approval-answer${index === active ? ' is-active' : ''}`}
+            aria-label={answer.label}
+            aria-keyshortcuts={String(index + 1)}
+            onFocus={() => setActive(index)}
+            onClick={answer.pick}
+          >
+            <span className="approval-key" aria-hidden>{index + 1}</span>
+            <span>{answer.label}</span>
+          </button>
+        ))}
       </div>
     </div>
   )
 }
+
+/** Tools whose calls reach the network: the card says so in its head row. */
+const NETWORK_TOOLS = new Set(['http_get', 'web_fetch', 'web_search', 'request_network_access'])
 
 /** "Shell", "Computer click": the tool in words for the card's head row. */
 function toolName(tool: string): string {
