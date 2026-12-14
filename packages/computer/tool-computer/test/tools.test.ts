@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import type { AgentRequestEvent } from '@tnega/agent'
 import { Context } from '@tnega/core'
 import {
   ComputerError,
@@ -80,6 +81,15 @@ async function setup(config: ToolComputerConfig = {}) {
 }
 
 describe('tool-computer', () => {
+  it('keeps only the newest screenshots on the wire while mounted, unless a lower limit is set', async () => {
+    const request = (maxToolImages?: number): AgentRequestEvent => ({ index: 0, messages: [], tools: [], options: maxToolImages === undefined ? {} : { maxToolImages } })
+    const { ctx } = await setup()
+    expect((await ctx.waterfallAsync('agent/request', request(), (event: AgentRequestEvent) => event)).options.maxToolImages).toBe(2)
+    expect((await ctx.waterfallAsync('agent/request', request(1), (event: AgentRequestEvent) => event)).options.maxToolImages).toBe(1)
+    const off = await setup({ maxImages: 0 })
+    expect((await off.ctx.waterfallAsync('agent/request', request(), (event: AgentRequestEvent) => event)).options.maxToolImages).toBeUndefined()
+  })
+
   it('answers an action with a fresh screenshot of its window', async () => {
     const { computer, run } = await setup()
     const result = await run('computer_click', { window_id: 1, x: 40, y: 60, double: true })

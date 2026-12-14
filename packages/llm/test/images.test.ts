@@ -74,6 +74,21 @@ describe('prepareImages', () => {
     expect(messages[0]!.attachments).toHaveLength(2)
   })
 
+  it('keeps fewer tool images when asked, without dropping the images a person sent', () => {
+    const messages: ModelMessage[] = [
+      { role: 'user', content: 'look at these', attachments: [JPEG, JPEG] },
+      { role: 'tool', content: 'shot 1', tool_call_id: 'a', attachments: [PNG] },
+      { role: 'tool', content: 'shot 2', tool_call_id: 'b', attachments: [PNG] },
+      { role: 'tool', content: 'shot 3', tool_call_id: 'c', attachments: [PNG] },
+    ]
+    const prepared = prepareImages(messages, { vision: true, maxImages: 8, maxToolImages: 2 })
+    expect(prepared[0]!.attachments).toEqual([JPEG, JPEG])
+    expect(prepared[1]!.attachments).toBeUndefined()
+    expect(prepared[1]!.content).toBe('shot 1\n[1 image omitted: older tool images are dropped to bound context]')
+    expect(prepared[2]!.attachments).toEqual([PNG])
+    expect(prepared[3]!.attachments).toEqual([PNG])
+  })
+
   it('replaces every image with a note for a text-only model', () => {
     const prepared = prepareImages([{ role: 'user', content: '', attachments: [PNG] }], { vision: false })
     expect(prepared[0]).toEqual({ role: 'user', content: '[1 image omitted: this model does not accept images]' })

@@ -1,3 +1,4 @@
+import type { AgentRequestEvent } from '@tnega/agent'
 import type { Context } from '@tnega/core'
 import {
   COMPUTER_MAX_STEPS,
@@ -81,7 +82,17 @@ export interface ToolComputerConfig {
    * gets one. `screenshot`: every action gets one. A call can ask with `look`.
    */
   afterAction?: ComputerAfterAction
+  /**
+   * Most recent images from tool results a request carries while these tools
+   * are mounted (default 2): the window as it is now and one before. Older
+   * screenshots become a note; images a person sent count only against the
+   * route's own limit. `0` or less leaves the route's limit alone.
+   */
+  maxImages?: number
 }
+
+/** Screenshots kept in context by default: the window now and one look back. */
+export const DEFAULT_COMPUTER_MAX_IMAGES = 2
 
 export type ComputerApprovalMode = 'auto' | 'per-app'
 
@@ -705,6 +716,16 @@ export function apply(ctx: Context, config: ToolComputerConfig = {}): void {
   const session = config.session ?? (() => ctx.get('session', false))
   for (const definition of computerTools(ctx.computer, { ...config, session })) {
     if (!disabled.has(definition.schema.name)) registry.register(definition)
+  }
+  // Each action can answer with a screenshot, and an old one only shows a
+  // window that has moved on: keep the newest few on the wire.
+  const keep = config.maxImages ?? DEFAULT_COMPUTER_MAX_IMAGES
+  if (keep > 0) {
+    ctx.on('agent/request', async (event: AgentRequestEvent, next: () => Promise<AgentRequestEvent>): Promise<AgentRequestEvent> => {
+      const current = event.options.maxToolImages
+      if (current === undefined || current > keep) event.options = { ...event.options, maxToolImages: keep }
+      return next()
+    })
   }
 }
 
