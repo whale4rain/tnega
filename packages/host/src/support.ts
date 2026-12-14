@@ -5,13 +5,14 @@ import { llmAuthOptions } from '@tnega/auth-chatgpt'
 import type { LLMAdapter } from '@tnega/agent'
 import { availableModels, effectiveApiKey, effectiveLlmConfig, readSystemConfig, type EffectiveLlmConfig, type SystemConfig } from '@tnega/config'
 import { Context, type Plugin } from '@tnega/core'
-import { createLlmAdapter, modelCapabilities, openaiCompatAdapter } from '@tnega/llm'
+import { createLlmAdapter, DEFAULT_DEEPSEEK_MODEL, isDeepSeekApi, modelCapabilities, openaiCompatAdapter } from '@tnega/llm'
 import { PERMISSION_NOTICE_NAME, pendingPermission, type ModelSelection } from '@tnega/run-settings'
 import type { HotPluginHost, PluginWorkshop } from '@tnega/plugin-host'
 import type { PermissionMode } from '@tnega/approval-host'
 import { SessionLog, isModelAttachment, type ModelAttachment, type ModelMessage } from '@tnega/session'
 import type { SessionStore } from '@tnega/session-store'
-import { toolBrowser } from '@tnega/tool-browser'
+import { BROWSER_WORKER_PROFILE, toolBrowser } from '@tnega/tool-browser'
+import type { LocalSubagentProfile } from '@tnega/subagent-local'
 import { sessionSearchSqlite, type SqliteSessionIndex } from '@tnega/session-search-sqlite'
 import { toolSessionSearch } from '@tnega/tool-session-search'
 import { defaultWorkspace } from '@tnega/home'
@@ -86,6 +87,22 @@ export function computerSpec(
   }
 }
 
+/** The browser worker profile for subagents, when this run has a browser. */
+export function browserWorkerProfiles(
+  browser: PlaywrightBrowserHost | undefined,
+  effective: EffectiveLlmConfig,
+  apiKey: string,
+): Record<string, LocalSubagentProfile> {
+  if (!browser) return {}
+  return {
+    browser: {
+      ...BROWSER_WORKER_PROFILE,
+      llm: browserWorkerAdapter(effective, apiKey),
+      ...(effective.contextWindow !== undefined ? { contextWindow: effective.contextWindow } : {}),
+    },
+  }
+}
+
 /** Mount the browser Provider over the shared host and the model-visible tools. */
 export async function mountBrowser(root: Context, host: PlaywrightBrowserHost | undefined): Promise<Array<{ dispose: () => Promise<void> }>> {
   if (!host) return []
@@ -118,6 +135,19 @@ export function adapterFromConfig(
   if (effective.temperature !== undefined) options.temperature = effective.temperature
   if (effective.reasoningEffort) options.reasoningEffort = effective.reasoningEffort
   return createLlmAdapter({ ...options, ...llmAuthOptions(effective) })
+}
+
+/**
+ * The route a browser worker runs on: DeepSeek's cheap Flash model when the
+ * run is on DeepSeek's own API, else the run's own route. Its pages stay in
+ * its own context, so a smaller model is enough to find and report.
+ */
+export function browserWorkerAdapter(
+  effective: EffectiveLlmConfig,
+  apiKey: string,
+): ReturnType<typeof openaiCompatAdapter> {
+  if (!isDeepSeekApi(effective.baseUrl) || effective.model === DEFAULT_DEEPSEEK_MODEL) return adapterFromConfig(effective, apiKey)
+  return adapterFromConfig({ ...effective, model: DEFAULT_DEEPSEEK_MODEL }, apiKey)
 }
 
 export function searchApiKey(effective: EffectiveLlmConfig, modelApiKey: string): string | undefined {

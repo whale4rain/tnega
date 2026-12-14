@@ -1,6 +1,6 @@
 import { IncomingMessage, ServerResponse } from 'node:http'
 import { HttpError, errorMessage, readJsonBody, sendError, sendJson, writeSse } from '@tnega/web-kit'
-import { MAX_RUN_BODY_BYTES, adapterFromConfig, compactionAdapter, computerSpec, hostPlugins, isActive, mountBrowser, parseRunAttachments, permissionNotice, processesFor, resolveSessionLlm, runKey, searchApiKey, sessionModelRoute, userMessage, withSessionLog } from './support.js'
+import { MAX_RUN_BODY_BYTES, adapterFromConfig, browserWorkerProfiles, compactionAdapter, computerSpec, hostPlugins, isActive, mountBrowser, parseRunAttachments, permissionNotice, processesFor, resolveSessionLlm, runKey, searchApiKey, sessionModelRoute, userMessage, withSessionLog } from './support.js'
 import type { BoxRun, ResidentAgentEntry, ServerContext } from './context.js'
 import { agents, continuationNudge, findInterruptedTurn, recoverInterruptedTurn, type AgentCreationOptions, type AgentHandle, type AgentRegistry, type AgentStreamEvent, type LiveAgent } from '@tnega/agent'
 import { Context, type Fiber, type Plugin } from '@tnega/core'
@@ -692,6 +692,7 @@ export async function createResidentRuntime(
     allowShell: req.permission !== 'read-only',
     allowNetwork: true,
     permission: req.permission,
+    profiles: browserWorkerProfiles(req.browser, req.effective, req.apiKey),
   })
   await root.plugin(toolSubagent)
   for (const plugin of req.hostPlugins ?? []) await root.plugin(plugin)

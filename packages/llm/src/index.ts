@@ -39,6 +39,7 @@ export {
   errorMessage,
   imageDataUrl,
   isAbortLike,
+  isDeepSeekApi,
   isExternalAbort,
   isRetryableStatus,
   normalizeBaseUrl,

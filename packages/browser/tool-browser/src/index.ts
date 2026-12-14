@@ -56,6 +56,21 @@ export interface ToolBrowserConfig {
   timeoutMs?: number
 }
 
+/**
+ * A browsing child for a subagent Provider: it works the pages in its own
+ * context and hands back only what it found, so page text never fills the
+ * parent's context. Composition passes it with a cheap model route.
+ */
+export const BROWSER_WORKER_PROFILE = {
+  description: 'browses the agent browser on a cheaper model and returns only what it found; use it for lookups and flows that take many page steps',
+  system: [
+    'You are a browser worker. You have only the browser tools. Do the task in the agent browser, then answer with what the task asked for: the facts with the URL each came from, or what you did and how the page ended up.',
+    'Work cheaply: every action already returns what changed, so do not snapshot after it. Find text with browser_find instead of scrolling, read one block with browser_read, and use browser_steps for a known sequence such as a form fill.',
+    'Quote only what matters; never paste a whole page. If the task cannot be done, say what blocked it and where you stopped.',
+  ].join('\n'),
+  tools: ['browser_*'],
+} as const
+
 /** Most steps one `browser_steps` call may carry. */
 export const BROWSER_MAX_STEPS = 32
 
