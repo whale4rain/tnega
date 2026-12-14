@@ -17,5 +17,6 @@ Provider 与 Consumer 只依赖 Definition，组合层选择 Provider。
 只送行边界上的开头，并附 `read_subagent_result` 的续读位置，因此长结果可恢复，不会静默截断。
 `audience: 'user'` 是唯一例外 —— 那时子代理写的是用户要读的交付物。父 Agent 通过
 `list_subagent` 查询运行状态，可传 `wait_ms` 做最长 30 秒的有界等待，不订阅子代理事件。
+`spawn_subagent` 的 `profile` 选一种专门的子代理（`ctx.subagents.profiles()` 列出）：它有自己的附加指令、只看见并只能调用自己的工具（名字或 `browser_*` 这样的前缀），可跑在另一条模型路由上；profile 记在子代理 Session 里，恢复时照样生效。宿主在有浏览器时提供 `browser`。
 子代理可在进程重启后按 Session 恢复。默认最多 3 个并行子代理、嵌套深度 2；
 Shell 和网络工具按子代理创建时的权限拦截，恢复不会扩大权限。

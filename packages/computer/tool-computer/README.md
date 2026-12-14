@@ -21,6 +21,8 @@
 
 只收文本的模型：`ToolComputerConfig.vision()` 返回 false 时（宿主按 Session 当前模型回答，每次截图前都问），不截图，动作与看图的工具只回一行窗口描述（窗口、应用、标题、尺寸），并指向 `computer_read_tree`；这时不计截图预算。
 
+少发图：挂了这些工具的作用域每次请求只带最新两张工具图片（`maxImages`，默认 2，`0` 关闭；人发的图片不受影响）。动作后的截图与该窗口上一张比较，变化不超过窗口一半时只发变了的那块并写明位置，没变就不发图（`crop: false` 关闭）；主动要的截图总是整图。`marks: true`（配置文件 `computerMarks`）在截图上画出元素编号，结果里给出对应的 `element_token`。像素处理在 `@tnega/computer-image`。
+
 截图预算：配置文件里的 `computerMaxScreenshots`（经 `ToolComputerConfig.maxScreenshots`）限制一个 Session 能拿到的截图张数（截图、放大、等待与动作后的截图都算）。第一次用到时从 Session 里已有的 `computer_*` 结果数出之前的图片，所以重启不会把额度补满。用完后动作照常执行，只是不再附截图；`computer_screenshot` / `computer_zoom` / `computer_wait` 直接拒绝（`screenshot budget exhausted`），提示改用 `computer_read_tree`。不设即不限。
 
 动作后的反馈：效果没被驱动确认时，结果里会多一行变化摘要——`Changed: A added, C changed, R removed.` 加上最多 6 条 `+` / `~` / `-` 行；没变化时明说，若这次输入是投递事件（`synthetic_events`）还会提示该目标可能忽略投递输入。没有可比基线时这行不出现。这让「点了但没生效」不再看起来像成功。
