@@ -129,6 +129,23 @@ describe('tool-computer screenshots', () => {
     expect(String(same.output)).toMatch(/the window looks the same as in the last screenshot/)
   })
 
+  it('keeps what each Agent saw apart, and starts whole again after compaction', async () => {
+    const { ctx, computer } = await setup()
+    const as = (agentId: string) => (name: string, input: unknown) => ctx.get('tools').execute(name, input, { agentId })
+    computer.pixels = canvas(400, 300)
+    await as('parent')('computer_screenshot', { window_id: 1 })
+    computer.pixels = paint(computer.pixels, 10, 10, 20, 20)
+    // The child never saw the parent's screenshot: it gets the whole window.
+    expect(imageOf(await as('child')('computer_click', { window_id: 1, x: 15, y: 15 }))?.width).toBe(400)
+    computer.pixels = paint(computer.pixels, 30, 30, 40, 40)
+    expect(imageOf(await as('child')('computer_click', { window_id: 1, x: 35, y: 35 }))?.width).toBeLessThan(400)
+
+    await as('parent')('computer_screenshot', { window_id: 1 })
+    await ctx.parallel('agent/context-compacted', { agentId: 'parent', summary: '', sourceMessages: [], llm: { complete: async () => ({ content: '', finishReason: 'stop' }) } })
+    computer.pixels = paint(computer.pixels, 50, 50, 60, 60)
+    expect(imageOf(await as('parent')('computer_click', { window_id: 1, x: 55, y: 55 }))?.width).toBe(400)
+  })
+
   it('sends the whole window when the change is large, or when cropping is off', async () => {
     const { computer, run } = await setup()
     computer.pixels = canvas(200, 100)
@@ -148,7 +165,7 @@ describe('tool-computer screenshots', () => {
     computer.framed = '- window "Example"\n  - [4] button "Save" @20,40 80x30\n  - [9] link "Help" @400,10 30x10\n  - [7] textbox "Name" @20,100 200x24'
     const result = await run('computer_screenshot', { window_id: 1 })
     const text = String(result.output)
-    expect(text).toMatch(/Numbered boxes are elements of snapshot s00000003: aim with element_token "s00000003:N"/)
+    expect(text).toMatch(/Numbered boxes are elements of snapshot s00000003, which replaces earlier tokens for this window: aim with element_token "s00000003:N"/)
     expect(text).toContain('[4] button "Save"')
     expect(text).toContain('[7] textbox "Name"')
     // Off-screen rows get no mark.

@@ -74,8 +74,12 @@ export const BROWSER_WORKER_PROFILE = {
 /** Most steps one `browser_steps` call may carry. */
 export const BROWSER_MAX_STEPS = 32
 
-/** What a `browser_steps` step may do: the page actions that take a ref or a key, plus waits and navigation. */
-const STEP_KINDS = ['click', 'type', 'select', 'press', 'hover', 'scroll', 'wait', 'navigate'] as const
+/**
+ * What a `browser_steps` step may do: actions on the page in view. No
+ * navigation: approval is judged on the page's address before the call, so a
+ * batch must not move to another site partway through.
+ */
+const STEP_KINDS = ['click', 'type', 'select', 'press', 'hover', 'scroll', 'wait'] as const
 
 /** One row of a `browser_steps` call as a page action. */
 export function browserStepOf(input: Args): BrowserAction {
@@ -110,8 +114,6 @@ export function browserStepOf(input: Args): BrowserAction {
         ...(input.time !== undefined ? { ms: Math.min(10, number(input, 'time')) * 1000 } : {}),
       }
     }
-    case 'navigate':
-      return { op: 'navigate', url: text(input, 'url') }
     default:
       throw new TypeError(`action must be one of ${STEP_KINDS.join(', ')}`)
   }
@@ -121,7 +123,6 @@ export function browserStepOf(input: Args): BrowserAction {
 function describeStep(action: BrowserAction): string {
   if ('ref' in action) return `${action.op} ${action.ref}`
   if (action.op === 'press') return `press ${action.key}`
-  if (action.op === 'navigate') return `navigate ${action.url}`
   return action.op
 }
 
@@ -332,7 +333,7 @@ export function browserTools(browser: BrowserService, config: ToolBrowserConfig 
         ...(input.time !== undefined ? { ms: number(input, 'time') * 1000 } : {}),
       }, options)
     }),
-    tool('browser_steps', `Run several page actions in order in one call, stopping at the first that fails, then return one view of the page. Use it when you already know the next actions, e.g. fill a form and submit it: refs from the latest view stay valid between steps on the same page. After a step that loads another page, later steps should not use old refs. At most ${BROWSER_MAX_STEPS} steps.`, {
+    tool('browser_steps', `Run several page actions in order in one call, stopping at the first that fails, then return one view of the page. Use it when you already know the next actions on this page, e.g. fill a form and submit it: refs from the latest view stay valid between steps. Open another page with browser_navigate first; after a step that loads another page, later steps should not use old refs. At most ${BROWSER_MAX_STEPS} steps.`, {
       steps: {
         type: 'array',
         minItems: 1,
@@ -350,7 +351,6 @@ export function browserTools(browser: BrowserService, config: ToolBrowserConfig 
             deltaY: { type: 'number', description: 'scroll: positive scrolls down' },
             textGone: { type: 'string', description: 'wait: text to wait to disappear' },
             time: { type: 'number', description: 'wait: seconds, at most 10' },
-            url: { type: 'string', description: 'navigate: the address' },
             button: { type: 'string', enum: ['left', 'right', 'middle'] },
             doubleClick: { type: 'boolean' },
           },

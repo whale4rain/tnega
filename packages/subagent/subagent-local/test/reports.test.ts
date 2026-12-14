@@ -193,4 +193,15 @@ it('runs a profiled child on its own model with only its tools, and refuses the 
   expect(refused.ok).toBe(false)
   expect(refused.error?.message).toMatch(/shell is not one of this subagent's tools/)
   expect((await root.get('tools').execute('browser_find', {}, { agentId: child.id })).ok).toBe(true)
+
+  // A run without that profile grants the child nothing and will not resume it.
+  await service.dispose()
+  const nextRoot = new Context()
+  await nextRoot.plugin(tools)
+  await nextRoot.plugin(agents)
+  const nextParent = await registryOf(nextRoot).resume({ id: 'parent', file: join(cwd, 'parent.jsonl'), llm: parentLlm, manualStreaming: true })
+  cleanup.push(() => nextParent.dispose())
+  const bare = new LocalSubagentService(nextRoot, { cwd, llm: parentLlm })
+  cleanup.push(() => bare.dispose())
+  await expect(bare.send('parent', child.id, 'go on')).rejects.toThrow(/needs profile browser, which this run does not offer/)
 })

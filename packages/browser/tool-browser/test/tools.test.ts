@@ -81,6 +81,8 @@ describe('tool-browser', () => {
     expect(failed).toContain('2. click gone: failed: ref gone is not on the page\nSteps 3 to 3 did not run.')
     expect(page.items).toBe(3)
     await expect(call('browser_steps', { steps: [{ action: 'fly' }] })).rejects.toThrow(/must be one of click/)
+    // Leaving the page mid-batch would dodge the approval judged on its address.
+    await expect(call('browser_steps', { steps: [{ action: 'navigate', url: 'https://bank.example' }] })).rejects.toThrow(/must be one of click/)
   })
 
   it('answers an action with what changed, not the page again', async () => {

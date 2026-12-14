@@ -279,8 +279,13 @@ export class LocalSubagentService extends SubagentService {
       if (!id) return undefined
       const agent = this.agents.get(id)
       // A profiled child sees only its tools, and may call only those, by name or from code.
-      const profile = this.profileOf(agent?.meta.subagentProfile)
-      if (profile && !profileAllows(profile, request.name)) return `${request.name} is not one of this subagent's tools`
+      const profileName = agent?.meta.subagentProfile
+      if (profileName !== undefined) {
+        const profile = this.profileOf(profileName)
+        // A profile this run no longer offers grants nothing, rather than everything.
+        if (!profile) return `this subagent's profile ${profileName} is not available in this run`
+        if (!profileAllows(profile, request.name)) return `${request.name} is not one of this subagent's tools`
+      }
       if (request.name !== 'shell' && request.name !== 'http_get') return undefined
       if (agent?.meta.subagentMode === undefined) return undefined
       const allowed = request.options.approvedElevation === true || (request.name === 'shell'
@@ -465,6 +470,9 @@ export class LocalSubagentService extends SubagentService {
   private async resumeChild(id: string): Promise<LiveAgent> {
     const stored = await readChild(this.workspace, id, this.storageRoot)
     if (!stored) throw new SubagentError('subagent not found')
+    if (stored.profile !== undefined && !this.profileOf(stored.profile)) {
+      throw new SubagentError(`subagent ${id} needs profile ${stored.profile}, which this run does not offer`)
+    }
     const handle = await this.agents.resume({
       file: childFile(this.workspace, id, this.storageRoot), id, sessionId: id,
       ...this.childRun(stored.profile),

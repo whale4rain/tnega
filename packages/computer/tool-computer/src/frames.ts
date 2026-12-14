@@ -1,5 +1,5 @@
 import type { ComputerScreenshot, ComputerTree } from '@tnega/computer'
-import { boxArea, changedBox, crop, decodePng, drawMarks, encodePng, padBox, type Bitmap, type Mark, type PixelBox } from '@tnega/computer-image'
+import { boxArea, changedBox, crop, decodePng, drawMarks, encodePng, padBox, type Bitmap, type Mark } from '@tnega/computer-image'
 
 /** Grow the changed box by this much, so the change keeps some context around it. */
 const CROP_MARGIN = 24
@@ -60,12 +60,14 @@ export class FrameMemory {
     const now = decodePng(Buffer.from(shot.data, 'base64'))
     const before = this.frames.get(shot.windowId)
     const fullBefore = this.last?.windowId === shot.windowId && this.last.full
-    if (!now) return this.whole(shot, undefined, marks)
+    // Marks come from a fresh tree read that replaces earlier tokens, so the
+    // model gets every mark on a whole frame, never a patch with only some.
+    if (!now || marks?.marks.length) return this.whole(shot, now, marks)
     if (before && fullBefore) {
       const changed = changedBox(before, now)
       if (!changed) {
-        // Nothing to look at: the last image still shows the window.
-        this.remember(shot.windowId, now)
+        // Nothing to look at: the last image still shows the window. The base
+        // stays that image, so small changes cannot add up unseen.
         return { note: `the window looks the same as in the last screenshot (${shot.width}x${shot.height} px), so no new image is attached.` }
       }
       const box = padBox(changed, CROP_MARGIN, now.width, now.height)
@@ -73,8 +75,8 @@ export class FrameMemory {
         this.remember(shot.windowId, now)
         this.last = { windowId: shot.windowId, full: false }
         return {
-          note: `only the part that changed since the last screenshot: (${box.x1},${box.y1})-(${box.x2},${box.y2}) of the ${shot.width}x${shot.height} px window; the rest looks as before. Points stay full-window pixels.${markNote(marks, box)}`,
-          image: { mediaType: 'image/png', data: Buffer.from(encodePng(crop(marked(now, marks), box))).toString('base64') },
+          note: `only the part that changed since the last screenshot: (${box.x1},${box.y1})-(${box.x2},${box.y2}) of the ${shot.width}x${shot.height} px window; the rest looks as before. Points stay full-window pixels.`,
+          image: { mediaType: 'image/png', data: Buffer.from(encodePng(crop(now, box))).toString('base64') },
         }
       }
     }
@@ -112,18 +114,30 @@ export class FrameMemory {
   }
 }
 
-function marked(bitmap: Bitmap, marks: MarkSet | undefined): Bitmap {
-  return marks?.marks.length ? drawMarks(bitmap, marks.marks) : bitmap
-}
+/**
+ * One {@link FrameMemory} per Agent: what one model has seen says nothing
+ * about another's context, and a compacted context has lost its images.
+ */
+export class FrameStore {
+  private readonly memories = new Map<string, FrameMemory>()
 
-function inside(mark: Mark, box: PixelBox): boolean {
-  return mark.x < box.x2 && mark.y < box.y2 && mark.x + mark.width > box.x1 && mark.y + mark.height > box.y1
+  of(agentId: string | undefined): FrameMemory {
+    const key = agentId ?? ''
+    let memory = this.memories.get(key)
+    if (!memory) {
+      memory = new FrameMemory()
+      this.memories.set(key, memory)
+    }
+    return memory
+  }
+
+  forget(agentId: string | undefined): void {
+    this.memories.delete(agentId ?? '')
+  }
 }
 
 /** The words that turn drawn numbers into element tokens. */
-function markNote(marks: MarkSet | undefined, box?: PixelBox): string {
+function markNote(marks: MarkSet | undefined): string {
   if (!marks?.marks.length) return ''
-  const shown = box ? marks.legend.filter((_row, index) => inside(marks.marks[index]!, box)) : marks.legend
-  if (!shown.length) return ''
-  return `\nNumbered boxes are elements of snapshot ${marks.snapshotId}: aim with element_token "${marks.snapshotId}:N" rather than pixels.\n${shown.join('\n')}`
+  return `\nNumbered boxes are elements of snapshot ${marks.snapshotId}, which replaces earlier tokens for this window: aim with element_token "${marks.snapshotId}:N" rather than pixels.\n${marks.legend.join('\n')}`
 }

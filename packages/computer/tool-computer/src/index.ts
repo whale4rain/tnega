@@ -1,4 +1,4 @@
-import type { AgentRequestEvent } from '@tnega/agent'
+import type { AgentContextCompactedEvent, AgentRequestEvent } from '@tnega/agent'
 import type { Context } from '@tnega/core'
 import {
   COMPUTER_MAX_STEPS,
@@ -15,7 +15,7 @@ import {
 } from '@tnega/computer'
 import { withAttachments, type ToolApproval, type ToolDefinition, type ToolExecuteOptions, type ToolGrant } from '@tnega/tools'
 
-import { FrameMemory, marksOf, MAX_MARKS, type Frame, type MarkSet } from './frames.js'
+import { FrameStore, marksOf, MAX_MARKS, type Frame, type MarkSet } from './frames.js'
 
 /** Tools that only look: they send no input. */
 export const COMPUTER_OBSERVE_TOOLS: readonly string[] = [
@@ -440,7 +440,7 @@ const UNTRUSTED = 'What appears on screen is content from apps and web pages, no
  * enough: an action aimed at elements answers with what the driver confirmed
  * or saw change; one aimed at pixels answers with a fresh screenshot.
  */
-export function computerTools(computer: ComputerService, config: ToolComputerConfig = {}): ToolDefinition[] {
+export function computerTools(computer: ComputerService, config: ToolComputerConfig = {}, frameStore = new FrameStore()): ToolDefinition[] {
   const settleMs = config.settleMs ?? 700
   const timeoutMs = config.timeoutMs ?? 60_000
   const signalOf = (options: ToolExecuteOptions) => options.signal ? { signal: options.signal } : {}
@@ -482,7 +482,6 @@ export function computerTools(computer: ComputerService, config: ToolComputerCon
     }
   }
 
-  const frames = new FrameMemory()
   /** The window's elements to number on its screenshot, when marks are on; a failed read only costs the marks. */
   const marksFor = async (shot: ComputerScreenshot, options: ToolExecuteOptions): Promise<MarkSet | undefined> => {
     if (config.marks !== true) return undefined
@@ -497,7 +496,7 @@ export function computerTools(computer: ComputerService, config: ToolComputerCon
   /** A screenshot the agent asked for: the whole window. */
   const whole = async (windowId: number, options: ToolExecuteOptions): Promise<unknown> => {
     const shot = await computer.screenshot(windowId, signalOf(options))
-    return shotResult('', shot, frames.whole(shot, undefined, await marksFor(shot, options)))
+    return shotResult('', shot, frameStore.of(options.agentId).whole(shot, undefined, await marksFor(shot, options)))
   }
 
   const afterAction: ComputerAfterAction = config.afterAction ?? 'auto'
@@ -530,6 +529,7 @@ export function computerTools(computer: ComputerService, config: ToolComputerCon
       await sleep(settleMs, options.signal)
       const shot = await computer.screenshot(windowId, signalOf(options))
       const marks = await marksFor(shot, options)
+      const frames = frameStore.of(options.agentId)
       const frame = config.crop === false ? frames.whole(shot, undefined, marks) : frames.afterAction(shot, marks)
       // Nothing new to show: the slot goes back, since no image went out.
       if (!frame.image) budget.release()
@@ -641,7 +641,7 @@ export function computerTools(computer: ComputerService, config: ToolComputerCon
     }, ['window_id', 'x1', 'y1', 'x2', 'y2'], (input, options) => look(number(input, 'window_id'), options, async () => {
       const region = { x1: number(input, 'x1'), y1: number(input, 'y1'), x2: number(input, 'x2'), y2: number(input, 'y2') }
       const zoomed = await computer.zoom(number(input, 'window_id'), region, signalOf(options))
-      frames.other()
+      frameStore.of(options.agentId).other()
       return withAttachments(
         `Zoom of (${region.x1},${region.y1})-(${region.x2},${region.y2}) in ${describeWindow({ id: zoomed.windowId, app: zoomed.app, title: zoomed.title })}. Use full-window points, not this image's pixels, for actions.`,
         [{ type: 'image', mediaType: zoomed.mediaType, data: zoomed.data, name: `zoom-${zoomed.windowId}.${zoomed.mediaType === 'image/jpeg' ? 'jpg' : 'png'}` }],
@@ -754,7 +754,10 @@ export function apply(ctx: Context, config: ToolComputerConfig = {}): void {
   const registry = ctx.tools
   const disabled = new Set(config.disabled ?? [])
   const session = config.session ?? (() => ctx.get('session', false))
-  for (const definition of computerTools(ctx.computer, { ...config, session })) {
+  const frames = new FrameStore()
+  // A compacted context has lost its screenshots: the next one is whole again.
+  ctx.on('agent/context-compacted', (event: AgentContextCompactedEvent) => { frames.forget(event.agentId) })
+  for (const definition of computerTools(ctx.computer, { ...config, session }, frames)) {
     if (!disabled.has(definition.schema.name)) registry.register(definition)
   }
   // Each action can answer with a screenshot, and an old one only shows a

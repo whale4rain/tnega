@@ -97,8 +97,8 @@ export function browserWorkerProfiles(
   return {
     browser: {
       ...BROWSER_WORKER_PROFILE,
+      // Its own model's window, not the run's: the route may have switched to Flash.
       llm: browserWorkerAdapter(effective, apiKey),
-      ...(effective.contextWindow !== undefined ? { contextWindow: effective.contextWindow } : {}),
     },
   }
 }
