@@ -34,6 +34,11 @@ export interface LocalMemoryConfig {
   today?: () => string
   /** The `shared` scope (a Project's memory), served from elsewhere. */
   shared?: MemoryFolder
+  /**
+   * The user scope kept elsewhere, such as a server account's rows; its
+   * `MEMORY.md` is the core. Without it the user scope is `globalFile`.
+   */
+  user?: MemoryFolder
 }
 
 const HISTORY = '.history.jsonl'
@@ -133,10 +138,12 @@ export class LocalMemoryService extends MemoryService {
   private readonly projectFile: string
   private readonly today: () => string
   private readonly shared: MemoryFolder | undefined
+  private readonly user: MemoryFolder | undefined
 
   constructor(ctx: Context, config: LocalMemoryConfig = {}) {
     super(ctx)
     this.shared = config.shared
+    this.user = config.user
     this.globalFile = resolve(config.globalFile ?? join(resolveTnegaHome(), 'MEMORY.md'))
     this.projectFile = resolve(config.cwd ?? process.cwd(), '.tnega', 'MEMORY.md')
     this.today = config.today ?? localDate
@@ -146,9 +153,13 @@ export class LocalMemoryService extends MemoryService {
     return scope === 'global' || scope === 'project' || (scope === 'shared' && this.shared !== undefined)
   }
 
-  private sharedFolder(): MemoryFolder {
-    if (!this.shared) throw new MemoryError('there is no Project memory here', 'MEMORY_INVALID')
-    return this.shared
+  /** The folder that serves a scope kept elsewhere: a Project's records, or a server account's user memory. */
+  private external(scope: MemoryScope): MemoryFolder | undefined {
+    if (scope === 'shared') {
+      if (!this.shared) throw new MemoryError('there is no Project memory here', 'MEMORY_INVALID')
+      return this.shared
+    }
+    return scope === 'global' ? this.user : undefined
   }
 
   private coreFile(scope: MemoryScope): string {
@@ -266,7 +277,8 @@ export class LocalMemoryService extends MemoryService {
   }
 
   override async list(scope: MemoryScope): Promise<MemoryFileInfo[]> {
-    if (scope === 'shared') return this.sharedFolder().list()
+    const external = this.external(scope)
+    if (external) return external.list()
     const folder = this.folder(scope)
     const paths = (await this.walk(folder, '', 1)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
     const files: MemoryFileInfo[] = []
@@ -286,7 +298,8 @@ export class LocalMemoryService extends MemoryService {
   }
 
   override async readFile(scope: MemoryScope, path: string): Promise<string | undefined> {
-    if (scope === 'shared') return this.sharedFolder().readFile(path)
+    const external = this.external(scope)
+    if (external) return external.readFile(path)
     const normalized = normalizeMemoryPath(path)
     if (normalized === MEMORY_CORE) return this.read(scope)
     return this.readOptional(this.topicFile(scope, normalized))
@@ -311,7 +324,8 @@ export class LocalMemoryService extends MemoryService {
   }
 
   override async writeFile(scope: MemoryScope, path: string, topic: { description?: string; body: string }, options: MemoryWriteOptions): Promise<void> {
-    if (scope === 'shared') return this.sharedFolder().writeFile(path, topic, options)
+    const external = this.external(scope)
+    if (external) return external.writeFile(path, topic, options)
     const normalized = normalizeMemoryPath(path)
     if (typeof topic.body !== 'string') throw new MemoryError('memory content must be a string', 'MEMORY_INVALID')
     if (normalized === MEMORY_CORE) return this.writeCore(scope, topic.body, options, 'write')
@@ -337,7 +351,8 @@ export class LocalMemoryService extends MemoryService {
   }
 
   override async editFile(scope: MemoryScope, path: string, oldText: string, newText: string, options: MemoryWriteOptions): Promise<void> {
-    if (scope === 'shared') return this.sharedFolder().editFile(path, oldText, newText, options)
+    const external = this.external(scope)
+    if (external) return external.editFile(path, oldText, newText, options)
     const normalized = normalizeMemoryPath(path)
     if (typeof oldText !== 'string' || !oldText) throw new MemoryError('the text to replace is empty', 'MEMORY_INVALID')
     if (typeof newText !== 'string') throw new MemoryError('the replacement must be a string', 'MEMORY_INVALID')
@@ -360,7 +375,8 @@ export class LocalMemoryService extends MemoryService {
   }
 
   override async deleteFile(scope: MemoryScope, path: string, options: MemoryWriteOptions): Promise<void> {
-    if (scope === 'shared') return this.sharedFolder().deleteFile(path, options)
+    const external = this.external(scope)
+    if (external) return external.deleteFile(path, options)
     const normalized = normalizeMemoryPath(path)
     if (normalized === MEMORY_CORE) throw new MemoryError(`${MEMORY_CORE} cannot be deleted; write it empty instead`, 'MEMORY_INVALID')
     const file = this.topicFile(scope, normalized)
@@ -377,7 +393,8 @@ export class LocalMemoryService extends MemoryService {
   }
 
   override async history(scope: MemoryScope, limit = 50, path?: string): Promise<MemoryHistoryEntry[]> {
-    if (scope === 'shared') return this.sharedFolder().history(limit, path)
+    const external = this.external(scope)
+    if (external) return external.history(limit, path)
     const normalized = path === undefined ? undefined : normalizeMemoryPath(path)
     return (await this.historyLines(scope))
       .filter(line => normalized === undefined || line.entry.path === normalized)
@@ -386,13 +403,15 @@ export class LocalMemoryService extends MemoryService {
   }
 
   override async previousVersion(scope: MemoryScope, path: string, at: string): Promise<string | null | undefined> {
-    if (scope === 'shared') return this.sharedFolder().previousVersion(path, at)
+    const external = this.external(scope)
+    if (external) return external.previousVersion(path, at)
     const normalized = normalizeMemoryPath(path)
     return (await this.historyLines(scope)).find(line => line.entry.path === normalized && line.entry.at === at)?.previous
   }
 
   override async restore(scope: MemoryScope, path: string, at: string, options: MemoryWriteOptions): Promise<void> {
-    if (scope === 'shared') return this.sharedFolder().restore(path, at, options)
+    const external = this.external(scope)
+    if (external) return external.restore(path, at, options)
     const normalized = normalizeMemoryPath(path)
     const previous = await this.previousVersion(scope, normalized, at)
     if (previous === undefined) throw new MemoryError(`no restorable change of ${normalized} at ${at}`, 'MEMORY_NOT_FOUND')
@@ -479,6 +498,7 @@ export class LocalMemoryService extends MemoryService {
     if (scope !== 'global' && scope !== 'project') {
       throw new MemoryError(`invalid memory scope: ${String(scope)}`, 'MEMORY_INVALID')
     }
+    if (scope === 'global' && this.user) return this.user.readFile(MEMORY_CORE).then(text => text ?? '')
     const path = scope === 'global' ? this.globalFile : this.projectFile
     return exclusive(path, async () => {
       await migrateLegacyFile(path)
@@ -491,10 +511,20 @@ export class LocalMemoryService extends MemoryService {
     if (!entry || /[\r\n]/.test(entry)) {
       throw new MemoryError('global memory must be one non-empty line', 'MEMORY_INVALID')
     }
+    const line = `- ${entry.replace(/^-\s*/, '')}`
+    const user = this.user
+    if (user) {
+      return (async () => {
+        const current = ((await user.readFile(MEMORY_CORE)) ?? '').trim()
+        if (current.split('\n').some(existing => existing.trim() === line)) return current
+        const next = current ? `${current}\n${line}\n` : `# User preferences\n\n${line}\n`
+        await user.writeFile(MEMORY_CORE, { body: next }, { author: 'agent' })
+        return next
+      })()
+    }
     return exclusive(this.globalFile, async () => {
       await migrateLegacyFile(this.globalFile)
       const current = (await readText(this.globalFile)).trim()
-      const line = `- ${entry.replace(/^-\s*/, '')}`
       if (current.split('\n').some(existing => existing.trim() === line)) return current
       const next = current ? `${current}\n${line}\n` : `# User preferences\n\n${line}\n`
       if (next.length > MAX_GLOBAL_MEMORY_CHARS) {

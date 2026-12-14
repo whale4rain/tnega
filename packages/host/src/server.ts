@@ -19,7 +19,9 @@ import { createPluginWorkshop } from '@tnega/plugin-host'
 import { effectiveApiKey, effectiveLlmConfig, MEMORY_DREAM_DEFAULTS, readSystemConfig, SystemConfigError, upsertModelRoute } from '@tnega/config'
 import { memoryDream, memoryDreamRoutes } from '@tnega/memory-dream'
 import { SqliteSessionIndex } from '@tnega/session-search-sqlite'
+import type { MemoryFolder } from '@tnega/memory'
 import { memoryLocal } from '@tnega/memory-local'
+import { openPgMemory } from '@tnega/memory-pg'
 import { memoryRoutes } from '@tnega/memory-routes'
 import { defaultWorkspace } from '@tnega/home'
 import { dedupe } from '@tnega/web-kit'
@@ -315,6 +317,22 @@ export async function startWebServer(
   if (agentNode && state.sessions.kind !== 'postgres') throw new Error('an agent node keeps its state on Postgres, shared with the other nodes')
   // Remembered secrets go with the state: sealed in Postgres with a master key, else the owner-only file.
   const secretVault = await openSecretVault(state)
+  // A member's user memory is theirs, kept with the state: never the server's
+  // own tnega home, which every member would share.
+  const membersRoot = options.accounts?.membersRoot
+  const pgMemory = membersRoot && state.sessions.kind === 'postgres' ? await openPgMemory({ url: state.sessions.url }) : undefined
+  const userMemory = pgMemory && membersRoot
+    ? (workspace: string): MemoryFolder | undefined => {
+        const login = memberLoginOf(membersRoot, threadCloneOwner(workspace) ?? workspace)
+        return login ? pgMemory.folder(`member:${login}`) : undefined
+      }
+    : undefined
+  const openMemory = async (workspace: string) => {
+    const scope = new Context()
+    const user = userMemory?.(workspace)
+    await scope.plugin(memoryLocal, { cwd: workspace, ...(user ? { user } : {}) })
+    return { memory: scope.get('memory'), dispose: () => scope.fiber.dispose() }
+  }
   if (options.machines) {
     // The egress proxy adds a box's keys from its folder's remembered secrets (GITHUB_TOKEN included).
     await root.plugin(machinesCapability, {
@@ -369,6 +387,7 @@ export async function startWebServer(
     processes: new Map(),
     sessionIndex,
     secrets: secretVault.vault,
+    ...(userMemory ? { userMemory } : {}),
     web,
     sessions: root.get('sessionStore'),
     // On Postgres, Project Thread logs are rows too, not files on the server's disk.
@@ -475,21 +494,11 @@ export async function startWebServer(
       const apiKey = effectiveApiKey(config, process.env, routeId)
       return apiKey || effective.auth === 'chatgpt' ? compactionAdapter(effective, apiKey ?? '') : undefined
     },
-    openMemory: async (workspace: string) => {
-      const scope = new Context()
-      await scope.plugin(memoryLocal, { cwd: workspace })
-      return { memory: scope.get('memory'), dispose: () => scope.fiber.dispose() }
-    },
+    openMemory,
   })
   await root.plugin(memoryDreamRoutes)
   // The memory screens: list, edit, history and undo of a workspace's memory folder.
-  await root.plugin(memoryRoutes, {
-    openMemory: async (workspace: string) => {
-      const scope = new Context()
-      await scope.plugin(memoryLocal, { cwd: workspace })
-      return { memory: scope.get('memory'), dispose: () => scope.fiber.dispose() }
-    },
-  })
+  await root.plugin(memoryRoutes, { openMemory })
   registerApiRoutes(context.web, options.version ? { version: options.version } : {})
   context.web.register({
     kind: 'prefix',
@@ -559,6 +568,7 @@ export async function startWebServer(
       context.processes.clear()
       await Promise.all(registries.map(registry => registry.dispose()))
       await secretVault.close()
+      await pgMemory?.close()
     },
   }
 }

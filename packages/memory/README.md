@@ -8,6 +8,9 @@ Memory is a three-role capability seam:
 | Service Provider | `@tnega/memory-local` | Markdown files, write serialization, size limits and atomic replacement |
 | Consumer | `@tnega/tool-memory` | The `memory` tool, the memory section of the prompt frame, and project-memory curation after compaction |
 | Consumer | `@tnega/memory-dream` | Dreaming: background curation of project memory from sessions that changed and went quiet |
+| Consumer | `@tnega/memory-routes` | `/api/memory/*`: list, read, write and delete files, history, old versions, restore and candidates |
+| Folder | `@tnega/memory-blackboard` | A Project's blackboard `memory` records as a `MemoryFolder` (the `shared` scope) |
+| Folder | `@tnega/memory-pg` | One owner's memory folder in Postgres (a server member's user scope) |
 
 Each scope is a folder: a core file that is always loaded, and topic files the agent opens on demand.
 
@@ -15,8 +18,14 @@ Each scope is a folder: a core file that is always loaded, and topic files the a
 | --- | --- | --- |
 | `global` / `user` | `~/.tnega/MEMORY.md` (`TNEGA_HOME`) | `~/.tnega/memory/**.md` |
 | `project` / `workspace` | `<workspace>/.tnega/MEMORY.md` | `<workspace>/.tnega/memory/**.md` |
+| `shared` / `project` | none | a Project's blackboard `memory` records, one file each (Project threads only) |
 
-Existing lowercase `memory.md` files are moved to the new names on first access. Each core is limited to 4,000 characters; topic files to 8,000 characters and 200 per scope. A topic file starts with frontmatter the provider owns (`description`, which says when to read the file, and `updated`). Paths are relative, end in `.md`, are at most three levels deep and have no hidden or `..` segments. Text that looks like a credential is refused. Every change is appended to `memory/.history.jsonl` with its author (`agent`, `user`, `compaction`, `dream`).
+A `MemoryFolder` is a scope kept somewhere else than the provider's own files; the composition hands it to `memory-local`:
+
+- `shared`: in a Project, each thread's memory has a third scope over the blackboard's `memory` records (`<id>.md`, `:` in an id shown as `+`). A record without a description shows its first line; records from the automatic extractor are `(unverified)`. Every write is a new record version with the version it read, so a concurrent change fails instead of overwriting; the record versions are the history, and restore commits an older version again. Threads use the `memory` tool for it; `write_memory` stays the coordinator's.
+- `user` on a server: with accounts and state on Postgres, a member's user scope is their own rows (`memory_file`, `memory_change`, owner `member:<login>`), never the server's tnega home. Old contents are kept for the newest 20 changes of each file and 600 changes per owner. The server owner's own folders keep the home file.
+
+Existing lowercase `memory.md` files are moved to the new names on first access. Each core is limited to 4,000 characters; topic files to 8,000 characters and 200 per scope. A topic file starts with frontmatter the provider owns (`description`, which says when to read the file, and `updated`). Paths are relative, end in `.md`, are at most three levels deep and have no hidden or `..` segments. Text that looks like a credential is refused. Every change is appended to `memory/.history.jsonl` with its author (`agent`, `user`, `compaction`, `dream`) and the file's previous text, so `restore` can put a file back as it was before any change (once the history passes 1 MB, old text is kept only for the newest 20 changes of each file).
 
 The memory section of the prompt frame holds each core in full and one index line per topic file (`path: description`, at most 80 per scope; past that the most recently updated, then a pointer to `memory list`). The frame is built at a session's first request and at compaction only, so a memory write never moves the cached prefix: the agent sees its own writes in the tool result, and other writers' changes at the next compaction or session.
 

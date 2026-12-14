@@ -840,6 +840,7 @@ export async function projectHostFor(
     context.projectHosts?.delete(path)
     await existing.host.dispose()
   }
+  const userMemory = context.userMemory?.(path)
   const host = new ProjectHost({
     ...(context.ptcRuntime ? { ptcRuntime: context.ptcRuntime } : {}),
     workspace: path,
@@ -858,6 +859,7 @@ export async function projectHostFor(
     ...(context.pullRequestLookup ? { pullRequestLookup: context.pullRequestLookup(path) } : {}),
     ...(context.pullRequestForge ? { pullRequestForge: context.pullRequestForge(path) } : {}),
     ...(context.projectExtensions?.length ? { extensions: context.projectExtensions } : {}),
+    ...(userMemory ? { userMemory } : {}),
     builtinTools: {
       cwd: path,
       processes: processesFor(context, path),

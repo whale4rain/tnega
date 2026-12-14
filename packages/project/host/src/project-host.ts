@@ -42,6 +42,7 @@ const ROOM_EVIDENCE_MESSAGES = 8
 import { COORDINATOR_SYSTEM_PROMPT, THREAD_SYSTEM_PROMPT, threadLocal } from '@tnega/thread-local'
 import { DEFAULT_THREAD_LIMITS, type ThreadRecord, type ThreadService } from '@tnega/thread'
 import { toolBlackboard } from '@tnega/tool-blackboard'
+import type { MemoryFolder } from '@tnega/memory'
 import { blackboardMemoryFolder } from '@tnega/memory-blackboard'
 import { AttentionError, type UserDecision } from '@tnega/attention'
 import { attentionBlackboard } from '@tnega/attention-blackboard'
@@ -100,6 +101,8 @@ export interface ProjectHostOptions {
   threadMachines?: ThreadMachines
   /** Limits for turns nobody watches; a server sets them. */
   unattended?: UnattendedLimits
+  /** The workspace owner's user memory when a server keeps it (a member's own rows). */
+  userMemory?: MemoryFolder
   /**
    * Unmount a project after this long with nobody watching it, no Agent
    * running, no approval waiting and nothing queued for its threads (v2
@@ -1140,7 +1143,11 @@ export class ProjectHost {
           ptc: false,
           // Workspace memory belongs to the Project's workspace, not the thread's
           // worktree; the "project" scope is the Project's shared records.
-          memory: { workspace: this.workspace, shared: blackboardMemoryFolder(agentCtx.get('blackboard')) },
+          memory: {
+            workspace: this.workspace,
+            shared: blackboardMemoryFolder(agentCtx.get('blackboard')),
+            ...(this.options.userMemory ? { user: this.options.userMemory } : {}),
+          },
         })
         await local.plugin(toolBlackboard, { cwd })
         await local.plugin(toolJobs, { resolveSession: (id?: string) => registry.get(id ?? thread.id)?.session })

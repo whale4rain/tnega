@@ -162,8 +162,9 @@ export function normalizeMemoryDescription(description: unknown): string {
 
 /**
  * A memory folder kept somewhere else than the provider's own storage, such
- * as a Project's shared records. It has topic files only, no core. The
- * composition hands one to a provider; the provider serves it as `shared`.
+ * as a Project's shared records (served as `shared`, topic files only) or a
+ * server account's user memory (served as `global`, where `MEMORY.md` is the
+ * core: raw text, no frontmatter). The composition hands one to a provider.
  */
 export interface MemoryFolder {
   list(): Promise<MemoryFileInfo[]>

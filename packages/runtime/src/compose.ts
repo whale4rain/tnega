@@ -192,9 +192,10 @@ export interface RuntimeSpec {
   /**
    * Mount the memory service and its tool. `workspace` overrides whose
    * workspace memory this is; `shared` adds a third scope kept elsewhere,
-   * such as a Project's shared records.
+   * such as a Project's shared records; `user` keeps the user scope
+   * elsewhere, such as a server account's rows.
    */
-  memory?: boolean | { workspace?: string; shared?: MemoryFolder }
+  memory?: boolean | { workspace?: string; shared?: MemoryFolder; user?: MemoryFolder }
   /** Mount the run summary tool. */
   summary?: boolean
   /**
@@ -482,13 +483,13 @@ export const skillsCapability: Plugin = {
   },
 }
 
-export interface MemoryCapabilitySpec { workspace: string; writeTool?: boolean; shared?: MemoryFolder }
+export interface MemoryCapabilitySpec { workspace: string; writeTool?: boolean; shared?: MemoryFolder; user?: MemoryFolder }
 
 export const memoryCapability: Plugin = {
   name: 'capability:memory',
   inject: ['tools'],
   async apply(ctx: Context, spec: MemoryCapabilitySpec) {
-    await ctx.plugin(memoryLocal, { cwd: spec.workspace, ...(spec.shared ? { shared: spec.shared } : {}) })
+    await ctx.plugin(memoryLocal, { cwd: spec.workspace, ...(spec.shared ? { shared: spec.shared } : {}), ...(spec.user ? { user: spec.user } : {}) })
     await ctx.plugin(toolMemory, { writeTool: spec.writeTool !== false })
   },
 }
@@ -641,8 +642,8 @@ export const runtimeCapabilities: Plugin = {
     if (local && (spec.skills ?? builtinOn)) await ctx.plugin(skillsCapability, { workspace: spec.workspace })
     if (spec.memory) {
       const options = typeof spec.memory === 'object' ? spec.memory : {}
-      const shared = options.shared
-      await ctx.plugin(memoryCapability, { workspace: options.workspace ?? hostWorkspace, writeTool: builtinOn, ...(shared ? { shared } : {}) })
+      const { shared, user } = options
+      await ctx.plugin(memoryCapability, { workspace: options.workspace ?? hostWorkspace, writeTool: builtinOn, ...(shared ? { shared } : {}), ...(user ? { user } : {}) })
     }
 
     if (spec.jobs) {

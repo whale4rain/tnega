@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@tnega/core'
-import { MemoryError } from '@tnega/memory'
+import { MemoryError, type MemoryFolder } from '@tnega/memory'
 import { memoryLocal } from '../src/index.js'
 
 const directories: string[] = []
@@ -159,6 +159,38 @@ describe('topic files', () => {
       await expect(memory.editFile('project', 'a.md', '- z', '- y', { author: 'agent' })).rejects.toThrow(/0 times/)
     } finally {
       await root.fiber.dispose()
+    }
+  })
+})
+
+describe('user memory kept elsewhere', () => {
+  it('serves the user scope, core included, from the given folder and leaves the home file alone', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'tnega-memory-user-'))
+    const files = new Map<string, string>()
+    const user: MemoryFolder = {
+      async list() { return [...files.keys()].filter(path => path !== 'MEMORY.md').map(path => ({ path, description: 'd', size: 1 })) },
+      async readFile(path) { return files.get(path) },
+      async writeFile(path, topic) { files.set(path, path === 'MEMORY.md' ? `${topic.body.trim()}\n` : topic.body) },
+      async editFile() {},
+      async deleteFile(path) { files.delete(path) },
+      async history() { return [] },
+      async previousVersion() { return undefined },
+      async restore() {},
+    }
+    const ctx = new Context()
+    try {
+      await ctx.plugin(memoryLocal, { cwd, globalFile: join(cwd, 'home', 'MEMORY.md'), user })
+      await ctx.memory.rememberGlobal('Prefers short replies')
+      await ctx.memory.writeFile('global', 'style.md', { description: 'Style', body: 'No em dashes.' }, { author: 'user' })
+      expect(await ctx.memory.read('global')).toBe('# User preferences\n\n- Prefers short replies\n')
+      expect((await ctx.memory.list('global')).map(file => file.path)).toEqual(['style.md'])
+      await expect(readFile(join(cwd, 'home', 'MEMORY.md'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+      // The workspace scope stays in the workspace.
+      await ctx.memory.writeProject('- Use pnpm')
+      expect(readFileSync(join(cwd, '.tnega', 'MEMORY.md'), 'utf8')).toBe('- Use pnpm\n')
+    } finally {
+      await ctx.fiber.dispose()
+      await rm(cwd, { recursive: true, force: true })
     }
   })
 })

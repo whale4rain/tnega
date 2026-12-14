@@ -1,3 +1,4 @@
+import type { MemoryFolder } from '@tnega/memory'
 import { IncomingMessage, ServerResponse } from 'node:http'
 import { HttpError, errorMessage, readJsonBody, sendError, sendJson, writeSse } from '@tnega/web-kit'
 import { MAX_RUN_BODY_BYTES, adapterFromConfig, compactionAdapter, computerSpec, hostPlugins, isActive, mountBrowser, parseRunAttachments, permissionNotice, processesFor, resolveSessionLlm, runKey, searchApiKey, sessionModelRoute, userMessage, withSessionLog } from './support.js'
@@ -104,6 +105,7 @@ export async function handleRun(
       ...(context.browser ? { browser: context.browser } : {}),
       processes: processesFor(context, workspace),
       ...(context.secrets ? { secrets: context.secrets } : {}),
+      ...userMemoryOf(context, workspace),
       hostPlugins: hostPlugins(context, workspace),
     })
     return
@@ -550,6 +552,8 @@ export interface ResidentRunRequest {
   processes?: ProcessRegistry
   /** The host's secret vault; the runtime binds it to this Session. */
   secrets?: SecretVault
+  /** The person's user memory kept on the server (`ServerContext.userMemory`). */
+  userMemory?: MemoryFolder
   /** Host-level plugins: the hot profile carrier and the plugin dev workshop. */
   hostPlugins?: readonly Plugin[]
   /** The signed-in person who asked; with boxes on, the turn works in their box. */
@@ -608,7 +612,7 @@ export async function createResidentRuntime(
       allowPrivateNetwork: async () => (await currentPermission()) === 'bypass',
       ...(req.processes ? { processes: req.processes } : {}),
     },
-    memory: true,
+    memory: req.userMemory ? { user: req.userMemory } : true,
     summary: true,
     // Documents are what a work session delivers, so its office tools are not
     // conditional on finding one first.
@@ -860,8 +864,14 @@ export async function residentQuestionRequest(context: ServerContext, workspace:
     sessions: context.sessions,
     processes: processesFor(context, workspace),
     ...(context.secrets ? { secrets: context.secrets } : {}),
+    ...userMemoryOf(context, workspace),
     ...(context.ptcRuntime ? { ptcRuntime: context.ptcRuntime } : {}),
   }
+}
+
+function userMemoryOf(context: ServerContext, workspace: string): { userMemory?: MemoryFolder } {
+  const userMemory = context.userMemory?.(workspace)
+  return userMemory ? { userMemory } : {}
 }
 
 export async function runResidentTurn(
