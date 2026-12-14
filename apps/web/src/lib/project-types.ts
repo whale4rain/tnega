@@ -38,6 +38,10 @@ export interface ProjectThreadEntry {
   /** Running now. */
   working: boolean
   updatedAt: number
+  /** What it is doing, or why it failed: one line. */
+  detail?: string
+  /** The question of its open decision card. */
+  asking?: string
 }
 
 /** Where a pull request stands on the forge; the server asks `gh` and falls back to what was recorded. */

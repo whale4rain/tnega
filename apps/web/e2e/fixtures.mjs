@@ -93,7 +93,11 @@ export async function installFixtures(context) {
       if (path === '/api/sessions/session-fixture/questions') return json({ questions: [] })
       // Before the saved General Session arrives, the App briefly consults the draft coding settings.
       if (path === '/api/sessions/session-fixture/coding/commands') return json({ commands: [] })
-      if (path === '/api/projects') return json({ projects: [{ ...project, threads: { waiting: 1, failed: 0, working: 0 } }] })
+      if (path === '/api/projects') {
+        const threadList = threads.filter(thread => thread.depth === 1).map(thread => ({ id: thread.id, label: thread.label, state: thread.state, working: false, updatedAt: thread.updatedAt,
+          ...(thread.state === 'waiting' ? { detail: 'Which headings should stay?' } : {}) }))
+        return json({ projects: [{ ...project, threads: { waiting: 1, failed: 0, working: 0 }, threadList }] })
+      }
       if (path === '/api/projects/project') {
         const history = longHistory ? Array.from({ length: 60 }, (_, index) => message(`history-${index}`, index % 2 ? 'writer' : 'coordinator', [index % 2 ? 'coordinator' : 'writer'], 'progress', `History message ${index}: one concise update.`, 12000 + index * 1000)) : []
         return json({ ...snapshot, cursor: delivered ? 11 : 10, agentMessages: [...snapshot.agentMessages, ...(delivered ? [lateMessage] : []), ...history] })

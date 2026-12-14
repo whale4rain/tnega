@@ -234,13 +234,13 @@ try {
       })
     })
 
-    await check(`${theme}: an empty session stacks its recent sessions and keeps the greeting + composer on screen with keyboard open`, async () => {
+    await check(`${theme}: a new task fits Home's lists and keeps the greeting + composer on screen with keyboard open`, async () => {
       await page.getByRole('button', { name: 'Show sidebar' }).tap()
-      await page.getByRole('button', { name: 'New session', exact: true }).tap()
+      await page.getByRole('button', { name: 'New task', exact: true }).tap()
       await page.locator('.welcome-hero').waitFor()
       await noOverflow(page)
-      const recentClip = await page.locator('.welcome-recent-cards').evaluate(el => el.scrollWidth > el.clientWidth + 1)
-      assert.equal(recentClip, false, 'Recent sessions should stack without horizontal clipping')
+      const homeClip = await page.locator('.home-lists').evaluate(el => el.scrollWidth > el.clientWidth + 1)
+      assert.equal(homeClip, false, 'Home lists should fit without horizontal clipping')
       await page.screenshot({ path: resolve(artifacts, `welcome-${theme}.png`) })
       // Simulate iOS Safari keyboard (420px visible height above keyboard, panned 100px).
       await page.evaluate(() => {
@@ -309,15 +309,15 @@ try {
 
     await check(`${theme}: the sidebar opens over a scrim and its rows are thumb-sized`, async () => {
       await page.getByRole('button', { name: 'Show sidebar' }).tap()
-      const sidebar = page.getByRole('complementary', { name: 'Workspaces' })
+      const sidebar = page.getByRole('complementary', { name: 'Sidebar' })
       await waitFor(async () => ((await sidebar.boundingBox())?.x ?? -1) >= 0, 'sidebar in place')
       await onScreen(sidebar, 'Sidebar')
-      const row = await page.locator('.session-item .session-button').first().boundingBox()
-      assert(row && row.height >= 44 - 0.5, `Session row height ${row?.height}`)
+      const row = await page.locator('.side-item .side-row').first().boundingBox()
+      assert(row && row.height >= 44 - 0.5, `Sidebar row height ${row?.height}`)
       await page.screenshot({ path: resolve(artifacts, `sidebar-${theme}.png`) })
       const aside = page.locator('aside.sidebar')
       // Row menus have no hover to wait for on a touch screen.
-      assert.equal(await page.locator('.session-item .session-more').first().evaluate(element => getComputedStyle(element).opacity), '1')
+      assert.equal(await page.locator('.side-item .side-item-more').first().evaluate(element => getComputedStyle(element).opacity), '1')
       await page.goBack()
       await waitFor(async () => (await aside.getAttribute('aria-hidden')) === 'true', 'Back closes the sidebar')
       await page.getByRole('button', { name: 'Show sidebar' }).tap()

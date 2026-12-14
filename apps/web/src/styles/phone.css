@@ -364,8 +364,14 @@ label,
   }
 
   /* Sidebar rows for a thumb. */
-  .session-button {
+  .session-button,
+  .side-row,
+  .side-new {
     min-height: 44px;
+  }
+
+  .side-item > .menu-root {
+    top: 8px;
   }
 
   .sidebar {
@@ -454,6 +460,7 @@ label,
   /* The row menus in the sidebar: rename, delete, move. Without them a phone could not manage
      a session or a folder at all. */
   .session-more,
+  .side-item-more,
   .workspace-actions,
   .work-row-actions,
   .memory-actions {
@@ -464,6 +471,10 @@ label,
   .session-item:has(.session-more) .session-waited,
   .work-row.has-actions .work-row-time {
     visibility: hidden;
+  }
+
+  .side-item > .side-row {
+    padding-right: 40px;
   }
 
   /* The close of every Workbench tab, not only the active one. */

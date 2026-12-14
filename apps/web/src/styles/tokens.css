@@ -63,7 +63,7 @@
    * tightens or loosens together. The header matches the desktop title bar
    * (TITLE_BAR_HEIGHT), so the native window controls sit inside it.
    */
-  --header-h: 32px;
+  --header-h: 40px;
   /* Umbrella: the gap between the window ground and the panels floating on it. */
   --panel-gap: 12px;
   --toolbar-h: 28px;
@@ -91,7 +91,14 @@
   --nav-row-h: 34px;
   --nav-icon: 16px;
 
-  --sidebar-width: 264px;
+  --sidebar-width: 248px;
+  /* The frame (docs/design/app.md, "Frame"): one 40px title bar across the window, the warm frame
+     around the work surfaces, 8px between them, and 30px rows everywhere in the chrome. */
+  --titlebar-h: 40px;
+  --frame-gap: 8px;
+  --side-row-h: 30px;
+  --radius-surface: 12px;
+  --radius-row: 7px;
   --reading-width: 780px;
   /* The Workbench opens about as wide as the conversation it sits beside, until it is dragged. */
   --workbench-default: clamp(320px, 40vw, 760px);
