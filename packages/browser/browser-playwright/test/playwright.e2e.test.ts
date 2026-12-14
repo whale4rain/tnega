@@ -125,14 +125,14 @@ describe('browser-playwright with tool-browser', () => {
       const opened = String((await call('browser_navigate', { url: base })).output)
       expect(opened).toContain('HTTP 200')
       expect(opened).toContain('Title: Todo')
-      const textbox = /textbox "New todo" \[ref=(e\d+)\]/u.exec(opened)?.[1]
-      const button = /button "Add" \[ref=(e\d+)\]/u.exec(opened)?.[1]
+      const textbox = /\[(e\d+)\] textbox "New todo"/u.exec(opened)?.[1]
+      const button = /\[(e\d+)\] button "Add"/u.exec(opened)?.[1]
       expect(textbox && button).toBeTruthy()
 
       await call('browser_type', { ref: textbox, text: 'buy milk' })
       const clicked = String((await call('browser_click', { ref: button, element: 'Add button' })).output)
-      expect(clicked).toContain('listitem')
       expect(clicked).toContain('buy milk')
+      expect(clicked).not.toContain('value="buy milk"')
       expect(clicked).toContain('[error] added buy milk')
 
       const stale = await registry.execute('browser_click', { ref: 'e999' }, {})
@@ -168,8 +168,8 @@ describe('browser-playwright with tool-browser', () => {
 
     try {
       const opened = await call('browser_navigate', { url: `${base}/dropdowns` })
-      const select = /combobox "Fruit" \[ref=(e\d+)\]/u.exec(opened)?.[1]
-      const trigger = /button "Pick color" \[ref=(e\d+)\]/u.exec(opened)?.[1]
+      const select = /\[(e\d+)\] combobox "Fruit"/u.exec(opened)?.[1]
+      const trigger = /\[(e\d+)\] button "Pick color"/u.exec(opened)?.[1]
       expect(select && trigger).toBeTruthy()
 
       const clickedSelect = await call('browser_click', { ref: select })
@@ -177,7 +177,7 @@ describe('browser-playwright with tool-browser', () => {
       expect(await call('browser_select_option', { ref: select, values: ['Banana'] })).toContain('selected Banana')
 
       const menu = await call('browser_click', { ref: trigger })
-      const blue = /option "Blue" \[ref=(e\d+)\]/u.exec(menu)?.[1]
+      const blue = /\[(e\d+)\] option "Blue"/u.exec(menu)?.[1]
       expect(blue).toBeTruthy()
       await call('browser_click', { ref: blue })
       expect(await call('browser_evaluate', { function: '() => document.getElementById("out").textContent' })).toBe('blue')

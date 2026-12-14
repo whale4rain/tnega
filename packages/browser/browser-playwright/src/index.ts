@@ -11,6 +11,7 @@ import {
   type BrowserScreenshot,
   type BrowserSnapshot,
   type BrowserTab,
+  type BrowserTree,
 } from '@tnega/browser'
 import { PlaywrightBrowserHost, type BrowserHostOptions } from './host.js'
 import { launchPageSource, type LaunchSourceOptions } from './source.js'
@@ -64,6 +65,10 @@ export class PlaywrightBrowser extends BrowserService {
 
   snapshot(options?: BrowserCallOptions): Promise<BrowserSnapshot> {
     return this._host.snapshot(options)
+  }
+
+  tree(options?: BrowserCallOptions): Promise<BrowserTree> {
+    return this._host.tree(options)
   }
 
   screenshot(options?: BrowserCallOptions & { fullPage?: boolean; ref?: string }): Promise<BrowserScreenshot> {

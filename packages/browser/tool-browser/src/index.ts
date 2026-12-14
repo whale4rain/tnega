@@ -6,10 +6,13 @@ import {
   type BrowserService,
 } from '@tnega/browser'
 import { withAttachments, type ToolDefinition, type ToolExecuteOptions } from '@tnega/tools'
+import { findText, pageView, readRef, wholePage, type ViewBasis } from './view.js'
 
 /** Tools that only observe the page. */
 export const BROWSER_OBSERVE_TOOLS: readonly string[] = [
   'browser_snapshot',
+  'browser_find',
+  'browser_read',
   'browser_take_screenshot',
   'browser_console_messages',
   'browser_network_requests',
@@ -34,13 +37,27 @@ export const BROWSER_ACT_TOOLS: readonly string[] = [
 
 export const DEFAULT_TOOL_BROWSER_NAMES: readonly string[] = [...BROWSER_OBSERVE_TOOLS, ...BROWSER_ACT_TOOLS]
 
+/**
+ * What an action's result shows of the page afterwards: `changes` (default)
+ * shows what changed since the last view, or a fresh view on a new page;
+ * `page` always shows a fresh view; `none` only the address and title.
+ */
+export type BrowserObserve = 'changes' | 'page' | 'none'
+
 export interface ToolBrowserConfig {
   /** Leave these tools unregistered. */
   disabled?: readonly string[]
-  /** Append the page snapshot to every action result (default true). */
+  observe?: BrowserObserve
+  /** @deprecated Use `observe`; `false` is `observe: 'none'`. */
   snapshotAfterAction?: boolean
+  /** Most characters of `browser_snapshot` with `full` (default 40,000). */
+  fullPageMaxChars?: number
   timeoutMs?: number
 }
+
+/** Views kept to compare the next action with, one per tab. */
+const VIEW_BASES = 16
+const FULL_PAGE_MAX_CHARS = 40_000
 
 type Args = Record<string, unknown>
 
@@ -67,7 +84,7 @@ function number(input: Args, key: string, fallback?: number): number {
   return value
 }
 
-const REF = { type: 'string', description: 'Element ref from the latest browser_snapshot, e.g. "e12"' }
+const REF = { type: 'string', description: 'Element ref from the latest page view, search or read, e.g. "e12"' }
 const ELEMENT = { type: 'string', description: 'Short human description of the element, for the activity log' }
 
 function formatConsole(entries: readonly BrowserConsoleEntry[]): string {
@@ -80,25 +97,38 @@ function formatConsole(entries: readonly BrowserConsoleEntry[]): string {
  * launched browser alike.
  */
 export function browserTools(browser: BrowserService, config: ToolBrowserConfig = {}): ToolDefinition[] {
-  const snapshotAfter = config.snapshotAfterAction ?? true
+  const observe: BrowserObserve = config.observe ?? (config.snapshotAfterAction === false ? 'none' : 'changes')
+  const fullMax = config.fullPageMaxChars ?? FULL_PAGE_MAX_CHARS
   const timeoutMs = config.timeoutMs ?? 60_000
+  const signalOf = (options: ToolExecuteOptions) => options.signal ? { signal: options.signal } : {}
+
+  // The last view of each tab, so the next action can show only what changed.
+  // Not durable: after a restart the first action shows a fresh view.
+  const bases = new Map<string, ViewBasis>()
+  const tabKey = (): string => browser.tabs().find(tab => tab.active)?.id ?? 'page'
+  const view = async (options: ToolExecuteOptions, fresh: boolean): Promise<string> => {
+    const key = tabKey()
+    const tree = await browser.tree(signalOf(options))
+    const seen = pageView(tree, fresh ? undefined : bases.get(key))
+    bases.delete(key)
+    bases.set(key, seen.basis)
+    if (bases.size > VIEW_BASES) {
+      const oldest = bases.keys().next().value
+      if (oldest !== undefined) bases.delete(oldest)
+    }
+    return seen.text
+  }
 
   const act = async (action: BrowserAction, options: ToolExecuteOptions): Promise<string> => {
     const startedAt = Date.now()
     const result = await browser.act(action, options.signal ? { signal: options.signal } : {})
-    const lines = [
-      ...(result.note ? [result.note] : []),
-      `URL: ${result.url}`,
-      `Title: ${result.title}`,
-    ]
+    const lines = [...(result.note ? [result.note] : [])]
     const problems = browser.console({ since: startedAt - 1, onlyProblems: true })
     if (problems.length) {
       lines.push(`Console errors/warnings since this action (${problems.length}):`, formatConsole(problems.slice(-5)))
     }
-    if (snapshotAfter) {
-      const snapshot = await browser.snapshot(options.signal ? { signal: options.signal } : {})
-      lines.push('Snapshot:', snapshot.snapshot)
-    }
+    if (observe === 'none') lines.unshift(`URL: ${result.url}`, `Title: ${result.title}`)
+    else lines.push(await view(options, observe === 'page'))
     return lines.join('\n')
   }
 
@@ -118,16 +148,34 @@ export function browserTools(browser: BrowserService, config: ToolBrowserConfig 
   })
 
   return [
-    tool('browser_navigate', 'Open a URL in the agent browser, e.g. the dev server (http://localhost:5173). Returns the page snapshot.', {
+    tool('browser_navigate', 'Open a URL in the agent browser, e.g. the dev server (http://localhost:5173). Returns a view of the page.', {
       url: { type: 'string', description: 'URL; a bare host like localhost:3000 is accepted' },
     }, ['url'], (input, options) => act({ op: 'navigate', url: text(input, 'url') }, options)),
     tool('browser_navigate_back', 'Go back to the previous page.', {}, [], (_input, options) => act({ op: 'back' }, options)),
     tool('browser_reload', 'Reload the current page, e.g. after changing code without hot reload.', {}, [], (_input, options) => act({ op: 'reload' }, options)),
-    tool('browser_snapshot', 'Read the current page as an accessibility tree. Elements carry refs like [ref=e12] that the other browser tools take. Prefer this over screenshots for reading content and finding elements.', {}, [], async (_input, options) => {
-      const snapshot = await browser.snapshot(options.signal ? { signal: options.signal } : {})
-      return `URL: ${snapshot.url}\nTitle: ${snapshot.title}\nSnapshot:\n${snapshot.snapshot}`
+    tool('browser_snapshot', 'Look at the current page as compact text: the whole page when it is small, else an outline and what is in the viewport. Elements carry refs like [e12] that the other browser tools take. Every action already returns what changed, so call this only to see the page afresh. full reads the whole page (costly on large pages; browser_find is cheaper).', {
+      full: { type: 'boolean', description: 'The whole page, not only the viewport' },
+    }, [], async (input, options) => {
+      if (input.full !== true) return await view(options, true)
+      return wholePage(await browser.tree(signalOf(options)), fullMax)
     }),
-    tool('browser_click', 'Click an element by ref. Menus that open after the click are in the returned snapshot; for a native <select> use browser_select_option.', {
+    tool('browser_find', 'Search the whole page, not only the viewport, for text. Returns each matching block with its ref and text, and whether it is in the viewport. Use it instead of scrolling to find content or an element.', {
+      text: { type: 'string', description: 'Words to find; case and spacing are ignored' },
+      limit: { type: 'number', description: 'Most matches to return (default 10)' },
+    }, ['text'], async (input, options) => {
+      const limit = typeof input.limit === 'number' && input.limit >= 1 ? Math.min(Math.floor(input.limit), 50) : 10
+      return findText(await browser.tree(signalOf(options)), text(input, 'text'), limit)
+    }),
+    tool('browser_read', 'Read one block of the page in full by ref, wherever it is on the page, links with their addresses. A heading\'s ref reads its whole section.', {
+      ref: REF,
+    }, ['ref'], async (input, options) => {
+      const ref = text(input, 'ref')
+      const tree = await browser.tree(signalOf(options))
+      const body = readRef(tree, ref)
+      if (body === undefined) throw new BrowserError('BROWSER_STALE_REF', `ref ${ref} is not on the page any more; look at the page again`)
+      return `${tree.url}, ${ref}:\n${body}`
+    }),
+    tool('browser_click', 'Click an element by ref. Menus that open after the click show in the returned changes; for a native <select> use browser_select_option.', {
       ref: REF,
       element: ELEMENT,
       button: { type: 'string', enum: ['left', 'right', 'middle'] },
@@ -205,7 +253,7 @@ export function browserTools(browser: BrowserService, config: ToolBrowserConfig 
         ? tabs.map(tab => `${tab.active ? '*' : ' '} ${tab.id}  ${tab.title || '(untitled)'}  ${tab.url}`).join('\n')
         : 'No tabs open yet; browser_navigate opens one.'
     }),
-    tool('browser_take_screenshot', 'Capture what the page looks like, to check layout, styling and visual bugs. The image is attached for you to look at; use browser_snapshot to find elements.', {
+    tool('browser_take_screenshot', 'Capture what the page looks like, to check layout, styling and visual bugs. The image is attached for you to look at; use browser_find or browser_snapshot to find elements.', {
       fullPage: { type: 'boolean', description: 'Capture the whole scrollable page' },
       ref: { ...REF, description: 'Capture only this element' },
     }, [], async (input, options) => {
