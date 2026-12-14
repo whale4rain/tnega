@@ -178,7 +178,7 @@ export const toolMemory = {
       schema: {
         name: 'memory',
         description: shared
-          ? `${MEMORY_TOOL_DESCRIPTION}\nIn this Project there is also "project": memory shared by every thread of the Project (topic files only). A write there replaces what another thread may have just changed, so read the file first.`
+          ? `${MEMORY_TOOL_DESCRIPTION}\nIn this Project there is also "project": memory shared by every thread of the Project. It has no MEMORY.md and no folders: flat names like "release-tags.md" (letters, digits, ".", "_", "-"). A write there fails if another thread changed the file meanwhile; read it again and retry.`
           : MEMORY_TOOL_DESCRIPTION,
         parameters: {
           type: 'object',
