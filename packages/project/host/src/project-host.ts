@@ -1,4 +1,4 @@
-import { installBuiltinSkills, renderSkillIndex } from '@tnega/coding-agent'
+import { installBuiltinSkills } from '@tnega/coding-agent'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
@@ -1017,7 +1017,6 @@ export class ProjectHost {
     await ctx.plugin(agents)
     await ctx.plugin(runSummary)
     if (this.options.builtinTools !== false) await installBuiltinSkills()
-    const skillsPrompt = this.options.builtinTools !== false ? await renderSkillIndex(this.workspace) : ''
     const maxDepth = this.options.maxDepth ?? DEFAULT_THREAD_LIMITS.maxDepth
     const forge = this.options.pullRequestForge
     const hostWorktrees = new ProjectWorktrees(this.workspace, directory, record.id, undefined, join(this.tnegaRoot, 'worktrees'), forge ? { forge } : {})
@@ -1167,8 +1166,10 @@ export class ProjectHost {
           })
         }
       },
-      coordinatorPrompt: `${COORDINATOR_SYSTEM_PROMPT}\n\n${skillsPrompt}`,
-      threadPrompt: `${THREAD_SYSTEM_PROMPT}\n\n${skillsPrompt}`,
+      // The skill index joins these personas when the agent assembles its
+      // prompt frame (the skills plugin adds it), so it is not repeated here.
+      coordinatorPrompt: COORDINATOR_SYSTEM_PROMPT,
+      threadPrompt: THREAD_SYSTEM_PROMPT,
       projectId: record.id,
       root: directory,
       sessionRoot: projectSessionRoot(this.workspace, record.id),

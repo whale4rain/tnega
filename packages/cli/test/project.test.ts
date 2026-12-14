@@ -206,7 +206,8 @@ it('creates a project, runs the main conversation and takes thread notes', async
       events: Array<{ type: string; payload: { content?: string } }>
     }
   expect(requests[1]?.split('Available skills (descriptions are metadata):')).toHaveLength(2)
-  expect(requests[1]).not.toContain('Use concise release summaries.')
+  // The frame keeps the old instructions; the cleared ones are announced once.
+  expect(requests[1]).toContain('cleared the workspace instructions')
   expect(detail.thread.id).toBe(settled.coordinatorId)
   expect(detail.events.some(event => event.type === 'user/message'
     && event.payload.content === 'Keep it under 200 words')).toBe(true)

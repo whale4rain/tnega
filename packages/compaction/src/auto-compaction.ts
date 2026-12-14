@@ -1,6 +1,7 @@
-import type { AgentContextBudget, LLMAdapter } from '@tnega/agent'
+import type { AgentCompactionSpan, AgentContextBudget, LLMAdapter } from '@tnega/agent'
 import type { ModelMessage } from '@tnega/session'
-import { buildCompactionPrompt, serializeMessages, SUMMARIZATION_SYSTEM_PROMPT, truncateSummaryText } from './compaction-prompt.js'
+import { buildCompactionIndex, indexSection, splitIndex } from './compaction-index.js'
+import { buildCompactionPrompt, buildSharedCompactionPrompt, serializeMessages, SUMMARIZATION_SYSTEM_PROMPT, truncateSummaryText } from './compaction-prompt.js'
 
 /** How a compaction summary is marked in the model's context. */
 export const SUMMARY_PREFIX = '[compressed conversation]\n'
@@ -21,15 +22,15 @@ export function autoContextBudget(options: {
 }): AgentContextBudget {
   return {
     ...(options.contextWindow !== undefined ? { limit: options.contextWindow } : {}),
-    summarize: async messages => {
+    summarize: async (messages, _usage, span) => {
       const { conversation, previousSummary } = splitSummary(messages)
-      const completion = await options.llm().complete([
-        { role: 'system', content: SUMMARIZATION_SYSTEM_PROMPT },
-        { role: 'user', content: buildCompactionPrompt(conversation, previousSummary) },
-      ], [], {})
-      const summary = completion.content?.trim()
-      if (!summary) throw new Error('compaction returned no summary')
-      return [{ role: 'system', content: `${SUMMARY_PREFIX}${summary}` }]
+      // The model updates only the narrative; the index is rebuilt from the
+      // log below, carrying the earlier index forward.
+      const previous = previousSummary === undefined ? undefined : splitIndex(previousSummary)
+      const summary = (span.request ? await sharedSummary(options.llm(), messages, span.request, previous !== undefined, span.signal) : undefined)
+        ?? await standaloneSummary(options.llm(), conversation, previous?.narrative, span.signal)
+      const index = buildCompactionIndex(span.events, previous?.index)
+      return [{ role: 'system', content: `${SUMMARY_PREFIX}${summary}${indexSection(index)}` }]
     },
     nearEnd: async messages => {
       const { conversation } = splitSummary(messages)
@@ -59,4 +60,49 @@ export function splitSummary(messages: readonly ModelMessage[]): { conversation:
     }
   })
   return { conversation, ...(previousSummary ? { previousSummary } : {}) }
+}
+
+/**
+ * The summary as one more turn of the agent's own conversation: the same
+ * messages its last request began with, the same tools and route, so the provider serves the conversation from
+ * its prompt cache. Undefined when the model answers with anything but a
+ * summary (a tool call, nothing), so the standalone prompt can take over.
+ */
+async function sharedSummary(
+  llm: LLMAdapter,
+  messages: readonly ModelMessage[],
+  request: NonNullable<AgentCompactionSpan['request']>,
+  hasPrevious: boolean,
+  signal: AbortSignal | undefined,
+): Promise<string | undefined> {
+  try {
+    const completion = await llm.complete(
+      // A trailing system message, not a user one: a new user turn makes
+      // OpenAI-style routes drop earlier reasoning, which changes the prefix.
+      [...messages, { role: 'system', content: buildSharedCompactionPrompt(hasPrevious) }],
+      request.tools,
+      { ...request.options, ...(signal ? { signal } : {}) },
+    )
+    if (completion.toolCalls?.length) return undefined
+    return completion.content?.trim() || undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** The summary from a fresh request that carries the conversation as text. */
+async function standaloneSummary(
+  llm: LLMAdapter,
+  conversation: readonly ModelMessage[],
+  previous: string | undefined,
+  signal: AbortSignal | undefined,
+): Promise<string> {
+  signal?.throwIfAborted()
+  const completion = await llm.complete([
+    { role: 'system', content: SUMMARIZATION_SYSTEM_PROMPT },
+    { role: 'user', content: buildCompactionPrompt(conversation, previous) },
+  ], [], signal ? { signal } : {})
+  const summary = completion.content?.trim()
+  if (!summary) throw new Error('compaction returned no summary')
+  return summary
 }

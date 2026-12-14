@@ -29,7 +29,7 @@ describe('automatic compaction', () => {
     const { llm, requests } = recorder('## Goal\nFix the parser and its docs')
     const budget = autoContextBudget({ llm: () => llm, contextWindow: 64_000 })
     expect(budget.limit).toBe(64_000)
-    const summary = await budget.summarize!(conversation, { tokens: 50_000, limit: 64_000, ratio: 0.78 })
+    const summary = await budget.summarize!(conversation, { tokens: 50_000, limit: 64_000, ratio: 0.78 }, { events: [] })
     expect(summary).toEqual([{ role: 'system', content: `${SUMMARY_PREFIX}## Goal\nFix the parser and its docs` }])
     const prompt = String(requests[0]![1]!.content)
     expect(prompt).toContain('<previous-summary>\n## Goal\nFix the parser\n</previous-summary>')

@@ -2391,6 +2391,9 @@ importers:
       '@tnega/tool-ptc':
         specifier: workspace:*
         version: link:../ptc/tool-ptc
+      '@tnega/tool-recall':
+        specifier: workspace:*
+        version: link:../session-search/tool-recall
       '@tnega/tool-search':
         specifier: workspace:*
         version: link:../fs/tool-search
@@ -2666,6 +2669,18 @@ importers:
       '@tnega/session-store-jsonl':
         specifier: workspace:*
         version: link:../../session-store/session-store-jsonl
+
+  packages/session-search/tool-recall:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/session':
+        specifier: workspace:*
+        version: link:../../session
+      '@tnega/tools':
+        specifier: workspace:*
+        version: link:../../tools
 
   packages/session-search/tool-session-search:
     dependencies:
@@ -3051,6 +3066,9 @@ importers:
       '@tnega/home':
         specifier: workspace:*
         version: link:../home
+      '@tnega/session':
+        specifier: workspace:*
+        version: link:../session
       '@tnega/web-kit':
         specifier: workspace:*
         version: link:../web-kit
@@ -3058,9 +3076,6 @@ importers:
       '@tnega/memory-local':
         specifier: workspace:*
         version: link:../memory/memory-local
-      '@tnega/session':
-        specifier: workspace:*
-        version: link:../session
       '@tnega/tool-memory':
         specifier: workspace:*
         version: link:../memory/tool-memory

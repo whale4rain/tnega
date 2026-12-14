@@ -159,6 +159,7 @@ describe('permissionGuard', () => {
     expect(await guard(request('search_sessions', { query: 'installer' }))).toBeUndefined()
     expect(await guard(request('search_session', { session: 'tnega://session/x', query: 'a' }))).toBeUndefined()
     expect(await guard(request('read_session', { session: 'x', workspace: '/elsewhere' }))).toBeUndefined()
+    expect(await guard(request('recall', { ref: '#3-9' }))).toBeUndefined()
   })
   it('uses automatic review for an otherwise gated action and still preserves narrower child permissions', async () => {
     let reviews = 0

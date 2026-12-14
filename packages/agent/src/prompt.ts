@@ -8,6 +8,12 @@ export interface PromptSection {
 
 export interface SystemPromptAssemblyOptions {
   scope?: unknown
+  /**
+   * A persona the caller supplies (an Agent's own `system`): it takes the
+   * place of the registered sections, while contexts (memory, workspace
+   * instructions, skills) are still added after it.
+   */
+  persona?: string
   [key: string]: unknown
 }
 
@@ -128,7 +134,9 @@ export class SystemPromptService {
     ctx?: Context,
   ): Promise<PromptAssembly> {
     const activeCtx = ctx ?? this._ctx
-    const sections = this.sections()
+    const sections = typeof options.persona === 'string' && options.persona.trim()
+      ? [{ name: 'persona', content: options.persona }]
+      : this.sections()
     const variables = await this._resolveVariables(options)
     const renderedSections = sections.map(section => ({
       ...section,
