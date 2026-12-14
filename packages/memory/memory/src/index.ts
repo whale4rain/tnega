@@ -43,14 +43,16 @@ export interface MemoryFileInfo {
 }
 
 export interface MemoryHistoryEntry {
-  /** ISO time of the change. */
+  /** ISO time of the change; with `path` it names the change. */
   at: string
   by: MemoryAuthor
-  op: 'create' | 'write' | 'edit' | 'delete'
+  op: 'create' | 'write' | 'edit' | 'delete' | 'restore'
   path: string
   /** Short content hashes, `null` where the file did not exist. */
   before: string | null
   after: string | null
+  /** Whether `restore` can put the file back as it was before this change. */
+  restorable: boolean
 }
 
 export interface MemoryWriteOptions {
@@ -175,8 +177,14 @@ export abstract class MemoryService extends Service {
   /** Delete a topic file. The core cannot be deleted, only emptied. */
   abstract deleteFile(scope: MemoryScope, path: string, options: MemoryWriteOptions): Promise<void>
 
-  /** Most recent changes first. */
-  abstract history(scope: MemoryScope, limit?: number): Promise<MemoryHistoryEntry[]>
+  /** Most recent changes first; `path` narrows to one file. */
+  abstract history(scope: MemoryScope, limit?: number, path?: string): Promise<MemoryHistoryEntry[]>
+
+  /** The file as it was before the change `at` (`null`: it did not exist), or `undefined` when that is no longer kept. */
+  abstract previousVersion(scope: MemoryScope, path: string, at: string): Promise<string | null | undefined>
+
+  /** Put a file back as it was before the change `at`; itself a new, undoable change. */
+  abstract restore(scope: MemoryScope, path: string, at: string, options: MemoryWriteOptions): Promise<void>
 
   /** Queue facts suggested by an agent that may not write memory itself. */
   abstract addCandidates(scope: MemoryScope, from: string, texts: readonly string[]): Promise<void>

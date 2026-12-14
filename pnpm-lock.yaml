@@ -1244,6 +1244,9 @@ importers:
       '@tnega/memory-local':
         specifier: workspace:*
         version: link:../memory/memory-local
+      '@tnega/memory-routes':
+        specifier: workspace:*
+        version: link:../memory/memory-routes
       '@tnega/persona':
         specifier: workspace:*
         version: link:../persona
@@ -1598,6 +1601,22 @@ importers:
       '@tnega/memory':
         specifier: workspace:*
         version: link:../memory
+
+  packages/memory/memory-routes:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/memory':
+        specifier: workspace:*
+        version: link:../memory
+      '@tnega/web-kit':
+        specifier: workspace:*
+        version: link:../../web-kit
+    devDependencies:
+      '@tnega/memory-local':
+        specifier: workspace:*
+        version: link:../memory-local
 
   packages/memory/tool-memory:
     dependencies:

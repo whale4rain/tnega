@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import type { Context } from '@tnega/core'
 import { resolveTnegaHome } from '@tnega/home'
@@ -33,7 +33,12 @@ export interface LocalMemoryConfig {
 
 const HISTORY = '.history.jsonl'
 const CANDIDATES = '.candidates.jsonl'
-const HISTORY_READ_LIMIT = 500
+const HISTORY_READ_LIMIT = 1_000
+/** Past this size the log is trimmed to its newest entries. */
+const HISTORY_TRIM_BYTES = 1_000_000
+const HISTORY_KEEP_ENTRIES = 600
+/** Contents kept per file after a trim; older changes stay listed but cannot be restored. */
+const HISTORY_VERSIONS_PER_FILE = 20
 /** Text that is almost certainly a credential; memory must never hold one. */
 const SECRET = /(?:\bsk-[A-Za-z0-9_-]{20,}|\bgh[pousr]_[A-Za-z0-9]{30,}|\bAKIA[0-9A-Z]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bxox[abposr]-[A-Za-z0-9-]{10,})/
 
@@ -152,10 +157,73 @@ export class LocalMemoryService extends MemoryService {
     return full
   }
 
-  private async record(scope: MemoryScope, entry: Omit<MemoryHistoryEntry, 'at'>): Promise<void> {
+  /**
+   * Append a change. `previous` is the whole file before it (`null`: it did
+   * not exist), kept so the change can be undone; past the size limit the
+   * log keeps its newest entries and only the newest few contents per file.
+   */
+  private async record(scope: MemoryScope, entry: Omit<MemoryHistoryEntry, 'at' | 'restorable'>, previous: string | null): Promise<void> {
     const folder = this.folder(scope)
+    const file = join(folder, HISTORY)
     await mkdir(folder, { recursive: true })
-    await appendFile(join(folder, HISTORY), `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`, 'utf8')
+    await exclusive(file, async () => {
+      const at = this.stamp()
+      await appendFile(file, `${JSON.stringify({ at, ...entry, previous })}\n`, 'utf8')
+      const size = (await stat(file)).size
+      if (size > HISTORY_TRIM_BYTES) await this.trimHistory(file)
+    })
+  }
+
+  private lastStamp = ''
+
+  /** ISO time, strictly increasing within this provider, so `at` names one change. */
+  private stamp(): string {
+    let at = new Date().toISOString()
+    if (at <= this.lastStamp) at = new Date(Date.parse(this.lastStamp) + 1).toISOString()
+    this.lastStamp = at
+    return at
+  }
+
+  private async trimHistory(file: string): Promise<void> {
+    const lines = (await readFile(file, 'utf8')).split('\n').filter(line => line.trim()).slice(-HISTORY_KEEP_ENTRIES)
+    const kept = new Map<string, number>()
+    const out: string[] = []
+    for (const line of lines.reverse()) {
+      let value: unknown
+      try { value = JSON.parse(line) } catch { continue }
+      if (typeof value !== 'object' || value === null) continue
+      const path = String(Reflect.get(value, 'path'))
+      const count = kept.get(path) ?? 0
+      if ('previous' in value && count >= HISTORY_VERSIONS_PER_FILE) Reflect.deleteProperty(value, 'previous')
+      else if ('previous' in value) kept.set(path, count + 1)
+      out.push(JSON.stringify(value))
+    }
+    await writeAtomic(file, `${out.reverse().join('\n')}\n`)
+  }
+
+  private async historyLines(scope: MemoryScope): Promise<Array<{ entry: MemoryHistoryEntry; previous: string | null | undefined }>> {
+    const text = await this.readOptional(join(this.folder(scope), HISTORY))
+    if (!text) return []
+    const lines: Array<{ entry: MemoryHistoryEntry; previous: string | null | undefined }> = []
+    for (const line of text.split('\n').slice(-HISTORY_READ_LIMIT)) {
+      if (!line.trim()) continue
+      try {
+        const value: unknown = JSON.parse(line)
+        if (!isHistoryEntry(value)) continue
+        const raw: unknown = Reflect.get(value, 'previous')
+        const previous = raw === null ? null : typeof raw === 'string' ? raw : undefined
+        lines.push({
+          entry: {
+            at: value.at, by: value.by, op: value.op, path: value.path,
+            before: typeof value.before === 'string' ? value.before : null,
+            after: typeof value.after === 'string' ? value.after : null,
+            restorable: previous !== undefined,
+          },
+          previous,
+        })
+      } catch { /* a torn last line */ }
+    }
+    return lines.reverse()
   }
 
   private async readOptional(path: string): Promise<string | undefined> {
@@ -210,7 +278,7 @@ export class LocalMemoryService extends MemoryService {
     return this.readOptional(this.topicFile(scope, normalized))
   }
 
-  private async writeCore(scope: MemoryScope, content: string, options: MemoryWriteOptions, op: 'write' | 'edit'): Promise<void> {
+  private async writeCore(scope: MemoryScope, content: string, options: MemoryWriteOptions, op: 'write' | 'edit' | 'restore'): Promise<void> {
     rejectSecrets(content)
     const limit = scope === 'global' ? MAX_GLOBAL_MEMORY_CHARS : MAX_PROJECT_MEMORY_CHARS
     const next = content.trim()
@@ -224,7 +292,7 @@ export class LocalMemoryService extends MemoryService {
       const after = next ? `${next}\n` : ''
       if (before === after) return
       await writeAtomic(file, after)
-      await this.record(scope, { by: options.author, op, path: MEMORY_CORE, before: before ? hash(before) : null, after: hash(after) })
+      await this.record(scope, { by: options.author, op, path: MEMORY_CORE, before: before ? hash(before) : null, after: hash(after) }, before)
     })
   }
 
@@ -249,7 +317,7 @@ export class LocalMemoryService extends MemoryService {
       }
       if (before === text) return
       await writeAtomic(file, text)
-      await this.record(scope, { by: options.author, op: before === undefined ? 'create' : 'write', path: normalized, before: hash(before), after: hash(text) })
+      await this.record(scope, { by: options.author, op: before === undefined ? 'create' : 'write', path: normalized, before: hash(before), after: hash(text) }, before ?? null)
     })
   }
 
@@ -287,22 +355,46 @@ export class LocalMemoryService extends MemoryService {
       } catch (error) {
         throw new MemoryError(`could not delete memory file ${normalized}`, 'MEMORY_FAILED', { cause: error })
       }
-      await this.record(scope, { by: options.author, op: 'delete', path: normalized, before: hash(before), after: null })
+      await this.record(scope, { by: options.author, op: 'delete', path: normalized, before: hash(before), after: null }, before)
     })
   }
 
-  override async history(scope: MemoryScope, limit = 50): Promise<MemoryHistoryEntry[]> {
-    const text = await this.readOptional(join(this.folder(scope), HISTORY))
-    if (!text) return []
-    const entries: MemoryHistoryEntry[] = []
-    for (const line of text.split('\n').slice(-HISTORY_READ_LIMIT)) {
-      if (!line.trim()) continue
-      try {
-        const value: unknown = JSON.parse(line)
-        if (isHistoryEntry(value)) entries.push(value)
-      } catch { /* a torn last line */ }
+  override async history(scope: MemoryScope, limit = 50, path?: string): Promise<MemoryHistoryEntry[]> {
+    const normalized = path === undefined ? undefined : normalizeMemoryPath(path)
+    return (await this.historyLines(scope))
+      .filter(line => normalized === undefined || line.entry.path === normalized)
+      .slice(0, Math.max(0, limit))
+      .map(line => line.entry)
+  }
+
+  override async previousVersion(scope: MemoryScope, path: string, at: string): Promise<string | null | undefined> {
+    const normalized = normalizeMemoryPath(path)
+    return (await this.historyLines(scope)).find(line => line.entry.path === normalized && line.entry.at === at)?.previous
+  }
+
+  override async restore(scope: MemoryScope, path: string, at: string, options: MemoryWriteOptions): Promise<void> {
+    const normalized = normalizeMemoryPath(path)
+    const previous = await this.previousVersion(scope, normalized, at)
+    if (previous === undefined) throw new MemoryError(`no restorable change of ${normalized} at ${at}`, 'MEMORY_NOT_FOUND')
+    if (normalized === MEMORY_CORE) {
+      await this.writeCore(scope, previous ?? '', options, 'restore')
+      return
     }
-    return entries.reverse().slice(0, Math.max(0, limit))
+    const file = this.topicFile(scope, normalized)
+    await exclusive(file, async () => {
+      const current = await this.readOptional(file)
+      if (previous === null) {
+        if (current === undefined) return
+        await rm(file, { force: true })
+      } else {
+        if (current === previous) return
+        if (current === undefined && (await this.list(scope)).length >= MAX_MEMORY_FILES) {
+          throw new MemoryError(`a memory folder holds at most ${MAX_MEMORY_FILES} files; merge or delete some`, 'MEMORY_FULL')
+        }
+        await writeAtomic(file, previous)
+      }
+      await this.record(scope, { by: options.author, op: 'restore', path: normalized, before: hash(current), after: previous === null ? null : hash(previous) }, current ?? null)
+    })
   }
 
   private async readCandidates(scope: MemoryScope): Promise<MemoryCandidate[]> {
@@ -384,7 +476,7 @@ export class LocalMemoryService extends MemoryService {
         throw new MemoryError(`global memory is full; edit ${this.globalFile} before adding more`, 'MEMORY_FULL')
       }
       await writeAtomic(this.globalFile, next)
-      await this.record('global', { by: 'agent', op: 'edit', path: MEMORY_CORE, before: current ? hash(`${current}\n`) : null, after: hash(next) })
+      await this.record('global', { by: 'agent', op: 'edit', path: MEMORY_CORE, before: current ? hash(`${current}\n`) : null, after: hash(next) }, current ? `${current}\n` : '')
       return next
     })
   }
@@ -400,7 +492,7 @@ export class LocalMemoryService extends MemoryService {
       if (before.trim() === next) return
       const after = next ? `${next}\n` : ''
       await writeAtomic(this.projectFile, after)
-      await this.record('project', { by: options.author, op: 'write', path: MEMORY_CORE, before: before ? hash(before) : null, after: hash(after) })
+      await this.record('project', { by: options.author, op: 'write', path: MEMORY_CORE, before: before ? hash(before) : null, after: hash(after) }, before)
     })
   }
 }

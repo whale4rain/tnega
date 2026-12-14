@@ -20,6 +20,7 @@ import { effectiveApiKey, effectiveLlmConfig, MEMORY_DREAM_DEFAULTS, readSystemC
 import { memoryDream, memoryDreamRoutes } from '@tnega/memory-dream'
 import { SqliteSessionIndex } from '@tnega/session-search-sqlite'
 import { memoryLocal } from '@tnega/memory-local'
+import { memoryRoutes } from '@tnega/memory-routes'
 import { defaultWorkspace } from '@tnega/home'
 import { dedupe } from '@tnega/web-kit'
 import { adapterFromConfig, compactionAdapter, resolveSessionLlm } from './support.js'
@@ -481,6 +482,14 @@ export async function startWebServer(
     },
   })
   await root.plugin(memoryDreamRoutes)
+  // The memory screens: list, edit, history and undo of a workspace's memory folder.
+  await root.plugin(memoryRoutes, {
+    openMemory: async (workspace: string) => {
+      const scope = new Context()
+      await scope.plugin(memoryLocal, { cwd: workspace })
+      return { memory: scope.get('memory'), dispose: () => scope.fiber.dispose() }
+    },
+  })
   registerApiRoutes(context.web, options.version ? { version: options.version } : {})
   context.web.register({
     kind: 'prefix',

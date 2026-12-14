@@ -121,6 +121,36 @@ describe('topic files', () => {
     }
   })
 
+  it('restores a file to before any change, including a delete and the core', async () => {
+    const { root, memory } = await open()
+    try {
+      await memory.writeFile('project', 'a.md', { description: 'A', body: '- one' }, { author: 'agent' })
+      await memory.editFile('project', 'a.md', 'one', 'two', { author: 'dream' })
+      await memory.deleteFile('project', 'a.md', { author: 'agent' })
+      const [deleted, edited, created] = await memory.history('project', 10, 'a.md')
+      expect([deleted?.op, edited?.op, created?.op]).toEqual(['delete', 'write', 'create'])
+      expect(created?.restorable).toBe(true)
+      // Undo the delete: the file comes back as it was.
+      await memory.restore('project', 'a.md', deleted!.at, { author: 'user' })
+      expect(await memory.readFile('project', 'a.md')).toContain('- two')
+      // Undo the dream's edit.
+      await memory.restore('project', 'a.md', edited!.at, { author: 'user' })
+      expect(await memory.readFile('project', 'a.md')).toContain('- one')
+      expect(await memory.previousVersion('project', 'a.md', edited!.at)).toContain('- one')
+      // Undo the creation: the file goes away.
+      await memory.restore('project', 'a.md', created!.at, { author: 'user' })
+      expect(await memory.readFile('project', 'a.md')).toBeUndefined()
+      expect((await memory.history('project', 1))[0]).toMatchObject({ op: 'restore', by: 'user', path: 'a.md' })
+      await memory.writeProject('- first')
+      await memory.writeProject('- second', { author: 'dream' })
+      await memory.restore('project', 'MEMORY.md', (await memory.history('project', 1, 'MEMORY.md'))[0]!.at, { author: 'user' })
+      expect(await memory.read('project')).toBe('- first\n')
+      await expect(memory.restore('project', 'a.md', '2000-01-01T00:00:00.000Z', { author: 'user' })).rejects.toMatchObject({ code: 'MEMORY_NOT_FOUND' })
+    } finally {
+      await root.fiber.dispose()
+    }
+  })
+
   it('refuses an edit whose text is not found exactly once', async () => {
     const { root, memory } = await open()
     try {
