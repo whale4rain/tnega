@@ -3,6 +3,7 @@ import {
   BrowserError,
   BrowserService,
   DEFAULT_BROWSER_LOG_LIMIT,
+  parseBrowserTree,
   queryConsole,
   queryNetwork,
   type BrowserAction,
@@ -16,6 +17,7 @@ import {
   type BrowserScreenshot,
   type BrowserSnapshot,
   type BrowserTab,
+  type BrowserTree,
 } from '@tnega/browser'
 import { RemoteError, forwardService, type DaemonLink, type RemoteStream, type ServiceForwarder } from '@tnega/daemon-protocol'
 
@@ -141,6 +143,12 @@ export class RemoteBrowser extends BrowserService {
     const result = await this.call('snapshot', [], options)
     if (!isPage(result) || !isRecord(result) || typeof result.snapshot !== 'string' || typeof result.truncated !== 'boolean') throw malformed('snapshot')
     return { url: result.url, title: result.title, snapshot: result.snapshot, truncated: result.truncated }
+  }
+
+  async tree(options?: BrowserCallOptions): Promise<BrowserTree> {
+    const tree = parseBrowserTree(await this.call('tree', [], options))
+    if (!tree) throw malformed('page tree')
+    return tree
   }
 
   async screenshot(options: BrowserCallOptions & { fullPage?: boolean; ref?: string } = {}): Promise<BrowserScreenshot> {

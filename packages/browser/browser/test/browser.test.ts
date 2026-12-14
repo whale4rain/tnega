@@ -13,6 +13,7 @@ import {
   type BrowserPreActionEvent,
   type BrowserScreenshot,
   type BrowserSnapshot,
+  type BrowserTree,
 } from '../src/index.js'
 
 class FakeBrowser extends BrowserService {
@@ -36,6 +37,10 @@ class FakeBrowser extends BrowserService {
 
   async snapshot(): Promise<BrowserSnapshot> {
     return { url: this._url, title: '', snapshot: '', truncated: false }
+  }
+
+  async tree(): Promise<BrowserTree> {
+    return { url: this._url, title: '', nodes: [], viewport: { width: 800, height: 600 }, scrollY: 0, pageHeight: 600 }
   }
 
   async screenshot(): Promise<BrowserScreenshot> {

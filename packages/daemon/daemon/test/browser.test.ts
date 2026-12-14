@@ -72,6 +72,12 @@ class FakeBrowser implements DaemonBrowser {
   }
 
   async snapshot() { return { url: this.url, title: this.title, snapshot: '- button "Go" [ref=e1]', truncated: false } }
+  async tree() {
+    return {
+      url: this.url, title: this.title, viewport: { width: 800, height: 600 }, scrollY: 0, pageHeight: 600,
+      nodes: [{ role: 'button', name: 'Go', ref: 'e1', box: { x: 0, y: 0, width: 40, height: 20 }, children: [] }, 'Done'],
+    }
+  }
   async screenshot() { return { url: this.url, title: this.title, mediaType: 'image/jpeg' as const, data: 'AAAA' } }
   async evaluate(expression: string) { return { expression } }
   console(): BrowserConsoleEntry[] { return [...this.consoleLog] }
@@ -133,6 +139,10 @@ describe('a browser on a daemon', () => {
     expect(remote.network()).toEqual([{ method: 'GET', url: 'https://example.com/', resourceType: 'document', status: 200, time: 4 }])
 
     expect(await remote.snapshot()).toMatchObject({ snapshot: '- button "Go" [ref=e1]', truncated: false })
+    expect(await remote.tree()).toEqual({
+      url: 'https://example.com/', title: 'Example', viewport: { width: 800, height: 600 }, scrollY: 0, pageHeight: 600,
+      nodes: [{ role: 'button', name: 'Go', ref: 'e1', box: { x: 0, y: 0, width: 40, height: 20 }, children: [] }, 'Done'],
+    })
     expect(await remote.screenshot({ fullPage: true })).toMatchObject({ mediaType: 'image/jpeg', data: 'AAAA' })
     expect(await remote.evaluate('document.title')).toEqual({ expression: 'document.title' })
   })
