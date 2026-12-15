@@ -108,6 +108,13 @@ async function migrateLegacyFile(path: string): Promise<void> {
   }
   if (names.includes('MEMORY.md') || !names.includes('memory.md')) return
   const legacy = join(directory, 'memory.md')
+  // Renaming a link would carry it past the fence on the new name.
+  try {
+    if ((await lstat(legacy)).isSymbolicLink()) throw new MemoryError(`memory paths may not go through a link: ${legacy}`, 'MEMORY_INVALID')
+  } catch (error) {
+    if (error instanceof MemoryError) throw error
+    throw new MemoryError(`could not inspect memory file ${legacy}`, 'MEMORY_FAILED', { cause: error })
+  }
   const temp = join(directory, `.memory-${randomUUID()}.tmp`)
   try {
     await rename(legacy, temp)
@@ -381,6 +388,7 @@ export class LocalMemoryService extends MemoryService {
     await exclusive(file, async () => {
       await this.fence(file)
       await migrateLegacyFile(file)
+      await this.fence(file)
       const before = await readText(file)
       const content = change(before)
       rejectSecrets(content)
@@ -586,6 +594,7 @@ export class LocalMemoryService extends MemoryService {
     return exclusive(path, async () => {
       await this.fence(path)
       await migrateLegacyFile(path)
+      await this.fence(path)
       return readText(path)
     })
   }
@@ -611,6 +620,7 @@ export class LocalMemoryService extends MemoryService {
     return exclusive(this.globalFile, async () => {
       await this.fence(this.globalFile)
       await migrateLegacyFile(this.globalFile)
+      await this.fence(this.globalFile)
       const current = (await readText(this.globalFile)).trim()
       if (current.split('\n').some(existing => existing.trim() === line)) return current
       const next = current ? `${current}\n${line}\n` : `# User preferences\n\n${line}\n`
@@ -632,6 +642,7 @@ export class LocalMemoryService extends MemoryService {
     return exclusive(this.projectFile, async () => {
       await this.fence(this.projectFile)
       await migrateLegacyFile(this.projectFile)
+      await this.fence(this.projectFile)
       const before = await readText(this.projectFile)
       if (before.trim() === next) return
       const after = next ? `${next}\n` : ''

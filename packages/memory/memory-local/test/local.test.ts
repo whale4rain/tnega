@@ -225,6 +225,26 @@ describe('links', () => {
     }
   })
 
+  it.skipIf(process.platform === 'win32')('does not move a linked legacy memory.md into place', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'tnega-memory-link-'))
+    const outside = await mkdtemp(join(tmpdir(), 'tnega-memory-outside-'))
+    const ctx = new Context()
+    try {
+      await writeFile(join(outside, 'secret'), 'host secret\n')
+      await mkdir(join(cwd, '.tnega'), { recursive: true })
+      await symlink(join(outside, 'secret'), join(cwd, '.tnega', 'memory.md'))
+      await ctx.plugin(memoryLocal, { cwd, globalFile: join(cwd, 'home', 'MEMORY.md') })
+      await expect(ctx.memory.read('project')).rejects.toMatchObject({ code: 'MEMORY_INVALID' })
+      await expect(ctx.memory.readFile('project', 'MEMORY.md')).rejects.toMatchObject({ code: 'MEMORY_INVALID' })
+      await expect(ctx.memory.writeProject('- x')).rejects.toMatchObject({ code: 'MEMORY_INVALID' })
+      expect(readFileSync(join(outside, 'secret'), 'utf8')).toBe('host secret\n')
+    } finally {
+      await ctx.fiber.dispose()
+      await rm(cwd, { recursive: true, force: true })
+      await rm(outside, { recursive: true, force: true })
+    }
+  })
+
   it.skipIf(process.platform === 'win32')('refuses a linked .tnega folder', async () => {
     const cwd = await mkdtemp(join(tmpdir(), 'tnega-memory-link-'))
     const outside = await mkdtemp(join(tmpdir(), 'tnega-memory-outside-'))

@@ -313,8 +313,12 @@ export function openPgMemory(config: { url?: string; sql?: SqlClient; bootstrap?
       }
       if (config.bootstrap !== false) await bootstrapMemoryTables(sql)
       return sql
-    })().catch(error => {
+    })().catch(async error => {
+      // A failed start leaves nothing open; the next query tries again.
+      const opened = pool
+      pool = undefined
       ready = undefined
+      await opened?.end().catch(() => undefined)
       throw error
     })
     return ready
