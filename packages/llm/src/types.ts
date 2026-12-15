@@ -35,6 +35,8 @@ export interface LlmConfig {
   vision?: boolean
   /** Most recent images sent per request; older ones become a text note. */
   maxImages?: number
+  /** Most recent images from tool results sent per request, within `maxImages`; absent: no separate limit. */
+  maxToolImages?: number
   /**
    * How images reach the provider. `auto` (the default) uploads each unique
    * image to the route's Files API once and references it by id, so the request

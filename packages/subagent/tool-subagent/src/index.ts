@@ -27,10 +27,14 @@ export const toolSubagent = {
     const tools = ctx.tools
     const prompts = ctx.get('systemPrompt', false)
     if (prompts) ctx.fiber.effect(() => prompts.registerSection({ name: 'tool:subagents', order: 40, content: DELEGATION_PROMPT }))
+    const profiles = subagents.profiles()
+    const profileNote = profiles.length
+      ? ` Set profile for a specialised child: ${profiles.map(profile => `${profile.name} (${profile.description})`).join('; ')}.`
+      : ''
     tools.register({
       schema: {
         name: 'spawn_subagent',
-        description: 'Proactively delegate a bounded independent investigation, implementation branch or verification that benefits from its own context. Dispatch useful branches before doing them yourself; keep small or tightly coupled work local and own integration. Returns its ID immediately. Use spawn for a self-contained task; use fork only when the child needs completed conversation history. Assign separate files to agents that edit code. Check progress with list_subagent.',
+        description: `Proactively delegate a bounded independent investigation, implementation branch or verification that benefits from its own context. Dispatch useful branches before doing them yourself; keep small or tightly coupled work local and own integration. Returns its ID immediately. Use spawn for a self-contained task; use fork only when the child needs completed conversation history. Assign separate files to agents that edit code. Check progress with list_subagent.${profileNote}`,
         parameters: {
           type: 'object',
           properties: {
@@ -38,6 +42,7 @@ export const toolSubagent = {
             label: { type: 'string', description: 'Short name for the task.' },
             mode: { type: 'string', enum: ['spawn', 'fork'], description: 'spawn starts empty; fork copies only completed parent turns.' },
             audience: { type: 'string', enum: ['agent', 'user'], description: 'Default agent: the child reports to you as data. user: the child writes the user-facing deliverable — use only when the user must read it.' },
+            ...(profiles.length ? { profile: { type: 'string', enum: profiles.map(profile => profile.name), description: 'A specialised child with its own tools and model; leave out for a general one.' } } : {}),
           },
           required: ['task'],
         },
@@ -52,6 +57,7 @@ export const toolSubagent = {
         if (value.audience !== undefined && value.audience !== 'agent' && value.audience !== 'user') {
           throw new TypeError('audience must be agent or user')
         }
+        if (value.profile !== undefined && typeof value.profile !== 'string') throw new TypeError('profile must be a string')
         const entry = await subagents.start({
           parentId: caller(options.agentId),
           task: value.task,
@@ -59,6 +65,7 @@ export const toolSubagent = {
           ...(value.mode === 'fork' ? { mode: 'fork' as const } : {}),
           ...(value.audience === 'agent' || value.audience === 'user' ? { audience: value.audience } : {}),
           ...(options.jobStart === true ? { reportCompletion: false } : {}),
+          ...(typeof value.profile === 'string' ? { profile: value.profile } : {}),
         })
         // Host-only observer runs before output policies can rewrite the result.
         if (isStartObserver(options.onSubagentStarted)) options.onSubagentStarted(entry)
@@ -97,7 +104,7 @@ export const toolSubagent = {
           if (entries.map(entry => `${entry.id}:${entry.status}`).join('|') !== initial) break
         }
         return entries.length
-          ? entries.map(entry => `${entry.id} [${entry.status}] ${entry.label} (parent=${entry.parentId}, mode=${entry.mode}, audience=${entry.audience})${entry.resultChars !== undefined ? `; final result=${entry.resultChars} characters${entry.resultTruncated ? `, only the first 2000 are kept here — read the whole result with read_subagent_result({"agent_id":"${entry.id}"})` : ', delivered in full to your inbox'}` : ''}`).join('\n')
+          ? entries.map(entry => `${entry.id} [${entry.status}] ${entry.label} (parent=${entry.parentId}, mode=${entry.mode}, audience=${entry.audience}${entry.profile ? `, profile=${entry.profile}` : ''})${entry.resultChars !== undefined ? `; final result=${entry.resultChars} characters${entry.resultTruncated ? `, only the first 2000 are kept here — read the whole result with read_subagent_result({"agent_id":"${entry.id}"})` : ', delivered in full to your inbox'}` : ''}`).join('\n')
           : '(no subagents)'
       },
     })

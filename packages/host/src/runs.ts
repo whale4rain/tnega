@@ -1,7 +1,7 @@
 import type { MemoryFolder } from '@tnega/memory'
 import { IncomingMessage, ServerResponse } from 'node:http'
 import { HttpError, errorMessage, readJsonBody, sendError, sendJson, writeSse } from '@tnega/web-kit'
-import { MAX_RUN_BODY_BYTES, adapterFromConfig, compactionAdapter, computerSpec, hostPlugins, isActive, mountBrowser, parseRunAttachments, permissionNotice, processesFor, resolveSessionLlm, runKey, searchApiKey, sessionModelRoute, userMessage, withSessionLog } from './support.js'
+import { MAX_RUN_BODY_BYTES, adapterFromConfig, browserWorkerProfiles, compactionAdapter, computerSpec, hostPlugins, isActive, mountBrowser, parseRunAttachments, permissionNotice, processesFor, resolveSessionLlm, runKey, searchApiKey, sessionModelRoute, userMessage, withSessionLog } from './support.js'
 import type { BoxRun, ResidentAgentEntry, ServerContext } from './context.js'
 import { agents, continuationNudge, findInterruptedTurn, recoverInterruptedTurn, type AgentCreationOptions, type AgentHandle, type AgentRegistry, type AgentStreamEvent, type LiveAgent } from '@tnega/agent'
 import { Context, type Fiber, type Plugin } from '@tnega/core'
@@ -697,6 +697,7 @@ export async function createResidentRuntime(
     allowShell: req.permission !== 'read-only',
     allowNetwork: true,
     permission: req.permission,
+    profiles: browserWorkerProfiles(req.browser, req.effective, req.apiKey),
   })
   await root.plugin(toolSubagent)
   for (const plugin of req.hostPlugins ?? []) await root.plugin(plugin)
@@ -747,7 +748,7 @@ export function residentSignature(req: ResidentRunRequest): string {
     req.config.fsGuard ?? 'warn',
     // Turning computer use on or off rebuilds the runtime, so its tools follow the switch.
     req.config.computerUse
-      ? `computer:${req.config.computerDriverPath ?? ''}:${req.config.computerMaxScreenshots ?? ''}:${req.config.computerApproval ?? 'auto'}:${JSON.stringify(req.config.computerApps ?? {})}`
+      ? `computer:${req.config.computerDriverPath ?? ''}:${req.config.computerMaxScreenshots ?? ''}:${req.config.computerApproval ?? 'auto'}:${req.config.computerMarks === true ? 'marks' : ''}:${JSON.stringify(req.config.computerApps ?? {})}`
       : 'no-computer',
     req.agentType,
     req.permission,

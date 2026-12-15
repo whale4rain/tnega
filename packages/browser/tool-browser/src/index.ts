@@ -33,6 +33,7 @@ export const BROWSER_ACT_TOOLS: readonly string[] = [
   'browser_resize',
   'browser_tabs',
   'browser_evaluate',
+  'browser_steps',
 ]
 
 export const DEFAULT_TOOL_BROWSER_NAMES: readonly string[] = [...BROWSER_OBSERVE_TOOLS, ...BROWSER_ACT_TOOLS]
@@ -53,6 +54,86 @@ export interface ToolBrowserConfig {
   /** Most characters of `browser_snapshot` with `full` (default 40,000). */
   fullPageMaxChars?: number
   timeoutMs?: number
+}
+
+/**
+ * A browsing child for a subagent Provider: it works the pages in its own
+ * context and hands back only what it found, so page text never fills the
+ * parent's context. Composition passes it with a cheap model route.
+ */
+export const BROWSER_WORKER_PROFILE = {
+  description: 'browses the agent browser on a cheaper model and returns only what it found; use it for lookups and flows that take many page steps',
+  system: [
+    'You are a browser worker. You have only the browser tools. Do the task in the agent browser, then answer with what the task asked for: the facts with the URL each came from, or what you did and how the page ended up.',
+    'Work cheaply: every action already returns what changed, so do not snapshot after it. Find text with browser_find instead of scrolling, read one block with browser_read, and use browser_steps for a known sequence such as a form fill.',
+    'Quote only what matters; never paste a whole page. If the task cannot be done, say what blocked it and where you stopped.',
+  ].join('\n'),
+  tools: ['browser_*'],
+} as const
+
+/** Most steps one `browser_steps` call may carry. */
+export const BROWSER_MAX_STEPS = 32
+
+/**
+ * What a `browser_steps` step may do: actions on the page in view. No
+ * navigation: approval is judged on the page's address before the call, so a
+ * batch must not move to another site partway through.
+ */
+const STEP_KINDS = ['click', 'type', 'select', 'press', 'hover', 'scroll', 'wait'] as const
+
+/** One row of a `browser_steps` call as a page action. */
+export function browserStepOf(input: Args): BrowserAction {
+  switch (input.action) {
+    case 'click':
+      return {
+        op: 'click',
+        ref: text(input, 'ref'),
+        ...(input.button === 'right' || input.button === 'middle' ? { button: input.button } : {}),
+        ...(input.doubleClick === true ? { doubleClick: true } : {}),
+      }
+    case 'type':
+      if (typeof input.text !== 'string') throw new TypeError('text must be a string')
+      return { op: 'type', ref: text(input, 'ref'), text: input.text, ...(input.submit === true ? { submit: true } : {}) }
+    case 'select':
+      if (!Array.isArray(input.values) || !input.values.every((value): value is string => typeof value === 'string')) throw new TypeError('values must be an array of strings')
+      return { op: 'select', ref: text(input, 'ref'), values: input.values.filter((value): value is string => typeof value === 'string') }
+    case 'press':
+      return { op: 'press', key: text(input, 'key') }
+    case 'hover':
+      return { op: 'hover', ref: text(input, 'ref') }
+    case 'scroll':
+      return { op: 'scroll', deltaY: number(input, 'deltaY'), ...(input.deltaX !== undefined ? { deltaX: number(input, 'deltaX') } : {}) }
+    case 'wait': {
+      const appear = optionalText(input, 'text')
+      const gone = optionalText(input, 'textGone')
+      if (appear === undefined && gone === undefined && input.time === undefined) throw new TypeError('wait needs text, textGone or time')
+      return {
+        op: 'wait',
+        ...(appear !== undefined ? { text: appear } : {}),
+        ...(gone !== undefined ? { textGone: gone } : {}),
+        ...(input.time !== undefined ? { ms: Math.min(10, Math.max(0, number(input, 'time'))) * 1000 } : {}),
+      }
+    }
+    default:
+      throw new TypeError(`action must be one of ${STEP_KINDS.join(', ')}`)
+  }
+}
+
+/** The site of an address (`scheme://host:port`), or the address itself when it has none. */
+function originOf(url: string): string {
+  try {
+    const origin = new URL(url).origin
+    return origin === 'null' ? url : origin
+  } catch {
+    return url
+  }
+}
+
+/** A step as the result names it: what it did and to which ref. */
+function describeStep(action: BrowserAction): string {
+  if ('ref' in action) return `${action.op} ${action.ref}`
+  if (action.op === 'press') return `press ${action.key}`
+  return action.op
 }
 
 /** Views kept to compare the next action with, one per tab. */
@@ -119,17 +200,58 @@ export function browserTools(browser: BrowserService, config: ToolBrowserConfig 
     return seen.text
   }
 
-  const act = async (action: BrowserAction, options: ToolExecuteOptions): Promise<string> => {
-    const startedAt = Date.now()
-    const result = await browser.act(action, options.signal ? { signal: options.signal } : {})
-    const lines = [...(result.note ? [result.note] : [])]
+  /** What the page did after one or more actions: console trouble, then the view. */
+  const after = async (lines: string[], startedAt: number, state: { url: string; title: string }, options: ToolExecuteOptions): Promise<string> => {
     const problems = browser.console({ since: startedAt - 1, onlyProblems: true })
     if (problems.length) {
       lines.push(`Console errors/warnings since this action (${problems.length}):`, formatConsole(problems.slice(-5)))
     }
-    if (observe === 'none') lines.unshift(`URL: ${result.url}`, `Title: ${result.title}`)
+    if (observe === 'none') lines.unshift(`URL: ${state.url}`, `Title: ${state.title}`)
     else lines.push(await view(options, observe === 'page'))
     return lines.join('\n')
+  }
+
+  const act = async (action: BrowserAction, options: ToolExecuteOptions): Promise<string> => {
+    const startedAt = Date.now()
+    const result = await browser.act(action, signalOf(options))
+    return after(result.note ? [result.note] : [], startedAt, result, options)
+  }
+
+  /**
+   * Several actions in a row with one view at the end. Refs stay valid across
+   * actions on the same page, so a form fill needs no look between fields.
+   */
+  const steps = async (actions: readonly BrowserAction[], options: ToolExecuteOptions): Promise<string> => {
+    const startedAt = Date.now()
+    const lines: string[] = []
+    let state = { url: '', title: '' }
+    // Approval was judged on this site before the call; a step that leaves it
+    // (a link, a form post, a redirect) ends the batch there.
+    const origin = originOf(browser.page().url)
+    for (const [index, action] of actions.entries()) {
+      try {
+        const result = await browser.act(action, signalOf(options))
+        state = result
+        lines.push(`${index + 1}. ${describeStep(action)}: done${result.note ? ` (${result.note})` : ''}`)
+        const now = originOf(result.url)
+        if (now !== origin && index + 1 < actions.length) {
+          lines.push(`The page moved from ${origin || 'a blank page'} to ${now}; steps ${index + 2} to ${actions.length} did not run. Look at the page and continue with single actions.`)
+          break
+        }
+      } catch (error) {
+        // A refusal is the call's answer, as it is for a single action.
+        if (options.signal?.aborted || (error instanceof BrowserError && error.code === 'BROWSER_DENIED')) throw error
+        const reason = error instanceof Error ? error.message : String(error)
+        lines.push(`${index + 1}. ${describeStep(action)}: failed: ${reason}`)
+        if (index + 1 < actions.length) lines.push(`Steps ${index + 2} to ${actions.length} did not run.`)
+        break
+      }
+    }
+    if (!state.url) {
+      const tab = browser.tabs().find(item => item.active)
+      if (tab) state = tab
+    }
+    return after(lines, startedAt, state, options)
   }
 
   const tool = (
@@ -229,6 +351,44 @@ export function browserTools(browser: BrowserService, config: ToolBrowserConfig 
         ...(gone !== undefined ? { textGone: gone } : {}),
         ...(input.time !== undefined ? { ms: number(input, 'time') * 1000 } : {}),
       }, options)
+    }),
+    tool('browser_steps', `Run several page actions in order in one call, stopping at the first that fails, then return one view of the page. Use it when you already know the next actions on this page, e.g. fill a form and submit it: refs from the latest view stay valid between steps. Open another page with browser_navigate first; after a step that loads another page, later steps should not use old refs. At most ${BROWSER_MAX_STEPS} steps.`, {
+      steps: {
+        type: 'array',
+        minItems: 1,
+        maxItems: BROWSER_MAX_STEPS,
+        description: 'The actions, each with the fields of its single tool (browser_click, browser_type, ...)',
+        items: {
+          type: 'object',
+          properties: {
+            action: { type: 'string', enum: [...STEP_KINDS] },
+            ref: REF,
+            text: { type: 'string', description: 'type: the text; wait: text to wait for' },
+            submit: { type: 'boolean', description: 'type: press Enter after' },
+            values: { type: 'array', items: { type: 'string' }, description: 'select: values or labels' },
+            key: { type: 'string', description: 'press: a key or chord' },
+            deltaY: { type: 'number', description: 'scroll: positive scrolls down' },
+            deltaX: { type: 'number', description: 'scroll: positive scrolls right' },
+            textGone: { type: 'string', description: 'wait: text to wait to disappear' },
+            time: { type: 'number', description: 'wait: seconds, at most 10' },
+            button: { type: 'string', enum: ['left', 'right', 'middle'] },
+            doubleClick: { type: 'boolean' },
+          },
+          required: ['action'],
+        },
+      },
+    }, ['steps'], (input, options) => {
+      const rows = input.steps
+      if (!Array.isArray(rows) || !rows.length) throw new TypeError('steps must list at least one step')
+      if (rows.length > BROWSER_MAX_STEPS) throw new TypeError(`at most ${BROWSER_MAX_STEPS} steps in one call`)
+      const actions = rows.map((row, index) => {
+        try {
+          return browserStepOf(args(row))
+        } catch (error) {
+          throw new TypeError(`step ${index + 1}: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
+        }
+      })
+      return steps(actions, options)
     }),
     tool('browser_resize', 'Resize the page viewport, e.g. 375x812 to check a mobile layout.', {
       width: { type: 'number' },

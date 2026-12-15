@@ -27,6 +27,7 @@ export interface AgentSessionMeta {
   subagentMode?: 'spawn' | 'fork'
   subagentAudience?: 'agent' | 'user'
   subagentLabel?: string
+  subagentProfile?: string
   subagentDepth?: number
   subagentAllowShell?: boolean
   subagentAllowNetwork?: boolean
@@ -132,6 +133,7 @@ export interface AgentCreationOptions {
   subagentMode?: 'spawn' | 'fork'
   subagentAudience?: 'agent' | 'user'
   subagentLabel?: string
+  subagentProfile?: string
   subagentDepth?: number
   subagentAllowShell?: boolean
   subagentAllowNetwork?: boolean
@@ -857,6 +859,7 @@ async function buildHandle(
       ...(options.subagentMode ? { subagentMode: options.subagentMode } : {}),
       ...(options.subagentAudience ? { subagentAudience: options.subagentAudience } : {}),
       ...(options.subagentLabel ? { subagentLabel: options.subagentLabel } : {}),
+      ...(options.subagentProfile ? { subagentProfile: options.subagentProfile } : {}),
       ...(options.subagentDepth !== undefined ? { subagentDepth: options.subagentDepth } : {}),
       ...(options.subagentAllowShell !== undefined ? { subagentAllowShell: options.subagentAllowShell } : {}),
       ...(options.subagentAllowNetwork !== undefined ? { subagentAllowNetwork: options.subagentAllowNetwork } : {}),
@@ -881,6 +884,7 @@ async function buildHandle(
         ...(boundMeta.subagentMode ? { subagentMode: boundMeta.subagentMode } : {}),
         ...(boundMeta.subagentAudience ? { subagentAudience: boundMeta.subagentAudience } : {}),
         ...(boundMeta.subagentLabel ? { subagentLabel: boundMeta.subagentLabel } : {}),
+        ...(boundMeta.subagentProfile ? { subagentProfile: boundMeta.subagentProfile } : {}),
         ...(boundMeta.subagentDepth !== undefined ? { subagentDepth: boundMeta.subagentDepth } : {}),
         ...(boundMeta.subagentAllowShell !== undefined ? { subagentAllowShell: boundMeta.subagentAllowShell } : {}),
         ...(boundMeta.subagentAllowNetwork !== undefined ? { subagentAllowNetwork: boundMeta.subagentAllowNetwork } : {}),
@@ -1077,6 +1081,7 @@ function readDurableAgentMeta(events: readonly SessionEvent[]): AgentSessionMeta
     }
     if (payload.subagentAudience === 'agent' || payload.subagentAudience === 'user') meta.subagentAudience = payload.subagentAudience
     if (typeof payload.subagentLabel === 'string') meta.subagentLabel = payload.subagentLabel
+    if (typeof payload.subagentProfile === 'string') meta.subagentProfile = payload.subagentProfile
     if (typeof payload.subagentDepth === 'number') meta.subagentDepth = payload.subagentDepth
     if (typeof payload.subagentAllowShell === 'boolean') meta.subagentAllowShell = payload.subagentAllowShell
     if (typeof payload.subagentAllowNetwork === 'boolean') meta.subagentAllowNetwork = payload.subagentAllowNetwork

@@ -18,6 +18,15 @@ export interface SubagentStartRequest {
   audience?: SubagentAudience
   /** A job controller can deliver completion instead of the default parent report. */
   reportCompletion?: boolean
+  /** A named kind of child from {@link SubagentService.profiles}: its own instructions, tools and model. */
+  profile?: string
+}
+
+/** A kind of child the Provider can start, as the parent sees it. */
+export interface SubagentProfileInfo {
+  name: string
+  /** When to pick it, for the parent's tool description. */
+  description: string
 }
 
 export interface SubagentEntry {
@@ -26,6 +35,8 @@ export interface SubagentEntry {
   label: string
   mode: SubagentMode
   audience: SubagentAudience
+  /** The profile it was started with, if any. */
+  profile?: string
   status: SubagentStatus
   createdAt: number
   updatedAt: number
@@ -61,6 +72,10 @@ export abstract class SubagentService extends Service {
   }
 
   abstract start(request: SubagentStartRequest): Promise<SubagentEntry>
+  /** Kinds of child this Provider can start besides the general one; none by default. */
+  profiles(): readonly SubagentProfileInfo[] {
+    return []
+  }
   abstract send(senderId: string, recipientId: string, message: string): Promise<void>
   abstract list(parentId: string, scope?: SubagentScope): Promise<SubagentEntry[]>
   abstract readResult(parentId: string, id: string, range?: SubagentResultRange): Promise<SubagentResultPage>

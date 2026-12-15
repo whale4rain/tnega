@@ -1,0 +1,290 @@
+[
+ {
+  "task": "shop-checkout",
+  "mode": "direct",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 18.4,
+  "costUsd": 0.008268,
+  "main": {
+   "hit": 54016,
+   "miss": 7499,
+   "out": 1076,
+   "steps": 8,
+   "toolChars": 20261
+  },
+  "ok": true,
+  "answer": "Order code: **ORD-4474-ADA**"
+ },
+ {
+  "task": "shop-settings",
+  "mode": "direct",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 9.1,
+  "costUsd": 0.003259,
+  "main": {
+   "hit": 16000,
+   "miss": 2730,
+   "out": 558,
+   "steps": 4,
+   "toolChars": 8806
+  },
+  "ok": true,
+  "answer": "The confirmation message is: \"Settings saved\" \u2014 \"Saved 2 values.\""
+ },
+ {
+  "task": "shop-orders",
+  "mode": "direct",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 11.2,
+  "costUsd": 0.004623,
+  "main": {
+   "hit": 31232,
+   "miss": 4065,
+   "out": 633,
+   "steps": 6,
+   "toolChars": 10281
+  },
+  "ok": true,
+  "answer": "The order placed by Grace Hopper is #1137 with a total of $48.81."
+ },
+ {
+  "task": "wiki-cb",
+  "mode": "direct",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 9.1,
+  "costUsd": 0.003212,
+  "main": {
+   "hit": 14848,
+   "miss": 3109,
+   "out": 421,
+   "steps": 4,
+   "toolChars": 9135
+  },
+  "ok": true,
+  "answer": "The abbreviation given in the infobox is **Cb.**"
+ },
+ {
+  "task": "mdn-details",
+  "mode": "direct",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 11.8,
+  "costUsd": 0.003737,
+  "main": {
+   "hit": 22912,
+   "miss": 3449,
+   "out": 483,
+   "steps": 6,
+   "toolChars": 10310
+  },
+  "ok": true,
+  "answer": "The boolean attribute is **open**. When present on a `<details>` element, it makes the contents visible; when absent, th"
+ },
+ {
+  "task": "shop-checkout",
+  "mode": "direct",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 27.7,
+  "costUsd": 0.013762,
+  "main": {
+   "hit": 115072,
+   "miss": 11298,
+   "out": 1906,
+   "steps": 12,
+   "toolChars": 30433
+  },
+  "ok": true,
+  "answer": "The order was placed successfully.\n\nOrder code: **ORD-4474-ADA**\nTotal charged: **$44.74** (2 \u00d7 Blue Mug $10.00 + 1 \u00d7 De"
+ },
+ {
+  "task": "shop-settings",
+  "mode": "direct",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 9.6,
+  "costUsd": 0.003382,
+  "main": {
+   "hit": 21376,
+   "miss": 2866,
+   "out": 515,
+   "steps": 5,
+   "toolChars": 9001
+  },
+  "ok": true,
+  "answer": "The confirmation message is: \"Settings saved\" \u2014 Saved 2 values."
+ },
+ {
+  "task": "shop-orders",
+  "mode": "direct",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 6.3,
+  "costUsd": 0.003355,
+  "main": {
+   "hit": 11392,
+   "miss": 3729,
+   "out": 325,
+   "steps": 3,
+   "toolChars": 10054
+  },
+  "ok": true,
+  "answer": "The order placed by Grace Hopper (exact spelling) is order #1137 with a total of $48.81."
+ },
+ {
+  "task": "wiki-cb",
+  "mode": "direct",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 6.2,
+  "costUsd": 0.002786,
+  "main": {
+   "hit": 9088,
+   "miss": 2985,
+   "out": 311,
+   "steps": 3,
+   "toolChars": 9135
+  },
+  "ok": true,
+  "answer": "The infobox gives the cumulonimbus cloud's abbreviation as **Cb.**"
+ },
+ {
+  "task": "mdn-details",
+  "mode": "direct",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 14,
+  "costUsd": 0.004045,
+  "main": {
+   "hit": 29056,
+   "miss": 3403,
+   "out": 586,
+   "steps": 7,
+   "toolChars": 10231
+  },
+  "ok": true,
+  "answer": "The boolean attribute is `open`. When the `open` attribute is present on a `<details>` element, its contents are visible"
+ },
+ {
+  "task": "shop-checkout",
+  "mode": "direct",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 11.8,
+  "costUsd": 0.007092,
+  "main": {
+   "hit": 36608,
+   "miss": 7128,
+   "out": 799,
+   "steps": 6,
+   "toolChars": 20018
+  },
+  "ok": true,
+  "answer": "Order code: ORD-4474-ADA"
+ },
+ {
+  "task": "shop-settings",
+  "mode": "direct",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 10.1,
+  "costUsd": 0.003831,
+  "main": {
+   "hit": 21632,
+   "miss": 3017,
+   "out": 689,
+   "steps": 5,
+   "toolChars": 9001
+  },
+  "ok": true,
+  "answer": "The confirmation message is: \"Settings saved \u2014 Saved 2 values.\""
+ },
+ {
+  "task": "shop-orders",
+  "mode": "direct",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 6.3,
+  "costUsd": 0.003387,
+  "main": {
+   "hit": 11648,
+   "miss": 3609,
+   "out": 378,
+   "steps": 3,
+   "toolChars": 10054
+  },
+  "ok": true,
+  "answer": "The order placed by Grace Hopper (exact spelling) is #1137 with a total of $48.81."
+ },
+ {
+  "task": "wiki-cb",
+  "mode": "direct",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 9.1,
+  "costUsd": 0.003296,
+  "main": {
+   "hit": 20352,
+   "miss": 3169,
+   "out": 382,
+   "steps": 5,
+   "toolChars": 9135
+  },
+  "ok": true,
+  "answer": "The cumulonimbus cloud's abbreviation given in the article's infobox is **Cb**."
+ },
+ {
+  "task": "mdn-details",
+  "mode": "direct",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 14.1,
+  "costUsd": 0.004183,
+  "main": {
+   "hit": 28928,
+   "miss": 3742,
+   "out": 544,
+   "steps": 7,
+   "toolChars": 10286
+  },
+  "ok": true,
+  "answer": "The boolean attribute is `open`. When present on a `<details>` element, its contents are visible; when absent, they are "
+ },
+ {
+  "task": "py-join",
+  "mode": "direct",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 14.7,
+  "costUsd": 0.00345,
+  "main": {
+   "hit": 31360,
+   "miss": 2385,
+   "out": 599,
+   "steps": 8,
+   "toolChars": 6197
+  },
+  "ok": true,
+  "answer": "The docs say:\n\n> If a segment is an absolute path (which on Windows requires both a drive and a root), then all previous"
+ },
+ {
+  "task": "py-join",
+  "mode": "direct",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 24.3,
+  "costUsd": 0.007774,
+  "main": {
+   "hit": 67968,
+   "miss": 5544,
+   "out": 1323,
+   "steps": 13,
+   "toolChars": 16488
+  },
+  "ok": true,
+  "answer": "From the Python docs for `os.path.join`:\n\n> If a segment is an absolute path (which on Windows requires both a drive and"
+ },
+ {
+  "task": "py-join",
+  "mode": "direct",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 17.8,
+  "costUsd": 0.004359,
+  "main": {
+   "hit": 46208,
+   "miss": 2790,
+   "out": 758,
+   "steps": 11,
+   "toolChars": 7126
+  },
+  "ok": true,
+  "answer": "From https://docs.python.org/3/library/os.path.html, the docs say:\n\n\u201cIf a segment is an absolute path (which on Windows "
+ }
+]

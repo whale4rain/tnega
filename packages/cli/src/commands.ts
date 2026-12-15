@@ -170,6 +170,7 @@ export async function runAgentCommand(
       ? {
           ...(systemConfig.computerDriverPath ? { driverPath: systemConfig.computerDriverPath } : {}),
           ...(systemConfig.computerMaxScreenshots !== undefined ? { maxScreenshots: systemConfig.computerMaxScreenshots } : {}),
+          ...(systemConfig.computerMarks ? { marks: true } : {}),
           ...(systemConfig.computerApproval ? { approval: systemConfig.computerApproval } : {}),
           ...(systemConfig.computerApps ? { apps: systemConfig.computerApps } : {}),
           // One model for the whole run: a text-only one gets the tools without screenshots.

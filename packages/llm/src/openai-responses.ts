@@ -167,7 +167,7 @@ export function openaiResponsesAdapter(config: OpenAIResponsesConfig): LLMAdapte
   const stream = async function* (
     messages: readonly ModelMessage[],
     tools: readonly ToolDefinition[],
-    options: { signal?: AbortSignal; maxTokens?: number },
+    options: { signal?: AbortSignal; maxTokens?: number; maxToolImages?: number },
   ): AsyncGenerator<LLMStreamEvent> {
     const effective = withCallOverrides(config, options)
     const timeoutMs = effective.timeoutMs ?? DEFAULT_LLM_TIMEOUT_MS

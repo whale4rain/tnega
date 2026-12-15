@@ -61,6 +61,12 @@ export interface CompleteOptions {
    * verifiably turn reasoning off ignore it.
    */
   reasoning?: 'off'
+  /**
+   * Most recent images from tool results this call carries; older ones become
+   * a note. Within the route's own image limit, never above it. A tool family
+   * that answers with many screenshots sets it, so images a person sent stay.
+   */
+  maxToolImages?: number
   /** Capacity of the final model route, for durable request diagnostics. */
   contextWindow?: number
 }

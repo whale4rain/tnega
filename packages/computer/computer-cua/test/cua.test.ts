@@ -316,7 +316,8 @@ describe('computer-cua', () => {
     expect(tree.markdown).toContain('[1] Button "Two" [actions=[invoke]] @150,200 40x20')
     // Boxes are only meaningful against the image they were measured in.
     const read = driver.calls.find(([name, args]) => name === 'get_window_state' && args.tree_format === 'both')
-    expect(read?.[1]).toMatchObject({ pid: 10, window_id: 1, include_screenshot: true })
+    // The same size cap as a screenshot, so marks drawn from these boxes land on the screenshot.
+    expect(read?.[1]).toMatchObject({ pid: 10, window_id: 1, include_screenshot: true, max_image_dimension: 1024 })
   })
 
   it('leaves the read cheap when the caller does not want boxes', async () => {

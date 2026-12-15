@@ -1,0 +1,416 @@
+[
+ {
+  "task": "shop-checkout",
+  "mode": "worker",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 51.7,
+  "costUsd": 0.012602,
+  "main": {
+   "hit": 8832,
+   "miss": 2433,
+   "out": 1090,
+   "steps": 5,
+   "toolChars": 5611
+  },
+  "worker": {
+   "hit": 205184,
+   "miss": 21024,
+   "out": 8125,
+   "steps": 26,
+   "toolChars": 51908
+  },
+  "ok": true,
+  "answer": "Order code: ORD-4474-ADA\n\nItems: 2 \u00d7 Blue Mug, 1 \u00d7 Desk Lamp\nShipping: Express\nCustomer: Ada Lovelace (ada@example.com)\n"
+ },
+ {
+  "task": "shop-settings",
+  "mode": "worker",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 48.5,
+  "costUsd": 0.009774,
+  "main": {
+   "hit": 5120,
+   "miss": 1488,
+   "out": 781,
+   "steps": 4,
+   "toolChars": 4079
+  },
+  "worker": {
+   "hit": 205824,
+   "miss": 13536,
+   "out": 7475,
+   "steps": 27,
+   "toolChars": 32934
+  },
+  "ok": true,
+  "answer": "Settings saved \u2014 Saved 2 values."
+ },
+ {
+  "task": "shop-orders",
+  "mode": "worker",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 8.7,
+  "costUsd": 0.001722,
+  "main": {
+   "hit": 896,
+   "miss": 362,
+   "out": 169,
+   "steps": 2,
+   "toolChars": 427
+  },
+  "worker": {
+   "hit": 30464,
+   "miss": 4561,
+   "out": 589,
+   "steps": 6,
+   "toolChars": 10281
+  },
+  "ok": true,
+  "answer": "Order number: #1137\nTotal: $48.81"
+ },
+ {
+  "task": "wiki-cb",
+  "mode": "worker",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 10.2,
+  "costUsd": 0.001913,
+  "main": {
+   "hit": 1792,
+   "miss": 390,
+   "out": 428,
+   "steps": 3,
+   "toolChars": 356
+  },
+  "worker": {
+   "hit": 14592,
+   "miss": 3418,
+   "out": 353,
+   "steps": 4,
+   "toolChars": 9301
+  },
+  "ok": true,
+  "answer": "The cumulonimbus cloud's abbreviation given in the article's infobox is **Cb**."
+ },
+ {
+  "task": "mdn-details",
+  "mode": "worker",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 12.1,
+  "costUsd": 0.00199,
+  "main": {
+   "hit": 1792,
+   "miss": 480,
+   "out": 271,
+   "steps": 3,
+   "toolChars": 913
+  },
+  "worker": {
+   "hit": 28672,
+   "miss": 3758,
+   "out": 746,
+   "steps": 7,
+   "toolChars": 9862
+  },
+  "ok": true,
+  "answer": "The boolean attribute is **`open`**. When present on a `<details>` element, it makes the contents visible; when absent, "
+ },
+ {
+  "task": "shop-checkout",
+  "mode": "worker",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 20.4,
+  "costUsd": 0.004368,
+  "main": {
+   "hit": 2304,
+   "miss": 591,
+   "out": 419,
+   "steps": 3,
+   "toolChars": 1033
+  },
+  "worker": {
+   "hit": 109824,
+   "miss": 12026,
+   "out": 1607,
+   "steps": 12,
+   "toolChars": 30731
+  },
+  "ok": true,
+  "answer": "The order code is **ORD-4474-ADA**."
+ },
+ {
+  "task": "shop-settings",
+  "mode": "worker",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 16.1,
+  "costUsd": 0.002805,
+  "main": {
+   "hit": 1920,
+   "miss": 482,
+   "out": 421,
+   "steps": 3,
+   "toolChars": 568
+  },
+  "worker": {
+   "hit": 52480,
+   "miss": 4371,
+   "out": 1330,
+   "steps": 10,
+   "toolChars": 10333
+  },
+  "ok": true,
+  "answer": "The confirmation message shown after saving is:\n\n**\"Settings saved \u2014 Saved 2 values.\"**"
+ },
+ {
+  "task": "shop-orders",
+  "mode": "worker",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 11.1,
+  "costUsd": 0.002092,
+  "main": {
+   "hit": 1536,
+   "miss": 500,
+   "out": 181,
+   "steps": 3,
+   "toolChars": 382
+  },
+  "worker": {
+   "hit": 38272,
+   "miss": 4789,
+   "out": 895,
+   "steps": 7,
+   "toolChars": 10646
+  },
+  "ok": true,
+  "answer": "Order #1137, total $48.81."
+ },
+ {
+  "task": "wiki-cb",
+  "mode": "worker",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 8.8,
+  "costUsd": 0.001426,
+  "main": {
+   "hit": 1024,
+   "miss": 259,
+   "out": 224,
+   "steps": 2,
+   "toolChars": 392
+  },
+  "worker": {
+   "hit": 14592,
+   "miss": 3431,
+   "out": 385,
+   "steps": 4,
+   "toolChars": 9319
+  },
+  "ok": true,
+  "answer": "The cloud's abbreviation given in the Cumulonimbus cloud article infobox is **Cb** (shown as \u201cCb.\u201d)."
+ },
+ {
+  "task": "mdn-details",
+  "mode": "worker",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 12.4,
+  "costUsd": 0.001907,
+  "main": {
+   "hit": 1792,
+   "miss": 409,
+   "out": 260,
+   "steps": 3,
+   "toolChars": 746
+  },
+  "worker": {
+   "hit": 28800,
+   "miss": 4053,
+   "out": 647,
+   "steps": 7,
+   "toolChars": 10286
+  },
+  "ok": true,
+  "answer": "The boolean attribute is `open`. When present on a `<details>` element, it makes the contents visible."
+ },
+ {
+  "task": "shop-checkout",
+  "mode": "worker",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 16.4,
+  "costUsd": 0.003872,
+  "main": {
+   "hit": 2176,
+   "miss": 517,
+   "out": 379,
+   "steps": 3,
+   "toolChars": 880
+  },
+  "worker": {
+   "hit": 71040,
+   "miss": 11427,
+   "out": 1342,
+   "steps": 9,
+   "toolChars": 30564
+  },
+  "ok": true,
+  "answer": "Order code: ORD-4474-ADA"
+ },
+ {
+  "task": "shop-settings",
+  "mode": "worker",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 26.5,
+  "costUsd": 0.005184,
+  "main": {
+   "hit": 2176,
+   "miss": 672,
+   "out": 475,
+   "steps": 3,
+   "toolChars": 1459
+  },
+  "worker": {
+   "hit": 119680,
+   "miss": 10714,
+   "out": 2977,
+   "steps": 16,
+   "toolChars": 28790
+  },
+  "ok": true,
+  "answer": "The confirmation message after saving was:\n\n**\"Saved 2 values.\"** \u2014 with the page heading **\"Settings saved\"**."
+ },
+ {
+  "task": "shop-orders",
+  "mode": "worker",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 8.1,
+  "costUsd": 0.001703,
+  "main": {
+   "hit": 896,
+   "miss": 310,
+   "out": 177,
+   "steps": 2,
+   "toolChars": 267
+  },
+  "worker": {
+   "hit": 24320,
+   "miss": 4417,
+   "out": 655,
+   "steps": 5,
+   "toolChars": 10167
+  },
+  "ok": true,
+  "answer": "Order placed by Grace Hopper (exact spelling): **Order #1137**, total **$48.81**."
+ },
+ {
+  "task": "wiki-cb",
+  "mode": "worker",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 8.8,
+  "costUsd": 0.001539,
+  "main": {
+   "hit": 1024,
+   "miss": 324,
+   "out": 281,
+   "steps": 2,
+   "toolChars": 408
+  },
+  "worker": {
+   "hit": 14464,
+   "miss": 3317,
+   "out": 342,
+   "steps": 4,
+   "toolChars": 8916
+  },
+  "ok": true,
+  "answer": "The abbreviation given in the Cumulonimbus cloud article's infobox is **Cb**."
+ },
+ {
+  "task": "mdn-details",
+  "mode": "worker",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 14.1,
+  "costUsd": 0.002081,
+  "main": {
+   "hit": 1920,
+   "miss": 415,
+   "out": 336,
+   "steps": 3,
+   "toolChars": 829
+  },
+  "worker": {
+   "hit": 28800,
+   "miss": 3994,
+   "out": 690,
+   "steps": 7,
+   "toolChars": 10284
+  },
+  "ok": true,
+  "answer": "The boolean attribute is `open`. It indicates whether the contents of the `<details>` element are currently visible \u2014 sh"
+ },
+ {
+  "task": "py-join",
+  "mode": "worker",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 11.2,
+  "costUsd": 0.001504,
+  "main": {
+   "hit": 896,
+   "miss": 401,
+   "out": 214,
+   "steps": 2,
+   "toolChars": 690
+  },
+  "worker": {
+   "hit": 26368,
+   "miss": 2614,
+   "out": 542,
+   "steps": 7,
+   "toolChars": 6036
+  },
+  "ok": true,
+  "answer": "From the Python docs for os.path.join:\n\n\u201cIf a segment is an absolute path (which on Windows requires both a drive and a "
+ },
+ {
+  "task": "py-join",
+  "mode": "worker",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 12.3,
+  "costUsd": 0.001987,
+  "main": {
+   "hit": 1664,
+   "miss": 485,
+   "out": 406,
+   "steps": 3,
+   "toolChars": 674
+  },
+  "worker": {
+   "hit": 22272,
+   "miss": 2744,
+   "out": 580,
+   "steps": 6,
+   "toolChars": 6227
+  },
+  "ok": true,
+  "answer": "The docs say:\n\n\"If a segment is an absolute path (which on Windows requires both a drive and a root), then all previous "
+ },
+ {
+  "task": "py-join",
+  "mode": "worker",
+  "mainModel": "deepseek-v4-pro",
+  "secs": 12.3,
+  "costUsd": 0.001649,
+  "main": {
+   "hit": 1536,
+   "miss": 570,
+   "out": 290,
+   "steps": 3,
+   "toolChars": 604
+  },
+  "worker": {
+   "hit": 28544,
+   "miss": 1517,
+   "out": 586,
+   "steps": 7,
+   "toolChars": 6699
+  },
+  "ok": true,
+  "answer": "The docs say:\n\n\"If a segment is an absolute path (which on Windows requires both a drive and a root), then all previous "
+ }
+]

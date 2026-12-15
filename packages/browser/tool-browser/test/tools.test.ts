@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { Context } from '@tnega/core'
 import {
+  BrowserError,
   BrowserService,
   type BrowserAction,
   type BrowserActionResult,
@@ -19,10 +20,15 @@ class CounterPage extends BrowserService {
   items = 0
   reads = 0
 
-  page() { return { url: 'https://example.test/', title: 'Counter' } }
-  tabs() { return [{ id: 't1', url: 'https://example.test/', title: 'Counter', active: true }] }
+  url = 'https://example.test/'
+  page() { return { url: this.url, title: 'Counter' } }
+  tabs() { return [{ id: 't1', url: this.url, title: 'Counter', active: true }] }
 
   protected async runAction(action: BrowserAction): Promise<BrowserActionResult> {
+    if ('ref' in action && action.ref === 'gone') throw new Error('ref gone is not on the page')
+    if ('ref' in action && action.ref === 'denied') throw new BrowserError('BROWSER_DENIED', 'not on this site')
+    // The Help link leads to another site.
+    if (action.op === 'click' && action.ref === 'help') this.url = 'https://elsewhere.test/help'
     if (action.op === 'click' && action.ref === 'add') this.items += 1
     return this.page()
   }
@@ -67,6 +73,31 @@ async function mount(config: ToolBrowserConfig = {}) {
 }
 
 describe('tool-browser', () => {
+  it('stops a batch when a step leaves the site the call was approved on', async () => {
+    const { page, call } = await mount()
+    const result = await call('browser_steps', { steps: [{ action: 'click', ref: 'help' }, { action: 'press', key: 'Enter' }, { action: 'click', ref: 'add' }] })
+    expect(result).toContain('1. click help: done\nThe page moved from https://example.test to https://elsewhere.test; steps 2 to 3 did not run.')
+    expect(page.items).toBe(0)
+  })
+
+  it('runs several steps with one view at the end, and stops at the first that fails', async () => {
+    const { page, call } = await mount()
+    await call('browser_snapshot')
+    const readsBefore = page.reads
+    const done = await call('browser_steps', { steps: [{ action: 'click', ref: 'add' }, { action: 'click', ref: 'add' }, { action: 'press', key: 'Enter' }] })
+    expect(done).toContain('1. click add: done\n2. click add: done\n3. press Enter: done')
+    expect(done).toContain('+ Item 1\n+ Item 2')
+    expect(page.reads - readsBefore).toBe(1)
+
+    const failed = await call('browser_steps', { steps: [{ action: 'click', ref: 'add' }, { action: 'click', ref: 'gone' }, { action: 'click', ref: 'add' }] })
+    expect(failed).toContain('2. click gone: failed: ref gone is not on the page\nSteps 3 to 3 did not run.')
+    expect(page.items).toBe(3)
+    await expect(call('browser_steps', { steps: [{ action: 'fly' }] })).rejects.toThrow(/must be one of click/)
+    await expect(call('browser_steps', { steps: [{ action: 'click', ref: 'denied' }] })).rejects.toThrow(/not on this site/)
+    // Leaving the page mid-batch would dodge the approval judged on its address.
+    await expect(call('browser_steps', { steps: [{ action: 'navigate', url: 'https://bank.example' }] })).rejects.toThrow(/must be one of click/)
+  })
+
   it('answers an action with what changed, not the page again', async () => {
     const { call } = await mount()
     const first = await call('browser_click', { ref: 'add' })
