@@ -116,7 +116,7 @@ export const toolPtc = {
     ctx.on('agent/context-compacted', (event: AgentContextCompactedEvent) => { forget(event.agentId) })
     ctx.on('agent/frame-built', (event: { agentId?: string; reason?: string }) => { if (event.reason !== 'tools') forget(event.agentId) })
     ctx.on('agent/disposed', (event: { id: string }) => { forget(event.id) })
-    ctx.on('agent/request', (request: AgentRequestEvent): AgentRequestEvent => {
+    ctx.on('agent/request', async (request: AgentRequestEvent, next: () => Promise<AgentRequestEvent>): Promise<AgentRequestEvent> => {
       const key = request.agentId ?? ''
       let names = frozenNames.get(key)
       if (!names) {
@@ -124,17 +124,16 @@ export const toolPtc = {
           && tool.metadata?.ptc !== false).map(tool => tool.schema.name)
         frozenNames.set(key, names)
       }
-      return {
-        ...request,
-        tools: request.tools.filter(tool => mode !== 'ptc' || tool.schema.name === 'run_code').map(tool =>
+      // Reshape, then hand on: later listeners (image limits, tool scopes) still run.
+      request.tools = request.tools.filter(tool => mode !== 'ptc' || tool.schema.name === 'run_code').map(tool =>
           tool.schema.name !== 'run_code' ? tool : {
             ...tool,
             schema: {
               ...tool.schema,
               description: tool.schema.description + ` Available tools: ${JSON.stringify(names)}. First inspect the description and input schema of every unfamiliar tool with text(ALL_TOOLS.filter(t => t.name === 'tool_name')). ALL_TOOLS is a discovery list, not executable functions; schemas are in description, not a parameters property.`,
             },
-          }),
-      }
+          })
+      return next()
     })
     if (mode === 'ptc') {
       registry.guard(request => request.name === 'run_code' || typeof request.options.ptcParentCallId === 'string'

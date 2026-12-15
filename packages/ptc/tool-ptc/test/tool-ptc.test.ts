@@ -150,4 +150,16 @@ describe('run_code description', () => {
     await ctx.parallel('agent/context-compacted', { agentId: 'a', summary: '', sourceMessages: [] })
     expect(await describeRunCode(ctx)).toContain('"second"')
   })
+
+  it('hands the request on, so listeners after it still shape it', async () => {
+    const { ctx } = await setup(async () => ({ ok: true, output: [] }), 'ptc')
+    ctx.on('agent/request', async (event: AgentRequestEvent, next: () => Promise<AgentRequestEvent>) => {
+      event.options = { ...event.options, maxToolImages: 2 }
+      return next()
+    })
+    const start: AgentRequestEvent = { agentId: 'a', index: 0, messages: [], tools: registry(ctx).list(), options: {} }
+    const result: AgentRequestEvent = await ctx.waterfallAsync('agent/request', start, (payload: AgentRequestEvent) => payload)
+    expect(result.options.maxToolImages).toBe(2)
+    expect(result.tools.map(tool => tool.schema.name)).toEqual(['run_code'])
+  })
 })

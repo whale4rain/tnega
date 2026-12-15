@@ -6,7 +6,7 @@ import { Context } from '@tnega/core'
 import { agents, type AgentRegistry, type LLMAdapter } from '@tnega/agent'
 import type { ModelMessage } from '@tnega/session'
 import { tools } from '@tnega/tools'
-import { LocalSubagentService, listStoredSubagents, readSubagentEvents } from '../src/index.js'
+import { LocalSubagentService, listStoredSubagents, profileAllows, readSubagentEvents } from '../src/index.js'
 
 /** 仓库既有写法：`ctx.agents` 的类型由实时 Agent 注册表提供，测试里显式取用。 */
 const registryOf = (ctx: Context): AgentRegistry => (ctx as unknown as { agents: AgentRegistry }).agents
@@ -188,11 +188,14 @@ it('runs a profiled child on its own model with only its tools, and refuses the 
   await settled(service)
   expect(seen[0]?.tools.sort()).toEqual(['browser_click', 'browser_find'])
   expect(seen[0]?.system).toContain('You are a browser worker.')
+  expect(seen[0]?.system).toContain('you have no tool to message it')
   expect((await service.list('parent'))[0]).toMatchObject({ profile: 'browser', lastOutput: 'found it' })
   const refused = await root.get('tools').execute('shell', {}, { agentId: child.id })
   expect(refused.ok).toBe(false)
   expect(refused.error?.message).toMatch(/shell is not one of this subagent's tools/)
   expect((await root.get('tools').execute('browser_find', {}, { agentId: child.id })).ok).toBe(true)
+  // In code mode run_code is the only door; each call inside it is guarded by name.
+  expect(profileAllows({ tools: ['browser_*'] }, 'run_code')).toBe(true)
 
   // A run without that profile grants the child nothing and will not resume it.
   await service.dispose()

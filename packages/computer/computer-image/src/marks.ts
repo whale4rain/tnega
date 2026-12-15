@@ -61,11 +61,12 @@ function fill(bitmap: Bitmap, x: number, y: number, width: number, height: numbe
 function outline(bitmap: Bitmap, mark: Mark): void {
   const x2 = mark.x + mark.width - 1
   const y2 = mark.y + mark.height - 1
-  for (let x = mark.x; x <= x2; x += 1) {
+  // Walk only the part inside the image: a box far off-screen costs nothing.
+  for (let x = Math.max(0, mark.x); x <= Math.min(bitmap.width - 1, x2); x += 1) {
     put(bitmap, x, mark.y, INK)
     put(bitmap, x, y2, INK)
   }
-  for (let y = mark.y; y <= y2; y += 1) {
+  for (let y = Math.max(0, mark.y); y <= Math.min(bitmap.height - 1, y2); y += 1) {
     put(bitmap, mark.x, y, INK)
     put(bitmap, x2, y, INK)
   }

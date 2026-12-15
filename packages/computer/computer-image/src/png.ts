@@ -42,17 +42,20 @@ function decode(bytes: Uint8Array): Bitmap | undefined {
   const parts: Uint8Array[] = []
   while (offset + 8 <= bytes.length) {
     const length = view.getUint32(offset)
+    // A chunk that claims more bytes than the file has is a broken file.
+    if (offset + 12 + length > bytes.length) return undefined
     const name = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8))
     const body = bytes.subarray(offset + 8, offset + 8 + length)
     offset += 12 + length
     if (name === 'IHDR') {
-      if (body.length < 13) return undefined
+      if (body.length !== 13) return undefined
       const header = new DataView(body.buffer, body.byteOffset, body.byteLength)
       width = header.getUint32(0)
       height = header.getUint32(4)
       depth = body[8] ?? 0
       type = body[9] ?? -1
-      if (body[12] !== 0) return undefined
+      // Compression and filter method 0 are the only ones PNG defines; interlaced files are not read.
+      if (body[10] !== 0 || body[11] !== 0 || body[12] !== 0) return undefined
     } else if (name === 'PLTE') palette = body
     else if (name === 'tRNS') transparency = body
     else if (name === 'IDAT') parts.push(body)
@@ -63,7 +66,8 @@ function decode(bytes: Uint8Array): Bitmap | undefined {
   if (type === 3 && (!palette || depth !== 8)) return undefined
   const sample = depth / 8
   const stride = width * channels * sample
-  const raw = inflateSync(Buffer.concat(parts))
+  // Never inflate past what the header's size needs: a tiny file must not expand into gigabytes.
+  const raw = inflateSync(Buffer.concat(parts), { maxOutputLength: (stride + 1) * height })
   if (raw.length < (stride + 1) * height) return undefined
   const rows = unfilter(raw, stride, height, channels * sample)
   const data = new Uint8Array(width * height * 4)

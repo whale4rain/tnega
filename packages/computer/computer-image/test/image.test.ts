@@ -70,6 +70,17 @@ describe('png', () => {
     expect(grey(4)).toEqual([10, 22, 32])
   })
 
+  it('refuses to inflate past what the header needs', () => {
+    const header = new Uint8Array(13)
+    new DataView(header.buffer).setUint32(0, 1)
+    new DataView(header.buffer).setUint32(4, 1)
+    header[8] = 8
+    header[9] = 0
+    // One grey pixel needs 2 bytes; this stream holds a megabyte of zeros.
+    const bomb = Buffer.concat([encodePng(blank(1, 1)).subarray(0, 8), chunk('IHDR', header), chunk('IDAT', deflateSync(new Uint8Array(1 << 20))), chunk('IEND', new Uint8Array(0))])
+    expect(decodePng(bomb)).toBeUndefined()
+  })
+
   it('declines what it cannot read instead of throwing', () => {
     expect(decodePng(Uint8Array.from([1, 2, 3]))).toBeUndefined()
     expect(decodePng(Buffer.from('/9j/4AAQ', 'base64'))).toBeUndefined()
@@ -92,6 +103,14 @@ describe('pixels', () => {
     const after = blank(10, 10)
     paint(after, 0, 0, 10, 10, 246)
     expect(changedBox(blank(10, 10), after)).toBeUndefined()
+  })
+
+  it('keeps a crop and an off-screen mark inside the image', () => {
+    const image = blank(10, 10)
+    expect(crop(image, { x1: -5, y1: 8, x2: 50, y2: 30 })).toMatchObject({ width: 10, height: 2 })
+    const started = Date.now()
+    drawMarks(image, [{ index: 1, x: -1_000_000, y: 2, width: 2_000_000, height: 4 }])
+    expect(Date.now() - started).toBeLessThan(500)
   })
 
   it('crops the pixels inside a box', () => {

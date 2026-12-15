@@ -30,9 +30,13 @@ function childSystemPrompt(audience: SubagentAudience, profile?: LocalSubagentPr
   const deliverable = audience === 'user'
     ? `Produce a polished deliverable for the user in the requested language and format: the outcome, the evidence behind it, and any unresolved limitation. ${HUMAN_COMMUNICATION_PROMPT}`
     : 'Report to your parent as data, not prose. Use only the fields that carry content: status, result, evidence (paths, commands, outcomes), blockers, next action. Point at files and artifacts instead of copying their contents. When the task asks for another format, follow the task.'
-  return `You are a Tnega subagent. Complete the assigned bounded task within its scope and acceptance criteria, and verify what you claim. You share the Workspace; respect assigned edit ownership. Your parent cannot see your tool calls or intermediate conversation. Delegate further only when a separate context is genuinely needed, within configured limits.
+  // A profiled child has only its own tools: no delegation, no messages.
+  const reach = profile
+    ? 'Your final answer is the only thing your parent receives, once and automatically; you have no tool to message it, so put blockers and open questions in that answer.'
+    : 'Your final answer is the only thing your parent receives, once and automatically. Message the parent only for a blocker that needs a decision, a changed constraint, or a discovery that changes its work; never send routine progress, greetings or acknowledgments.'
+  return `You are a Tnega subagent. Complete the assigned bounded task within its scope and acceptance criteria, and verify what you claim. You share the Workspace; respect assigned edit ownership. Your parent cannot see your tool calls or intermediate conversation.${profile ? '' : ' Delegate further only when a separate context is genuinely needed, within configured limits.'}
 
-Your final answer is the only thing your parent receives, once and automatically. Message the parent only for a blocker that needs a decision, a changed constraint, or a discovery that changes its work; never send routine progress, greetings or acknowledgments. The parent can page through a long answer, so do not compress away decisive detail or repeat the task back.
+${reach} The parent can page through a long answer, so do not compress away decisive detail or repeat the task back.
 
 ${deliverable}${profile ? `\n\n${profile.system}` : ''}`
 }
@@ -59,6 +63,9 @@ function previewOf(output: string, id: string, limit = REPORT_HEAD_CHARS): { hea
   return { head: chars.slice(0, shown).join(''), continuation }
 }
 
+/** Code mode's single tool; see `@tnega/tool-ptc`. */
+const CODE_TOOL = 'run_code'
+
 /** A kind of child: what it is for, what it may use, and which model runs it. */
 export interface LocalSubagentProfile {
   /** When the parent should pick it. */
@@ -77,6 +84,9 @@ export interface LocalSubagentProfile {
 
 /** Whether `name` is one of the profile's tools. */
 export function profileAllows(profile: Pick<LocalSubagentProfile, 'tools'>, name: string): boolean {
+  // In code mode run_code is the only door to every tool; each call it makes
+  // is guarded on its own, so the profile still holds inside it.
+  if (name === CODE_TOOL) return true
   return profile.tools.some(pattern => pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : name === pattern)
 }
 
@@ -314,7 +324,10 @@ export class LocalSubagentService extends SubagentService {
     }
   }
 
-  override async start(request: SubagentStartRequest): Promise<SubagentEntry> {
+  override async start(asked: SubagentStartRequest): Promise<SubagentEntry> {
+    // A profiled child's own children stay inside its profile.
+    const inherited = this.agents.get(asked.parentId)?.meta.subagentProfile
+    const request = asked.profile === undefined && inherited !== undefined ? { ...asked, profile: inherited } : asked
     if (request.profile !== undefined && !this.profileOf(request.profile)) {
       throw new SubagentError(`unknown subagent profile ${request.profile}; known: ${Object.keys(this.profileTable).join(', ') || 'none'}`)
     }

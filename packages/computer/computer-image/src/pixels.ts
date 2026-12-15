@@ -53,8 +53,11 @@ export function boxArea(box: PixelBox): number {
   return Math.max(0, box.x2 - box.x1) * Math.max(0, box.y2 - box.y1)
 }
 
-/** A copy of the pixels inside `box`. */
-export function crop(bitmap: Bitmap, box: PixelBox): Bitmap {
+/** A copy of the pixels inside `box`, kept inside the image. */
+export function crop(bitmap: Bitmap, region: PixelBox): Bitmap {
+  const box = padBox(region, 0, bitmap.width, bitmap.height)
+  box.x2 = Math.max(box.x1, box.x2)
+  box.y2 = Math.max(box.y1, box.y2)
   const width = box.x2 - box.x1
   const height = box.y2 - box.y1
   const data = new Uint8Array(width * height * 4)

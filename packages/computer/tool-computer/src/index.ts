@@ -1,4 +1,4 @@
-import type { AgentContextCompactedEvent, AgentRequestEvent } from '@tnega/agent'
+import type { AgentContextCompactedEvent, AgentRequestEvent, AgentToolResultEvent } from '@tnega/agent'
 import type { Context } from '@tnega/core'
 import {
   COMPUTER_MAX_STEPS,
@@ -754,15 +754,22 @@ export function apply(ctx: Context, config: ToolComputerConfig = {}): void {
   const registry = ctx.tools
   const disabled = new Set(config.disabled ?? [])
   const session = config.session ?? (() => ctx.get('session', false))
+  const keep = config.maxImages ?? DEFAULT_COMPUTER_MAX_IMAGES
   const frames = new FrameStore()
   // A compacted context has lost its screenshots: the next one is whole again.
   ctx.on('agent/context-compacted', (event: AgentContextCompactedEvent) => { frames.forget(event.agentId) })
-  for (const definition of computerTools(ctx.computer, { ...config, session }, frames)) {
+  ctx.on('agent/disposed', (event: { id: string }) => { frames.forget(event.id) })
+  // Another tool's image can push the last whole frame off the wire: the next screenshot is whole.
+  ctx.on('agent/tool-result', (event: AgentToolResultEvent) => {
+    if (!event.call.name.startsWith('computer_') && event.result.attachments?.length) frames.of(event.agentId).other()
+  })
+  // A crop rides on the whole frame before it, so it needs room for both on the wire.
+  const crop = config.crop !== false && (keep <= 0 || keep >= 2)
+  for (const definition of computerTools(ctx.computer, { ...config, session, crop }, frames)) {
     if (!disabled.has(definition.schema.name)) registry.register(definition)
   }
   // Each action can answer with a screenshot, and an old one only shows a
   // window that has moved on: keep the newest few on the wire.
-  const keep = config.maxImages ?? DEFAULT_COMPUTER_MAX_IMAGES
   if (keep > 0) {
     ctx.on('agent/request', async (event: AgentRequestEvent, next: () => Promise<AgentRequestEvent>): Promise<AgentRequestEvent> => {
       const current = event.options.maxToolImages

@@ -368,7 +368,8 @@ export class CuaComputer extends ComputerService {
       window_id: window.id,
       // Tree only: the screenshot is its own call, and a tree read is the cheap one.
       include_screenshot: wantFrames,
-      ...(wantFrames ? { tree_format: 'both' } : {}),
+      // The boxes are scaled into this read's image, so it must be the size screenshots are.
+      ...(wantFrames ? { tree_format: 'both', max_image_dimension: this._config.maxImageDimension ?? DEFAULT_MAX_IMAGE_DIMENSION } : {}),
       ...(options.query ? { query: options.query } : {}),
       ...(options.since ? { since: options.since } : {}),
       ...(options.maxElements ? { max_elements: options.maxElements } : {}),
@@ -376,6 +377,10 @@ export class CuaComputer extends ComputerService {
     }, options)
     const s = result.structured
     if (result.isError || typeof s.snapshot_id !== 'string') throw failure(result, `reading the element tree of window ${window.id}`)
+    // A framed read is also the driver's latest capture: pixel actions are judged against its size.
+    const framedWidth = num(s.screenshot_width)
+    const framedHeight = num(s.screenshot_height)
+    if (wantFrames && framedWidth && framedHeight) this._captured.set(window.id, { width: framedWidth, height: framedHeight })
     // Remembered for the next action's change read: it is the baseline a diff needs.
     this._reads.set(window.id, {
       snapshotId: s.snapshot_id,

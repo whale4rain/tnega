@@ -102,7 +102,7 @@ export function browserStepOf(input: Args): BrowserAction {
     case 'hover':
       return { op: 'hover', ref: text(input, 'ref') }
     case 'scroll':
-      return { op: 'scroll', deltaY: number(input, 'deltaY') }
+      return { op: 'scroll', deltaY: number(input, 'deltaY'), ...(input.deltaX !== undefined ? { deltaX: number(input, 'deltaX') } : {}) }
     case 'wait': {
       const appear = optionalText(input, 'text')
       const gone = optionalText(input, 'textGone')
@@ -111,11 +111,21 @@ export function browserStepOf(input: Args): BrowserAction {
         op: 'wait',
         ...(appear !== undefined ? { text: appear } : {}),
         ...(gone !== undefined ? { textGone: gone } : {}),
-        ...(input.time !== undefined ? { ms: Math.min(10, number(input, 'time')) * 1000 } : {}),
+        ...(input.time !== undefined ? { ms: Math.min(10, Math.max(0, number(input, 'time'))) * 1000 } : {}),
       }
     }
     default:
       throw new TypeError(`action must be one of ${STEP_KINDS.join(', ')}`)
+  }
+}
+
+/** The site of an address (`scheme://host:port`), or the address itself when it has none. */
+function originOf(url: string): string {
+  try {
+    const origin = new URL(url).origin
+    return origin === 'null' ? url : origin
+  } catch {
+    return url
   }
 }
 
@@ -215,13 +225,22 @@ export function browserTools(browser: BrowserService, config: ToolBrowserConfig 
     const startedAt = Date.now()
     const lines: string[] = []
     let state = { url: '', title: '' }
+    // Approval was judged on this site before the call; a step that leaves it
+    // (a link, a form post, a redirect) ends the batch there.
+    const origin = originOf(browser.page().url)
     for (const [index, action] of actions.entries()) {
       try {
         const result = await browser.act(action, signalOf(options))
         state = result
         lines.push(`${index + 1}. ${describeStep(action)}: done${result.note ? ` (${result.note})` : ''}`)
+        const now = originOf(result.url)
+        if (now !== origin && index + 1 < actions.length) {
+          lines.push(`The page moved from ${origin || 'a blank page'} to ${now}; steps ${index + 2} to ${actions.length} did not run. Look at the page and continue with single actions.`)
+          break
+        }
       } catch (error) {
-        if (options.signal?.aborted) throw error
+        // A refusal is the call's answer, as it is for a single action.
+        if (options.signal?.aborted || (error instanceof BrowserError && error.code === 'BROWSER_DENIED')) throw error
         const reason = error instanceof Error ? error.message : String(error)
         lines.push(`${index + 1}. ${describeStep(action)}: failed: ${reason}`)
         if (index + 1 < actions.length) lines.push(`Steps ${index + 2} to ${actions.length} did not run.`)
@@ -349,6 +368,7 @@ export function browserTools(browser: BrowserService, config: ToolBrowserConfig 
             values: { type: 'array', items: { type: 'string' }, description: 'select: values or labels' },
             key: { type: 'string', description: 'press: a key or chord' },
             deltaY: { type: 'number', description: 'scroll: positive scrolls down' },
+            deltaX: { type: 'number', description: 'scroll: positive scrolls right' },
             textGone: { type: 'string', description: 'wait: text to wait to disappear' },
             time: { type: 'number', description: 'wait: seconds, at most 10' },
             button: { type: 'string', enum: ['left', 'right', 'middle'] },

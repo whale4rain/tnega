@@ -146,6 +146,21 @@ describe('tool-computer screenshots', () => {
     expect(imageOf(await as('parent')('computer_click', { window_id: 1, x: 55, y: 55 }))?.width).toBe(400)
   })
 
+  it('sends the whole window after another tool\'s image, or when only one tool image is kept', async () => {
+    const { ctx, computer, run } = await setup()
+    computer.pixels = canvas(400, 300)
+    await run('computer_screenshot', { window_id: 1 })
+    ctx.emit('agent/tool-result', { index: 0, call: { id: 'c', name: 'browser_take_screenshot', arguments: {} }, result: { ok: true, output: '', attachments: [{ type: 'image', mediaType: 'image/png', data: '' }] } })
+    computer.pixels = paint(computer.pixels, 10, 10, 20, 20)
+    expect(imageOf(await run('computer_click', { window_id: 1, x: 15, y: 15 }))?.width).toBe(400)
+
+    const one = await setup({ maxImages: 1 })
+    one.computer.pixels = canvas(400, 300)
+    await one.run('computer_screenshot', { window_id: 1 })
+    one.computer.pixels = paint(one.computer.pixels, 10, 10, 20, 20)
+    expect(imageOf(await one.run('computer_click', { window_id: 1, x: 15, y: 15 }))?.width).toBe(400)
+  })
+
   it('sends the whole window when the change is large, or when cropping is off', async () => {
     const { computer, run } = await setup()
     computer.pixels = canvas(200, 100)

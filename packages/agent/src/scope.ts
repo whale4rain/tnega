@@ -14,8 +14,9 @@ import type { AgentRequestEvent } from './types.js'
  * therefore cannot import back to type the event.
  */
 export function scopeTools(ctx: Context, visible: (name: string) => boolean): void {
-  ctx.on('agent/request', (request: AgentRequestEvent): AgentRequestEvent => ({
-    ...request,
-    tools: request.tools.filter(tool => visible(tool.schema.name)),
-  }))
+  // Narrow, then hand on: later listeners (image limits, run settings) still run.
+  ctx.on('agent/request', async (request: AgentRequestEvent, next: () => Promise<AgentRequestEvent>): Promise<AgentRequestEvent> => {
+    request.tools = request.tools.filter(tool => visible(tool.schema.name))
+    return next()
+  })
 }
