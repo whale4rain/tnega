@@ -30,13 +30,13 @@ it('completes commands, closes on Escape, reopens on typing and runs a typed-out
   expect(view.getAllByRole('option')).toHaveLength(CLIENT_COMMANDS.length)
   fireEvent.keyDown(box, { key: 'Escape' })
   expect(view.queryByRole('listbox')).toBeNull()
-  type(box, '/pl')
-  expect(view.getByRole('option', { name: /\/plan/ })).toBeTruthy()
+  type(box, '/comp')
+  expect(view.getByRole('option', { name: /\/compact/ })).toBeTruthy()
   fireEvent.keyDown(box, { key: 'Enter' })
-  expect(box.value).toBe('/plan ')
+  expect(box.value).toBe('/compact ')
   expect(onSubmit).not.toHaveBeenCalled()
   fireEvent.keyDown(box, { key: 'Enter' })
-  expect(onSubmit).toHaveBeenCalledWith('/plan', [])
+  expect(onSubmit).toHaveBeenCalledWith('/compact', [])
 })
 
 it('drops an unsent draft when the conversation changes', () => {

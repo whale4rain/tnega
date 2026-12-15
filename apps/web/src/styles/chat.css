@@ -383,3 +383,31 @@ button.files-card-open:hover {
   border-radius: var(--radius-xl);
   font-size: var(--text-md);
 }
+
+/* Thinking inside the model menu: one row of words, the chosen one filled (app.md, "Composer"). */
+.menu-segments {
+  display: flex;
+  gap: 2px;
+  margin: 2px 8px 6px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+}
+.menu-segment {
+  flex: 1;
+  min-height: 26px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.menu-segment:hover { color: var(--text); }
+.menu-segment[aria-selected="true"] {
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+.menu-segment:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }

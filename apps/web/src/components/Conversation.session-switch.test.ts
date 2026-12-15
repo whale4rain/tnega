@@ -29,7 +29,7 @@ const userEvent = (id: string, seq: number, content: string) => ({
 function props(sessionId: string | undefined) {
   return {
     workspace: '/work', sessionId, config: undefined,
-    draftSettings: { agentType: 'general' as const, mode: 'auto' as const, permission: 'read-only' as const, reasoningEffort: 'default' as const },
+    draftSettings: { agentType: 'general' as const, permission: 'read-only' as const, reasoningEffort: 'default' as const },
     onDraftSettingsChange: vi.fn(), onSessionCreated: vi.fn(), onSessionsChanged: vi.fn(),
     onSessionDeleted: vi.fn(), onOpenSettings: vi.fn(), onOpenSubagent: vi.fn(), onOpenFile: vi.fn(),
     sidebarOpen: true, onToggleSidebar: vi.fn(),
