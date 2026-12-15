@@ -47,6 +47,7 @@ import { ThreadCard } from './ThreadCard'
 import { GitCard } from './GitCard'
 import { ChatRun as Run } from './ChatRun'
 import { Reactions } from './Reactions'
+import { Signal } from '../Signal'
 
 /**
  * The last state of recently opened projects. Coming back to one shows it at
@@ -425,7 +426,7 @@ export function ProjectView({
                   ? <><button type="button" className="conv-crumb" onClick={closeThread}>{state.project.name}</button><span className="conv-crumb-sep" aria-hidden>/</span><span>{state.threads[threadId].label}</span></>
                   : <span>{state.project.name}</span>}
               </h1>
-              {/* The project's own menu sits right after its name (plain.md, "The frame"). */}
+              {/* The project's own menu sits right after its name (app.md, "The frame"). */}
               <Menu
                 label="Project actions"
                 align="start"
@@ -793,7 +794,7 @@ function AwayDigestNotice({ digest, onOpenThread, onClose }: {
           {rows.map(({ thread, word }) => (
             <li key={thread.id}>
               <button type="button" className="away-digest-thread" onClick={() => onOpenThread(thread.id)}>{thread.label}</button>
-              <span className={`status-word status-${word === 'Done' ? 'done' : 'failed'}`}>{word}</span>
+              {word === 'Failed' ? <Signal signal="you" /> : <span className="away-digest-word">{word}</span>}
             </li>
           ))}
         </ul>

@@ -2,11 +2,11 @@ import type { ProjectState, ReplyRef } from '../../lib/project-model'
 import { plainPreview, threadActivity, threadState, threadStatusLine } from '../../lib/project-model'
 import { relativeTime } from '../../lib/hooks'
 import type { ThreadRecord } from '../../lib/project-types'
-import type { StatusKind } from '../StatusWord'
+import type { StatusKind } from '../../lib/work-items'
 import { WorkRow } from '../WorkRow'
 
 /**
- * A thread's status word and its longer name (plain.md): waiting on you or blocked is "Your turn",
+ * A thread's status word and its longer name (app.md): waiting on you or blocked is "Your turn",
  * running is "Working", idle waits on someone else ("Queued"), finished is "Done", failed "Failed".
  */
 export function threadMark(state: ProjectState, thread: ThreadRecord): { kind: StatusKind; label: string; progress?: number } {

@@ -139,7 +139,7 @@ function useMenuKeys(open: boolean, popover: RefObject<HTMLDivElement | null>, t
   }
 }
 
-/** The chosen item in a list: a check at the end of the row (plain.md, "Menus"). */
+/** The chosen item in a list: a check at the end of the row (app.md, "Menus"). */
 function ChosenMark({ chosen }: { chosen: boolean }) {
   return <span className="menu-check">{chosen && <Check size={15} strokeWidth={2} aria-hidden />}</span>
 }
@@ -244,7 +244,7 @@ export function Choice<T extends string>({
   disabled?: boolean
   side?: 'top' | 'bottom'
   align?: 'start' | 'end'
-  /** A quiet word with a caret and no icon (plain.md: choices read as words, not tools). */
+  /** A quiet word with a caret and no icon (app.md: choices read as words, not tools). */
   plain?: boolean
 }) {
   const [open, setOpen] = useState(false)

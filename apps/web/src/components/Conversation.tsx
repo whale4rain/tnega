@@ -34,9 +34,9 @@ import { useProcessView } from '../lib/process-view'
 import { Composer, type RunSettings } from './Composer'
 import type { ArgumentSuggestion } from './PromptBox'
 import { Menu } from './Menu'
+import { Signal } from './Signal'
 import { Timeline, type TimelineActions, type TimelineAgent, type TimelineSky } from './Timeline'
 import { QuestionPanel } from './QuestionPanel'
-import { StatusWord } from './StatusWord'
 import { QueuedMessages, type QueuedMessage } from './QueuedMessages'
 import { BackgroundJobs } from './BackgroundJobs'
 import { LinkContext, type LinkHandlers } from '../lib/links'
@@ -969,7 +969,7 @@ export function Conversation({
           aria-hidden={sidebarOpen || undefined} tabIndex={sidebarOpen ? -1 : undefined}>
           Sidebar
         </button>
-        {/* The frame (plain.md): the title, then the session's own menu right after it; the tools at the end. */}
+        {/* The frame (app.md): the title, then the session's own menu right after it; the tools at the end. */}
         <div className="conv-title-wrap">
           <div className="conv-title-row" title={workspace}>
             {/* A new session's page has no title row, as in Claude's app; the heading stays for screen readers. */}
@@ -1400,7 +1400,7 @@ const PLACEHOLDERS: Record<AgentType, string> = {
   general: 'Ask anything…',
 }
 
-/** A plan step (plain.md): its number, or a check once done; "Working" or "Failed" as a word at the end. */
+/** A plan step (app.md): its number, or a check once done; "Working" or "Failed" as a word at the end. */
 function PlanRow({ item, index, current }: { item: PlanItem; index: number; current: boolean }) {
   const done = item.status === 'done'
   return (
@@ -1412,7 +1412,7 @@ function PlanRow({ item, index, current }: { item: PlanItem; index: number; curr
         {item.title}
         {item.detail && <span className="plan-detail">{item.detail}</span>}
       </span>
-      <StatusWord kind={item.status === 'failed' ? 'failed' : current ? 'working' : 'idle'} />
+      {(item.status === 'failed' || current) && <Signal signal={item.status === 'failed' ? 'you' : 'working'} />}
     </li>
   )
 }

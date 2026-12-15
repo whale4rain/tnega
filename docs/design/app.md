@@ -2,8 +2,8 @@
 
 The design of the tnega app from December 2026. The source of truth is the design canvas
 "tnega ideal interface" (28 boards, 1440 × 900); this file holds the rules that code follows.
-It replaces Plain (`plain.md`) piece by piece: where they disagree, this file wins. Plain and its
-leftovers are deleted in the last step of the rebuild.
+It replaced Plain, which was deleted with its leftovers (status words, weather around avatars,
+the session settings sheet) when the rebuild finished.
 
 Calm, like Claude's own app. No blue. Few icons. Words before icons. Rust only when something
 needs you.
@@ -177,4 +177,5 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
 
 ## Still to come
 
-Nothing from the 12-14 design. Step 6 deletes Plain and the old pieces.
+GitHub support (boards 21-24: the Pull request tab, review mode, Pull requests on Home, merge
+from the phone) is the next step; it adds its section here.
