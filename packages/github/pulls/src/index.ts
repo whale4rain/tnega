@@ -52,11 +52,23 @@ export interface PullReadiness {
   reasons: string[]
 }
 
+/** One changed file, with its unified diff hunk text when the forge sends one. */
+export interface PullFile {
+  path: string
+  status: 'added' | 'removed' | 'modified' | 'renamed'
+  additions: number
+  deletions: number
+  /** The `@@` hunks; missing for binary or very large files. */
+  patch?: string
+}
+
 export interface PullDetail {
   url: string
   repo: string
   number: number
   title: string
+  /** The description's first paragraph, as plain text. */
+  summary: string
   author: string
   state: PullState
   head: string
@@ -169,6 +181,7 @@ export abstract class PullsService extends Service {
   /** Open pull requests the person opened or is asked to review, newest change first. */
   abstract list(auth: PullAuth, signal?: AbortSignal): Promise<PullListItem[]>
   abstract view(auth: PullAuth, url: string, signal?: AbortSignal): Promise<PullDetail>
+  abstract files(auth: PullAuth, url: string, signal?: AbortSignal): Promise<PullFile[]>
   abstract merge(auth: PullAuth, url: string, method: PullMergeMethod): Promise<void>
   /** Let the forge merge it once it is ready; `false` turns that off. */
   abstract mergeWhenReady(auth: PullAuth, url: string, on: boolean, method: PullMergeMethod): Promise<void>

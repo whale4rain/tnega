@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Check, X } from 'lucide-react'
 import { insertIntoComposer } from '../../lib/browser-live'
-import { duration, pullsApi, type PullCheck, type PullDetail, type PullThread } from '../../lib/pulls-api'
+import { useMediaQuery } from '../../lib/panels'
+import { duration, pullsApi, type DraftReview, type PullCheck, type PullDetail, type PullThread } from '../../lib/pulls-api'
+import { SHEET_QUERY } from '../Menu'
 import { Signal } from '../Signal'
+import { ReviewView } from './ReviewView'
 
 const REFRESH_MS = 30_000
 
@@ -12,7 +15,8 @@ const REFRESH_MS = 30_000
  * at the foot. "Ask tnega to …" puts a request in the composer for the person
  * to send; merging, closing, replying and resolving happen only on a press.
  */
-export function PullRequestView({ workspace, url, visible }: { workspace: string; url: string; visible: boolean }) {
+export function PullRequestView({ workspace, url, visible, draft }: { workspace: string; url: string; visible: boolean; draft?: DraftReview | undefined }) {
+  const phone = useMediaQuery(SHEET_QUERY)
   const [detail, setDetail] = useState<PullDetail>()
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState<string>()
@@ -53,6 +57,13 @@ export function PullRequestView({ workspace, url, visible }: { workspace: string
         </div>
       </div>
     )
+  }
+
+  const settledEarly = detail.state === 'merged' || detail.state === 'closed'
+  // Someone else's pull request opens as a review; tnega's notes wait beside the diff.
+  if (!detail.mine && !settledEarly) return <ReviewView workspace={workspace} detail={detail} draft={draft} />
+  if (phone && detail.mine && !settledEarly) {
+    return <PhoneMerge detail={detail} busy={busy} error={error} onMerge={method => void act('merge', () => pullsApi.merge(workspace, detail.url, method))} />
   }
 
   const open = detail.threads.filter(thread => !thread.resolved && thread.comments.length > 0)
@@ -144,6 +155,59 @@ export function PullRequestView({ workspace, url, visible }: { workspace: string
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * A pull request on a phone (board 24): what stands between it and a merge as a short checklist,
+ * what changed in a sentence, and a raised sheet with the merge choices at the bottom.
+ */
+function PhoneMerge({ detail, busy, error, onMerge }: { detail: PullDetail; busy: string | undefined; error: string | undefined; onMerge: (method: 'squash' | 'merge') => void }) {
+  const failing = detail.checks.filter(check => check.status === 'failed').length
+  const running = detail.checks.filter(check => check.status === 'running').length
+  const approved = detail.reviews.filter(review => review.state === 'approved').map(review => review.author)
+  const changes = detail.reviews.find(review => review.state === 'changes')
+  const conflicts = detail.readiness.reasons.includes('Has conflicts')
+  const items: Array<{ ok: boolean; text: string }> = [
+    detail.checks.length === 0 ? { ok: true, text: 'No checks' }
+      : failing ? { ok: false, text: failing === 1 ? '1 check failing' : `${failing} checks failing` }
+      : running ? { ok: false, text: running === 1 ? '1 check running' : `${running} checks running` }
+      : { ok: true, text: `All ${detail.checks.length} checks passed` },
+    changes ? { ok: false, text: `Changes requested by ${changes.author}` }
+      : approved.length ? { ok: true, text: `Approved by ${approved.join(', ')}` }
+      : { ok: !detail.readiness.reasons.includes('Needs approval'), text: 'No approval yet' },
+    conflicts ? { ok: false, text: `Conflicts with ${detail.base}` } : { ok: true, text: `No conflicts with ${detail.base}` },
+  ]
+  return (
+    <div className="wb-view pull pull-phone" aria-label="Pull request">
+      <div className="pull-scroll">
+        <h3 className="pull-title">{detail.title}</h3>
+        <p className="pull-meta">{detail.repo.split('/').at(-1)} · <code className="pull-branch">{detail.head} → {detail.base}</code> · {detail.files === 1 ? '1 file' : `${detail.files} files`}</p>
+        <ul className="pull-ready" aria-label="Ready to merge">
+          {items.map(item => (
+            <li key={item.text} className={item.ok ? 'is-ok' : 'is-not'}>
+              {item.ok ? <Check size={14} aria-hidden /> : <X size={14} aria-hidden />}
+              <span>{item.text}</span>
+            </li>
+          ))}
+        </ul>
+        {detail.summary && (
+          <section className="pull-section" aria-label="What changed">
+            <h4 className="pull-head">What changed</h4>
+            <p className="pull-summary">{detail.summary}</p>
+          </section>
+        )}
+        {error && <p className="pull-error" role="alert">{error}</p>}
+      </div>
+      <div className="pull-sheet">
+        <p className="pull-merge-note">{detail.readiness.ready ? `Squash into one commit on ${detail.base}.` : `Not ready: ${detail.readiness.reasons.join(', ').toLowerCase()}.`}</p>
+        <button type="button" className="button primary pull-sheet-main" disabled={!detail.readiness.ready || busy !== undefined} onClick={() => onMerge('squash')}>Squash and merge</button>
+        <div className="pull-sheet-row">
+          <button type="button" className="button secondary" disabled={!detail.readiness.ready || busy !== undefined} onClick={() => onMerge('merge')}>Merge commit</button>
+          <a className="button secondary" href={detail.url} target="_blank" rel="noreferrer">Open on GitHub</a>
+        </div>
+      </div>
     </div>
   )
 }

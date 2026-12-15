@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import type { PlanPayload } from './types'
 import type { Entry, ToolView } from './timeline'
 import { needsAttention, presentTool } from './tools'
-import { lastPullUrl } from './pulls-api'
+import { draftReviewOf, lastPullUrl, type DraftReview } from './pulls-api'
 
 /**
  * What the side panel's Overview shows about the open session: its plan, what
@@ -20,6 +20,8 @@ export interface RunOverview {
   problems: Array<{ title: string; detail: string }>
   /** The last GitHub pull request the session opened or named: the Pull request tab shows it. */
   pullRequest?: string | undefined
+  /** The last draft review tnega wrote with `draft_review`; its link also counts as the pull request. */
+  review?: DraftReview | undefined
 }
 
 let current: RunOverview | undefined
@@ -55,6 +57,7 @@ export function overviewOf(key: string, entries: readonly Entry[], running: bool
   const helpers: RunOverview['helpers'] = []
   const problems: RunOverview['problems'] = []
   let pullRequest: string | undefined
+  let review: DraftReview | undefined
   for (const entry of entries) {
     if (entry.kind !== 'agent') continue
     for (const block of entry.blocks) {
@@ -71,6 +74,10 @@ export function overviewOf(key: string, entries: readonly Entry[], running: bool
         pullRequest = lastPullUrl(block.text) ?? pullRequest
       } else if (block.kind === 'tool') {
         pullRequest = lastPullUrl(outputText(block.tool.output)) ?? pullRequest
+        if (block.tool.name === 'draft_review' && block.tool.status === 'ok') {
+          review = draftReviewOf(block.tool.args) ?? review
+          if (review) pullRequest = review.url
+        }
         if (block.tool.name === 'send_file') outputs.push(...sentPaths(block.tool))
         if (needsAttention(block.tool)) {
           const { verb, target } = presentTool(block.tool)
@@ -89,7 +96,7 @@ export function overviewOf(key: string, entries: readonly Entry[], running: bool
       }
     }
   }
-  return { key, running, plan, made: { files: [...files.values()], outputs: [...new Set(outputs)] }, helpers: helpers.reverse(), problems: problems.slice(-5), ...(pullRequest ? { pullRequest } : {}) }
+  return { key, running, plan, made: { files: [...files.values()], outputs: [...new Set(outputs)] }, helpers: helpers.reverse(), problems: problems.slice(-5), ...(pullRequest ? { pullRequest } : {}), ...(review ? { review } : {}) }
 }
 
 /** A tool's output as text, to look for links in: a string, or the text fields of an object. */

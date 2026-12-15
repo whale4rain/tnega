@@ -194,10 +194,20 @@ A pull request lives in the task that opened it (boards 21-24). The seam is `pac
 - **Home**: "Pull requests · N" above the work lists, with Needs you / Mine / To review / All as a
   radio group; each row has a rust dot when it needs you and at most one action (Ask tnega to fix,
   Review, Merge, or a grey "Merge when ready" while it waits). Hidden without a key.
+- **Review mode**: someone else's open pull request opens as a review. Files on the left with a
+  viewed mark each and "tnega's read" under them; the diff on the right with tnega's draft notes
+  ("tnega suggests · draft, not posted", Keep / Edit / Drop) and the person's own pending comments
+  (press a line number to add one). A raised bar at the foot: the verdict as a radio group
+  (Comment / Approve / Request changes) and Submit review, which posts the kept notes and the
+  person's comments as their review. tnega drafts with the `draft_review` tool
+  (`packages/github/tool-pull-review`), whose call is the only record: nothing is posted. Choices
+  are kept per pull request on the device until submitted.
+- **Phone**: one's own pull request shows a short checklist (checks, approval, conflicts), "What
+  changed" (the description's first paragraph) and a raised sheet with Squash and merge, Merge
+  commit and Open on GitHub, each at least 44px tall.
 - "Ask tnega to …" puts the request in the composer for the person to send; tnega never merges,
   closes, replies or posts a review by itself.
 
 ## Still to come
 
-Review mode for someone else's pull request (draft notes, verdict, Submit review) and the phone's
-merge sheet (boards 22 and 24).
+Nothing from the 12-14 and 12-15 boards.

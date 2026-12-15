@@ -13,7 +13,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks() })
 const URL_131 = 'https://github.com/acme/app/pull/131'
 
 const detail: PullDetail = {
-  url: URL_131, repo: 'acme/app', number: 131, title: 'Keep the click gesture', author: 'me', state: 'open',
+  url: URL_131, repo: 'acme/app', number: 131, title: 'Keep the click gesture', summary: 'Keeps the click.', author: 'me', state: 'open',
   head: 'claude/safari', base: 'main', files: 2, additions: 64, deletions: 9, mine: true,
   checks: [
     { name: 'typecheck', status: 'passed', seconds: 42 },

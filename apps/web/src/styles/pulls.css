@@ -395,3 +395,326 @@
 .pull-merge .button.secondary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--surface-active) 100%, var(--text) 6%);
 }
+
+/* --- Review mode: someone else's pull request (board 22) ---------------------------------------- */
+
+.wb-view.review {
+  display: flex;
+  flex-direction: column;
+}
+
+.review-top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px 10px;
+}
+
+.review-title {
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-meta {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+
+.review-fill {
+  flex: 1 1 auto;
+}
+
+.review-body {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(150px, 200px) minmax(0, 1fr);
+  min-height: 0;
+}
+
+.review-files {
+  overflow-y: auto;
+  padding: 0 8px 12px;
+}
+
+.review-file {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--row-h);
+  padding: 0 6px 0 2px;
+  border-radius: var(--radius-row);
+}
+
+.review-file.is-current {
+  background: var(--surface-active);
+}
+
+.review-viewed {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-row);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.review-viewed:hover {
+  background: var(--surface-hover);
+}
+
+.review-file-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.review-file-counts {
+  flex: none;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.review-read {
+  margin-top: 16px;
+  padding: 0 4px;
+}
+
+.review-read p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.review-diff {
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 0 0 12px;
+}
+
+.review-path {
+  margin: 0 0 6px;
+  padding: 0 12px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.review-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.review-row td {
+  padding: 1px 6px;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.review-row.is-add { background: var(--success-soft); }
+.review-row.is-del { background: var(--danger-soft); }
+
+.review-row.is-hunk td {
+  padding-top: 8px;
+  color: var(--text-3);
+}
+
+.review-num {
+  width: 3.5em;
+  color: var(--text-3);
+  text-align: right;
+}
+
+.review-add {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.review-add:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.review-sign {
+  width: 1.5em;
+  color: var(--text-3);
+}
+
+.review-code {
+  color: var(--text);
+}
+
+.review-note-row td {
+  padding: 6px 12px 8px 48px;
+}
+
+.review-note {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  font-family: var(--font-sans);
+  white-space: normal;
+}
+
+.review-note-head {
+  margin: 0 0 4px;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+
+.review-note-head strong {
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.review-note-body {
+  margin: 0 0 6px;
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.review-note .button.secondary {
+  background: var(--surface-active);
+}
+
+/* The raised review bar: the only place that posts. */
+.review-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 12px 12px;
+  padding: 8px 8px 8px 14px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-sm);
+}
+
+.review-bar-text {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-bar-text strong {
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.review-verdicts {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-row);
+  background: var(--surface-sunken);
+}
+
+/* --- Phone: one pull request with a raised merge sheet (board 24) ------------------------------- */
+
+.pull-ready {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 14px 0 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  list-style: none;
+}
+
+.pull-ready li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font-size: var(--text-md);
+}
+
+.pull-ready li.is-ok svg { color: var(--text-3); }
+.pull-ready li.is-not svg { color: var(--danger); }
+
+.pull-summary {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.pull-sheet {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 12px 12px;
+  padding: 12px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-md);
+}
+
+.pull-sheet .pull-merge-note {
+  margin: 0 0 2px;
+}
+
+.pull-sheet-main {
+  min-height: 48px;
+}
+
+.pull-sheet-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.pull-sheet-row .button {
+  min-height: 44px;
+}
+
+.review-bar > .button {
+  margin-left: auto;
+}
+
+.pull-ready + .pull-section {
+  margin-top: 18px;
+}

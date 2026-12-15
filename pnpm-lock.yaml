@@ -1213,6 +1213,15 @@ importers:
         specifier: workspace:*
         version: link:../pulls-github
 
+  packages/github/tool-pull-review:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/tools':
+        specifier: workspace:*
+        version: link:../../tools
+
   packages/home: {}
 
   packages/host:
@@ -2538,6 +2547,9 @@ importers:
       '@tnega/tool-ptc':
         specifier: workspace:*
         version: link:../ptc/tool-ptc
+      '@tnega/tool-pull-review':
+        specifier: workspace:*
+        version: link:../github/tool-pull-review
       '@tnega/tool-recall':
         specifier: workspace:*
         version: link:../session-search/tool-recall

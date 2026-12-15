@@ -64,7 +64,7 @@ function commentsOf(value: unknown): PullDraftComment[] {
  * token to use) and acts only because a person pressed something.
  *
  * - `GET /api/pulls`: open pull requests the person opened or is asked to review
- * - `GET /api/pulls/view?url=`: one pull request with checks, threads and readiness
+ * - `GET /api/pulls/view?url=`: one pull request with checks, threads and readiness · `GET /api/pulls/files?url=`: its changed files and diffs
  * - `POST /api/pulls/merge` `{url, method?}` · `POST /api/pulls/auto-merge` `{url, on, method?}` · `POST /api/pulls/close` `{url}`
  * - `POST /api/pulls/reply` `{url, commentId, body}` · `POST /api/pulls/resolve` `{url, threadId, resolved?}`
  * - `POST /api/pulls/review` `{url, verdict, body?, comments?}`
@@ -101,6 +101,7 @@ export const pullsRoutes = {
 
     route('GET', '/api/pulls', async (pulls, auth) => ({ pulls: await pulls.list(auth) }))
     route('GET', '/api/pulls/view', async (pulls, auth, url) => pulls.view(auth, urlOf(url.searchParams.get('url'))))
+    route('GET', '/api/pulls/files', async (pulls, auth, url) => ({ files: await pulls.files(auth, urlOf(url.searchParams.get('url'))) }))
     route('POST', '/api/pulls/merge', async (pulls, auth, _url, body) => {
       await pulls.merge(auth, urlOf(body.url), methodOf(body.method))
     })

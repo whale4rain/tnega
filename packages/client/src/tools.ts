@@ -57,6 +57,7 @@ const VERB: Record<string, [running: string, done: string]> = {
   write_memory: ['Saving memory', 'Saved memory'],
   update_goal: ['Updating goal', 'Updated goal'],
   send_file: ['Sending', 'Sent'],
+  draft_review: ['Drafting review notes', 'Drafted review notes'],
   show_ui: ['Showing a form', 'Showed a form'],
 }
 

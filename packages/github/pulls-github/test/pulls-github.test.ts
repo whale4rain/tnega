@@ -96,3 +96,17 @@ it('turns GitHub refusals into typed errors', async () => {
   await expect(pulls.view({ token: 't' }, 'https://github.com/acme/app/pull/1')).rejects.toBeInstanceOf(PullsError)
   await expect(pulls.view({ token: 't' }, 'https://example.com/x')).rejects.toMatchObject({ code: 'PULLS_INVALID' })
 })
+
+it('lists changed files with their hunks and reads the description’s first paragraph', async () => {
+  const { fetcher, calls } = fake(path => path.includes('/files')
+    ? [{ filename: 'src/retry.ts', status: 'modified', additions: 38, deletions: 2, patch: '@@ -12,3 +12,3 @@\n-a\n+b' }, { filename: 'logo.png', status: 'added', additions: 0, deletions: 0 }]
+    : { data: { viewer: { login: 'me' }, repository: { pullRequest: { ...PR, body: '<!-- meta -->\n_Requested by **x**_\n\n## Summary\n\nStops agents **in parallel**, see [the test](https://x).\n\nMore.' } } } })
+  const pulls = await service(fetcher)
+  const files = await pulls.files({ token: 't' }, 'https://github.com/acme/app/pull/131')
+  expect(calls[0]!.path).toBe('/repos/acme/app/pulls/131/files?per_page=100&page=1')
+  expect(files).toEqual([
+    { path: 'src/retry.ts', status: 'modified', additions: 38, deletions: 2, patch: '@@ -12,3 +12,3 @@\n-a\n+b' },
+    { path: 'logo.png', status: 'added', additions: 0, deletions: 0 },
+  ])
+  expect((await pulls.view({ token: 't' }, 'https://github.com/acme/app/pull/131')).summary).toBe('Stops agents in parallel, see the test.')
+})

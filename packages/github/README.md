@@ -13,5 +13,9 @@ requests list on Home (`docs/design/app.md`, "GitHub").
   on a server; locally the saved secret, `GITHUB_TOKEN` / `GH_TOKEN`, or
   `gh auth token`).
 
+- `tool-pull-review`: the model-visible `draft_review`, tnega's draft notes for
+  a pull request the person is reviewing. Its durable call is the record; the
+  review screen shows the notes beside the diff, and nothing is posted.
+
 tnega never posts a review or merges by itself: every write here is a person
 pressing a button.
