@@ -767,7 +767,8 @@ describe('web server', () => {
       { method: 'POST', body: '{}' },
     )
     expect(compact.status).toBe(200)
-    expect(await readFile(join(workspace, '.tnega', 'MEMORY.md'), 'utf8')).toBe('x\n')
+    // The fake model answers prose, not memory operations: memory stays as it was.
+    await expect(readFile(join(workspace, '.tnega', 'MEMORY.md'), 'utf8')).rejects.toThrow(/ENOENT/)
 
     const after = await apiFetch(
       server.url,

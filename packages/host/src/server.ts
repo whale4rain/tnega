@@ -1,4 +1,4 @@
-import { accountsCapability, serverLinksCapability, agentNodeCapability, ownedDaemonAdmit, agentNodeTlsOptions, fromGateway, type NodeTls, BOX_WORKSPACE, GITHUB_TOKEN_SECRET, boxLinkMachine, boxMachine, boxWorkbench, controlCapability, memberLoginOf, daemonDoorCapability, machinesCapability, openSecretVault, stateCapability, stateSpecFromEnv, type AccountsCapabilitySpec, type MachinesCapabilitySpec, type StateCapabilitySpec } from '@tnega/runtime'
+import { accountsCapability, serverLinksCapability, agentNodeCapability, ownedDaemonAdmit, agentNodeTlsOptions, fromGateway, type NodeTls, BOX_WORKSPACE, GITHUB_TOKEN_SECRET, boxLinkMachine, boxMachine, boxWorkbench, controlCapability, memberLoginOf, daemonDoorCapability, machinesCapability, openMemberUserMemory, openSecretVault, stateCapability, stateSpecFromEnv, type AccountsCapabilitySpec, type MachinesCapabilitySpec, type StateCapabilitySpec } from '@tnega/runtime'
 import { githubApiForge, githubApiLookup, hasProjectState, prepareThreadClone, threadCloneDir, threadCloneOwner, knownProjectWorkspaces, projectRoutineWakes } from '@tnega/project-host'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createServer as createTlsServer } from 'node:https'
@@ -19,7 +19,9 @@ import { createPluginWorkshop } from '@tnega/plugin-host'
 import { effectiveApiKey, effectiveLlmConfig, MEMORY_DREAM_DEFAULTS, readSystemConfig, SystemConfigError, upsertModelRoute } from '@tnega/config'
 import { memoryDream, memoryDreamRoutes } from '@tnega/memory-dream'
 import { SqliteSessionIndex } from '@tnega/session-search-sqlite'
+import type { MemoryFolder } from '@tnega/memory'
 import { memoryLocal } from '@tnega/memory-local'
+import { memoryRoutes } from '@tnega/memory-routes'
 import { defaultWorkspace } from '@tnega/home'
 import { dedupe } from '@tnega/web-kit'
 import { adapterFromConfig, compactionAdapter, resolveSessionLlm } from './support.js'
@@ -314,6 +316,17 @@ export async function startWebServer(
   if (agentNode && state.sessions.kind !== 'postgres') throw new Error('an agent node keeps its state on Postgres, shared with the other nodes')
   // Remembered secrets go with the state: sealed in Postgres with a master key, else the owner-only file.
   const secretVault = await openSecretVault(state)
+  // A member's user memory is theirs, kept with the state: never the server's
+  // own tnega home, which every member would share.
+  const memberMemory = openMemberUserMemory(state, options.accounts?.membersRoot)
+  const userMemory = memberMemory
+    ? (workspace: string): MemoryFolder | undefined => memberMemory.forWorkspace(threadCloneOwner(workspace) ?? workspace)
+    : undefined
+  const openMemory = async (workspace: string, user?: MemoryFolder) => {
+    const scope = new Context()
+    await scope.plugin(memoryLocal, { cwd: workspace, ...(user ? { user } : {}) })
+    return { memory: scope.get('memory'), dispose: () => scope.fiber.dispose() }
+  }
   if (options.machines) {
     // The egress proxy adds a box's keys from its folder's remembered secrets (GITHUB_TOKEN included).
     await root.plugin(machinesCapability, {
@@ -368,6 +381,7 @@ export async function startWebServer(
     processes: new Map(),
     sessionIndex,
     secrets: secretVault.vault,
+    ...(userMemory ? { userMemory } : {}),
     web,
     sessions: root.get('sessionStore'),
     // On Postgres, Project Thread logs are rows too, not files on the server's disk.
@@ -474,13 +488,18 @@ export async function startWebServer(
       const apiKey = effectiveApiKey(config, process.env, routeId)
       return apiKey || effective.auth === 'chatgpt' ? compactionAdapter(effective, apiKey ?? '') : undefined
     },
-    openMemory: async (workspace: string) => {
-      const scope = new Context()
-      await scope.plugin(memoryLocal, { cwd: workspace })
-      return { memory: scope.get('memory'), dispose: () => scope.fiber.dispose() }
-    },
+    // Dreaming writes workspace memory only.
+    openMemory: (workspace: string) => openMemory(workspace),
   })
   await root.plugin(memoryDreamRoutes)
+  // The memory screens: list, edit, history and undo of a workspace's memory folder.
+  // The user scope is the asker's own: a member's rows, or the home for the owner and admins.
+  await root.plugin(memoryRoutes, {
+    openMemory: (workspace: string, req: IncomingMessage) => {
+      const principal = web.attributes(req).principal
+      return openMemory(workspace, memberMemory && principal?.role === 'member' ? memberMemory.forLogin(principal.login) : undefined)
+    },
+  })
   registerApiRoutes(context.web, options.version ? { version: options.version } : {})
   context.web.register({
     kind: 'prefix',
@@ -550,6 +569,7 @@ export async function startWebServer(
       context.processes.clear()
       await Promise.all(registries.map(registry => registry.dispose()))
       await secretVault.close()
+      await memberMemory?.close()
     },
   }
 }

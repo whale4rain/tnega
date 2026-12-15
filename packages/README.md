@@ -56,7 +56,7 @@ packages/<域>/<包>
 | `run_code` | `ptc/tool-ptc` | 开启 CodeMode 时 |
 | `tool_search` | `tool-catalog` | Web 与 Project 宿主（`toolCatalog`）；MCP、`browser_*`、`computer_*`、`office_*` 由它按需加载 |
 | `ask_user_question` | `questions/tool-question` | 有用户问答服务时 |
-| `remember_global` | `memory/tool-memory` | 挂 memory 时 |
+| `memory` | `memory/tool-memory` | 挂 memory 时 |
 | `spawn_subagent` `list_subagent` `read_subagent_result` | `subagent/tool-subagent` | 挂 subagent 时 |
 | `get_goal` `update_goal` | `goal` | Project |
 | `browser_*` | `browser/tool-browser` | 有浏览器时 |
