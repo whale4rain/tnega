@@ -10,13 +10,13 @@ export interface TitleBarColors {
 }
 
 /** Height of the native control strip, shared with the renderer layout. */
-export const TITLE_BAR_HEIGHT = 32
+export const TITLE_BAR_HEIGHT = 40
 
 /**
  * macOS draws its traffic lights itself, at the top-left: centred in the
- * 44px sidebar brand row, inside the 80px the renderer keeps clear (`.window-controls-header-start`).
+ * 40px title bar, inside the 80px the renderer keeps clear (`.window-controls-header-start`).
  */
-export const TRAFFIC_LIGHTS = { x: 16, y: 16 } as const
+export const TRAFFIC_LIGHTS = { x: 16, y: 14 } as const
 
 export const DEFAULT_TITLE_BAR_COLORS: Readonly<Record<'light' | 'dark', TitleBarColors>> = {
   light: { background: '#f7f7f6', foreground: '#3f3f3e' },

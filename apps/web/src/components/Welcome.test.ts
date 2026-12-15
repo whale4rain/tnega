@@ -1,56 +1,13 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { cleanup, render } from '@testing-library/react'
 import { createElement } from 'react'
-import { afterEach, expect, it, vi } from 'vitest'
-import type { SessionSummary } from '../lib/types'
-import { WelcomeHero, WelcomeRecent } from './Welcome'
+import { afterEach, expect, it } from 'vitest'
+import { WelcomeHero } from './Welcome'
 
 afterEach(cleanup)
 
-it('greets you by the time of day in one line', () => {
-  const view = render(createElement(WelcomeHero, { agentType: 'general', now: new Date(2026, 10, 12, 9) }))
-  expect(view.getByRole('heading').textContent).toBe('Good morning. What’s on your mind?')
-  expect(view.container.querySelector('p')).toBeNull()
-  // The mark sits in the greeting's line, as Claude's app does; no tile above it.
-  expect(view.getByRole('heading').querySelector('.welcome-mark')).toBeTruthy()
-  expect(view.container.querySelector('.welcome-umbrella')).toBeNull()
-})
-
-function session(id: string, title: string, updatedAt: number): SessionSummary {
-  return { id, title, workspace: '/work', createdAt: updatedAt, updatedAt, eventCount: 4 }
-}
-
-it('offers the three latest sessions in this folder and opens the one you pick', () => {
-  const now = Date.UTC(2026, 10, 12, 12)
-  const hour = 3_600_000
-  const onOpen = vi.fn()
-  const view = render(createElement(WelcomeRecent, {
-    sessions: [session('old', 'Old one', now - 90 * hour), session('a', 'Fix login', now - 2 * hour), session('b', '', now - 24 * hour), session('c', 'Slow build', now - 72 * hour)],
-    onOpen,
-    now,
-  }))
-  expect(view.getByRole('heading').textContent).toBe('Recent sessions')
-  expect(view.getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual([
-    'Fix login, 2h ago',
-    'Untitled session, 1d ago',
-    'Slow build, 3d ago',
-  ])
-  fireEvent.click(view.getByRole('button', { name: 'Fix login, 2h ago' }))
-  expect(onOpen).toHaveBeenCalledWith('a')
-})
-
-it('shows nothing to pick up in a folder without sessions', () => {
-  const view = render(createElement(WelcomeRecent, { sessions: [], onOpen: vi.fn() }))
-  expect(view.container.innerHTML).toBe('')
-})
-
-it('puts a session waiting on you first and says so', () => {
-  const now = Date.UTC(2026, 10, 12, 12)
-  const hour = 3_600_000
-  const view = render(createElement(WelcomeRecent, {
-    sessions: [session('a', 'Fix login', now - hour), { ...session('b', 'Ship it', now - 50 * hour), waiting: true }],
-    onOpen: vi.fn(),
-    now,
-  }))
-  expect(view.getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual(['Ship it, waiting on you', 'Fix login, 1h ago'])
+it('greets you by the time of day in one short line, with no mark and no question', () => {
+  const view = render(createElement(WelcomeHero, { agentType: 'general', now: new Date(2026, 10, 12, 15) }))
+  expect(view.getByRole('heading').textContent).toBe('Good afternoon')
+  expect(view.container.querySelector('svg')).toBeNull()
 })
