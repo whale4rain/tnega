@@ -209,7 +209,7 @@ describe('createAgentRuntime composition', () => {
     const dir = await tempDir('tnega-runtime-budget-')
     const compactEvents: AgentContextCompactEvent[] = []
     const { adapter, calls } = fakeLLM([
-      { content: '# Project memory\n\n- Use pnpm', finishReason: 'stop' },
+      { content: JSON.stringify({ ops: [{ op: 'write', path: 'tooling.md', description: 'Read before running commands', content: '- Use pnpm', stated_by_user: true }] }), finishReason: 'stop' },
       { content: 'stop', finishReason: 'stop' },
       { content: 'stop again', finishReason: 'stop' },
     ])
@@ -238,7 +238,7 @@ describe('createAgentRuntime composition', () => {
       expect(calls[1]!.messages.map(message => String(message.content)).join('\n'))
         .toContain('Earlier context was compacted.')
       expect(calls[1]!.messages.at(-1)).toMatchObject({ role: 'user', content: 'z'.repeat(400) })
-      expect(await readFile(join(dir, '.tnega', 'MEMORY.md'), 'utf8'))
+      expect(await readFile(join(dir, '.tnega', 'memory', 'tooling.md'), 'utf8'))
         .toContain('- Use pnpm')
     } finally {
       await runtime.dispose()

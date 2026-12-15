@@ -25,7 +25,7 @@ it('compacts into an indexed summary that recall can read back', async () => {
   const llm: LLMAdapter = { async complete(messages, tools) {
     const system = messages[0]?.role === 'system' ? messages[0].content : ''
     if (system.startsWith('You are a context summarization')) return { content: '## Goal\nKeep going', finishReason: 'stop' }
-    if (system.startsWith('Maintain a concise project memory')) return { content: 'NO_CHANGE', finishReason: 'stop' }
+    if (system.startsWith('You maintain this workspace')) return { content: '{"ops":[]}', finishReason: 'stop' }
     if (system.startsWith('You check on')) return { content: 'NO', finishReason: 'stop' }
     requests.push({ messages, tools: tools.map(tool => tool.schema.name) })
     step += 1

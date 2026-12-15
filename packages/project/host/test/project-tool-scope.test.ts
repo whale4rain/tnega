@@ -29,6 +29,9 @@ describe('project tool scope', () => {
     expect(toolVisible(thread, 'shell')).toBe(true)
     expect(toolVisible(thread, 'spawn_thread')).toBe(true)
     expect(toolVisible(thread, 'create_routine')).toBe(false)
+    // Threads keep shared memory through the memory tool's "project" scope.
+    expect(toolVisible(thread, 'write_memory')).toBe(false)
+    expect(toolVisible(thread, 'memory')).toBe(true)
     const deepest = projectAgentRole({ ...base, id: 'd', parentId: 't', depth: 2 }, 2)
     expect(toolVisible(deepest, 'spawn_thread')).toBe(false)
   })

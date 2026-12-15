@@ -1,0 +1,17 @@
+{
+  "name": "@tnega/memory-blackboard",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tnega/blackboard": "workspace:*",
+    "@tnega/memory": "workspace:*"
+  },
+  "devDependencies": {
+    "@tnega/blackboard-local": "workspace:*",
+    "@tnega/core": "workspace:*"
+  }
+}

@@ -1246,12 +1246,18 @@ importers:
       '@tnega/llm':
         specifier: workspace:*
         version: link:../llm
+      '@tnega/memory':
+        specifier: workspace:*
+        version: link:../memory/memory
       '@tnega/memory-dream':
         specifier: workspace:*
         version: link:../memory/memory-dream
       '@tnega/memory-local':
         specifier: workspace:*
         version: link:../memory/memory-local
+      '@tnega/memory-routes':
+        specifier: workspace:*
+        version: link:../memory/memory-routes
       '@tnega/persona':
         specifier: workspace:*
         version: link:../persona
@@ -1564,6 +1570,22 @@ importers:
         specifier: workspace:*
         version: link:../../core
 
+  packages/memory/memory-blackboard:
+    dependencies:
+      '@tnega/blackboard':
+        specifier: workspace:*
+        version: link:../../project/blackboard
+      '@tnega/memory':
+        specifier: workspace:*
+        version: link:../memory
+    devDependencies:
+      '@tnega/blackboard-local':
+        specifier: workspace:*
+        version: link:../../project/blackboard-local
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+
   packages/memory/memory-dream:
     dependencies:
       '@tnega/agent':
@@ -1606,6 +1628,38 @@ importers:
       '@tnega/memory':
         specifier: workspace:*
         version: link:../memory
+
+  packages/memory/memory-pg:
+    dependencies:
+      '@tnega/memory':
+        specifier: workspace:*
+        version: link:../memory
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@electric-sql/pglite':
+        specifier: 0.5.12
+        version: 0.5.12
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+
+  packages/memory/memory-routes:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/memory':
+        specifier: workspace:*
+        version: link:../memory
+      '@tnega/web-kit':
+        specifier: workspace:*
+        version: link:../../web-kit
+    devDependencies:
+      '@tnega/memory-local':
+        specifier: workspace:*
+        version: link:../memory-local
 
   packages/memory/tool-memory:
     dependencies:
@@ -1850,6 +1904,12 @@ importers:
       '@tnega/loop-guard':
         specifier: workspace:*
         version: link:../../loop/loop-guard
+      '@tnega/memory':
+        specifier: workspace:*
+        version: link:../../memory/memory
+      '@tnega/memory-blackboard':
+        specifier: workspace:*
+        version: link:../../memory/memory-blackboard
       '@tnega/project':
         specifier: workspace:*
         version: link:../project
@@ -2354,9 +2414,15 @@ importers:
       '@tnega/machine-pool':
         specifier: workspace:*
         version: link:../machine/machine-pool
+      '@tnega/memory':
+        specifier: workspace:*
+        version: link:../memory/memory
       '@tnega/memory-local':
         specifier: workspace:*
         version: link:../memory/memory-local
+      '@tnega/memory-pg':
+        specifier: workspace:*
+        version: link:../memory/memory-pg
       '@tnega/mtls':
         specifier: workspace:*
         version: link:../gateway/mtls
