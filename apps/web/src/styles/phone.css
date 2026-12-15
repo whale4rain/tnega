@@ -144,12 +144,8 @@ label,
     font-size: var(--text-sm);
   }
 
-  .work-pill .work-pill-count,
-  .work-pill > .status-word {
-    display: none;
-  }
-
-  .header-more {
+  .header-more,
+  .conv-header .icon-button.header-panel {
     width: var(--control-lg);
     height: var(--control-lg);
     background: none;

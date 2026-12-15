@@ -50,6 +50,38 @@ const sessionEvents = [
   { id: 'session-agent', seq: 2, ts: at + 1000, type: 'assistant/message', payload: { content: 'Done. See docs/brief.md and the [agent reference](https://example.com/agent).' } },
 ]
 
+/** A coding task with steps, a plan, a helper and changed files: the chat and the side panel's Overview. */
+export const workSession = { id: 'session-work', title: 'Fix Safari export button', workspace, createdAt: at, updatedAt: at,
+  eventCount: 12, agentType: 'coding', mode: 'auto', permission: 'workspace-write', approvalMode: 'manual' }
+const helperId = '0f8f6c1e-3b0a-4a39-9d7e-7f1d2a3b4c5d'
+const workEvents = [
+  { id: 'w1', seq: 1, ts: at - 300_000, type: 'turn/start', payload: { turn: 1 } },
+  { id: 'w2', seq: 2, ts: at - 300_000, type: 'user/message', payload: { content: 'The export button does nothing on Safari. Can you look?' } },
+  { id: 'w3', seq: 3, ts: at - 290_000, type: 'plan', payload: { status: 'running', items: [
+    { id: 'p1', title: 'Reproduce, find cause, fix, add test', status: 'done' },
+    { id: 'p2', title: 'Run Safari e2e tests', status: 'pending' },
+    { id: 'p3', title: 'Open a pull request', status: 'pending' },
+  ] } },
+  { id: 'w4', seq: 4, ts: at - 280_000, type: 'assistant/message', payload: { content: 'Looking at the export code first.', toolCalls: [
+    { id: 'c1', name: 'read_file', arguments: { path: 'src/download.ts' } },
+    { id: 'c2', name: 'shell', arguments: { command: 'pnpm test download' } },
+    { id: 'c3', name: 'spawn_subagent', arguments: { label: 'Reviewer', task: 'Read the diff' } },
+  ] } },
+  { id: 'w5', seq: 5, ts: at - 279_000, type: 'tool/result', payload: { toolCallId: 'c1', name: 'read_file', ok: true, output: 'export function download() {}', durationMs: 300 } },
+  { id: 'w6', seq: 6, ts: at - 270_000, type: 'tool/result', payload: { toolCallId: 'c2', name: 'shell', ok: true, output: 'ok', durationMs: 9000 } },
+  { id: 'w7', seq: 7, ts: at - 269_000, type: 'tool/result', payload: { toolCallId: 'c3', name: 'spawn_subagent', ok: true, output: `Started subagent ${helperId}`, durationMs: 100 } },
+  { id: 'w8', seq: 8, ts: at - 100_000, type: 'meta', payload: { kind: 'files/edited', files: [{ path: 'src/download.ts', additions: 48, deletions: 9 }, { path: 'src/download.test.ts', additions: 12, deletions: 0 }] } },
+  { id: 'w9', seq: 9, ts: at - 60_000, type: 'assistant/message', payload: { content: 'Fixed: the link is created before the blob is ready, so Safari keeps the click.' } },
+  { id: 'w10', seq: 10, ts: at - 60_000, type: 'turn/end', payload: { turn: 1, finishReason: 'stop' } },
+]
+const composition = (system, tools, user, injected, assistant, results) => ({ system, tools, user, injected, assistant, results })
+const workContext = { title: workSession.title, model: 'fixture', window: 128_000, compactAt: 0.8,
+  current: { estimate: composition(4_000, 6_000, 3_000, 8_000, 9_000, 36_000), tokens: 66_000, source: 'provider' },
+  stats: { turns: 1, steps: 3, userInputs: 1, toolCalls: 3, toolErrors: 0, compactions: 0, promptTokens: 120_000, completionTokens: 4_000, cachedTokens: 90_000, reasoningTokens: 0, pricedSteps: 0 },
+  billed: { composition: composition(12_000, 18_000, 9_000, 24_000, 27_000, 30_000), output: 4_000 },
+  timing: { activeMs: 240_000, waitingMs: 20_000, thinkingMs: 30_000, respondingMs: 40_000, toolMs: 140_000, otherMs: 10_000 },
+  steps: [], turns: [{ turn: 1, start: at - 300_000, end: at - 60_000 }], tools: [], updatedAt: at }
+
 /** Unknown routes are errors, so new app requests require an explicit fixture. */
 export async function installFixtures(context) {
   const unexpected = []
@@ -86,10 +118,17 @@ export async function installFixtures(context) {
       if (path === '/api/computer/setup') return json({ driver: 'installed', install: { command: '', url: '' } })
       if (path === '/api/workspaces') return json({ workspaces: [workspace] })
       if (path === '/api/servers') return json({ servers: [] })
-      if (path === '/api/sessions') return json({ sessions: [session] })
+      if (path === '/api/sessions') return json({ sessions: [session, workSession] })
       if (path === '/api/sessions/session-fixture') return json({ summary: session, events: sessionEvents, surface: sessionEvents,
         context: { tokens: 40, limit: 10000, ratio: 0.004 }, metrics: totals, usage: totals, running: false })
       if (path === '/api/sessions/session-fixture/jobs') return json({ jobs: [] })
+      if (path === '/api/context') return json(url.searchParams.get('session') === 'session-work' ? workContext : { ...workContext, title: session.title, current: { ...workContext.current, tokens: 40 } })
+      if (path === '/api/sessions/session-work') return json({ summary: workSession, events: workEvents, surface: workEvents,
+        context: { tokens: 66_000, limit: 128_000, ratio: 0.52 }, metrics: totals, usage: totals, running: false })
+      if (path === '/api/sessions/session-work/jobs') return json({ jobs: [] })
+      if (path === '/api/sessions/session-work/questions') return json({ questions: [] })
+      if (path === '/api/sessions/session-work/coding/commands') return json({ commands: [] })
+      if (path === `/api/sessions/${helperId}`) return json({ summary: { ...workSession, id: helperId, title: 'Reviewer' }, events: [], surface: [], context: { tokens: 0, limit: 0, ratio: 0 }, metrics: totals, usage: totals, running: false })
       if (path === '/api/sessions/session-fixture/questions') return json({ questions: [] })
       // Before the saved General Session arrives, the App briefly consults the draft coding settings.
       if (path === '/api/sessions/session-fixture/coding/commands') return json({ commands: [] })

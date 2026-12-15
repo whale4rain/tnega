@@ -122,8 +122,31 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
 - **The title bar** says what the task is doing as a small dot and a grey word ("Working",
   "Needs you"), with Stop beside it while it runs.
 
+## Side panel
+
+- **Tabs are underlined words** the height of the title bar: Overview, Changes, Files, Terminal,
+  Browser. No counts. A tab that needs you gets the rust dot after its word, nothing else. Tabs
+  never look like buttons.
+- **Overview comes first** and reads top to bottom: Plan ("N of M", the current step in bold),
+  Made (files changed with +/−, which opens Changes; outputs open a preview), Helpers (one line,
+  a signal dot), Running in background, Problems (last five). Empty sections are left out.
+- **The context meter** is pinned at the bottom of Overview: "Context · N% of 128k", one bar
+  coloured by kind (System, Tool output, Files and memory, Chat, from `--meter-*`), and a
+  "Compacts here" mark. Clicking it opens the full context view, which has no tab of its own
+  and a "Back to Overview" word.
+- The chat title bar no longer carries a meter or a work pill; a closed panel leaves one
+  panel icon there.
+
+## Project
+
+- A project's side panel opens on its board (Overview), with Library and Routines beside the
+  work tabs. Project settings live in the project's ··· menu.
+- **A thread opens in the chat column**, not in the panel. The title is a crumb (project / thread;
+  the project word goes back). On top sits a filled "From the project chat" card: the brief, the
+  thread's status, Messages, Stop or Resolve, and "Back to project chat". The composer below
+  messages the thread.
+
 ## Still to come
 
-The side panel (Overview, Changes, Files, Terminal, Browser, the context meter), project threads
-opening in the chat column, the composer's Model and Permissions menus, and the memory screens
-follow in their own changes, each adding its section here.
+The composer's Model and Permissions menus, and the memory screens follow in their own
+changes, each adding its section here.

@@ -42,6 +42,12 @@ try {
         await page.locator('.file-tree-row', { hasText: 'docs' }).click()
         await page.locator('.file-tree-row', { hasText: 'brief.md' }).click()
       }],
+      ['work', '#session-work', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
+        await page.getByRole('tab', { name: 'Overview' }).click()
+        await page.locator('.overview-section').first().waitFor()
+      }],
       ['thread', '#p/project/writer', async page => page.getByText('Done. The headings are shorter.').first().waitFor()],
       ['projects', '', async page => page.getByRole('heading', { name: 'Projects' }).waitFor(), 'projects'],
     ]
