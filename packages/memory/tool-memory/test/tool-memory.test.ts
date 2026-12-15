@@ -189,7 +189,8 @@ it('curates the memory folder from compaction with file operations', async () =>
     const llm: LLMAdapter = {
       async complete(messages) {
         expect(messages[1]?.content).toContain('User repeatedly asks for pnpm')
-        expect(messages[1]?.content).toContain('<file path="tooling.md">')
+        expect(messages[1]?.content).toContain('<file path="tooling.md"')
+        expect(messages[1]?.content).not.toContain('\nupdated: ')
         return { content: outputs.shift() ?? '{"ops":[]}', finishReason: 'stop' }
       },
     }

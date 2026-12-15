@@ -98,7 +98,7 @@ it('folds quiet sessions into project memory and reads only what is new next tim
   const second = llm.calls[0]?.[1]?.content ?? ''
   expect(second).toContain('pnpm lint')
   expect(second).not.toContain('From now on')
-  expect(second).toContain('<file path="releases.md">')
+  expect(second).toContain('<file path="releases.md"')
   expect(second).toContain('Release notes live in docs/releases.')
 })
 
