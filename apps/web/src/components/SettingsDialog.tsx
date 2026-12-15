@@ -18,6 +18,7 @@ import type { AuthSession } from '../lib/types'
 import { UpdateSettings } from './UpdateButton'
 import type { DesktopUpdates } from '../lib/desktop-updates'
 import { ServersSettings } from './ServersSettings'
+import { MemorySettings } from './memory/MemoryView'
 
 /**
  * Settings are grouped into sections listed in the left rail. A new option
@@ -25,7 +26,7 @@ import { ServersSettings } from './ServersSettings'
  * entry in `SECTIONS` plus its panel below. Form fields are saved together
  * with "Save changes"; appearance and updates apply immediately.
  */
-type SectionId = 'servers' | 'account' | 'server' | 'model' | 'usage' | 'instructions' | 'secrets' | 'approvals' | 'tools' | 'appearance' | 'about'
+type SectionId = 'servers' | 'account' | 'server' | 'model' | 'usage' | 'instructions' | 'memory' | 'secrets' | 'approvals' | 'tools' | 'appearance' | 'about'
 
 const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; description: string }> = [
   // On a server, who you are comes first; the server's own page right after it.
@@ -34,6 +35,7 @@ const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; description: strin
   { id: 'model', label: 'Models', description: 'Chat models that run sessions, projects and threads. Register several, choose the default, and switch per session from the composer. Approval reviewers such as TypeSafe Jev are not chat models; set them under Approvals.' },
   { id: 'usage', label: 'Context insights', description: 'How the sessions in this workspace spend their context: tokens, cost, time and what each prompt held. Set prices on each model under Models to see cost.' },
   { id: 'instructions', label: 'Instructions', description: 'Your instructions for every session in the open workspace.' },
+  { id: 'memory', label: 'Memory', description: 'What tnega remembers. The agent reads MEMORY.md every time and the other files only when their line matches the task.' },
   { id: 'secrets', label: 'Secrets', description: 'Keys you gave the agent for the open session, or saved for this workspace. Names only; remove one to stop commands getting it.' },
   { id: 'approvals', label: 'Approvals', description: 'Who reviews actions that need permission.' },
   { id: 'tools', label: 'Tools & shell', description: 'How the agent runs commands and calls its tools.' },
@@ -419,6 +421,7 @@ export function SettingsDialog({
 
             {panel('usage', section === 'usage' ? <ContextInsights workspace={workspace} onOpenSession={onOpenSession} /> : null)}
             {panel('instructions', section === 'instructions' ? <SettingsCard title="Workspace instructions" description="Every session in the open workspace reads these first."><WorkspacePrompt key={workspace} workspace={workspace} /></SettingsCard> : null)}
+            {panel('memory', section === 'memory' ? (workspace ? <MemorySettings key={workspace} workspace={workspace} /> : <p className="mem-empty">Open a folder to see what tnega remembers there.</p>) : null)}
             {panel('secrets', section === 'secrets' ? <SecretsSettings workspace={workspace} sessionId={sessionId} /> : null)}
             {panel('servers', section === 'servers' ? <ServersSettings {...(onServersChanged ? { onChanged: onServersChanged } : {})} /> : null)}
             {session && panel('account', section === 'account' ? <AccountSettings session={session} onSignedOut={() => location.assign('/')} /> : null)}

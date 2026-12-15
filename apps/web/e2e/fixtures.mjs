@@ -40,6 +40,26 @@ export const snapshot = { project, coordinatorId: 'coordinator', cursor: 10, thr
     { messageId: 'user-1', emoji: '👀', by: { kind: 'agent', id: 'coordinator' }, createdAt: at + 500 },
     { messageId: 'thread-user', emoji: '👍', by: { kind: 'agent', id: 'writer' }, createdAt: at + 10500 },
   ] }
+/** Memory for the Memory tab (docs/design/app.md, "Memory"). */
+const day = new Date(Date.now()).toISOString().slice(0, 10)
+export const memoryScopes = [
+  { scope: 'workspace', core: 'Goal: finish the frontend rebuild. Design follows the canvas. Ask before any release. Run tests locally, CI is paused.', files: [
+    { path: 'conventions.md', description: 'Read before running tests or preparing a PR', updated: day, unverified: true, size: 210 },
+    { path: 'decisions/design.md', description: 'Read before any frontend layout change', updated: day, size: 640 },
+    { path: 'decisions/memory.md', description: 'Read when touching memory or the frame', updated: '2026-12-13', size: 420 },
+    { path: 'release.md', description: 'Read before tagging or writing CHANGELOG', updated: '2026-12-09', size: 300 },
+    { path: 'people.md', description: 'Who owns which package', updated: '2026-11-20', size: 180 },
+    { path: 'routines.md', description: 'What the nightly e2e routine checks', updated: '2026-11-02', size: 150 },
+  ] },
+  { scope: 'user', core: 'Prefers short replies that link the detail.', files: [] },
+]
+export const memoryHistory = [
+  { at: new Date(Date.now() - 2 * 3600_000).toISOString(), by: 'dream', op: 'edit', path: 'conventions.md', before: 'a1', after: 'b1', restorable: true },
+  { at: new Date(Date.now() - 5 * 3600_000).toISOString(), by: 'Redesign the project board', op: 'edit', path: 'decisions/design.md', before: 'a2', after: 'b2', restorable: true },
+  { at: new Date(Date.now() - 7 * 3600_000).toISOString(), by: 'user', op: 'edit', path: 'MEMORY.md', before: 'a3', after: 'b3', restorable: true },
+]
+const memoryConventions = '## Tests\n\n- Run one file with `pnpm test -- path/to/file.test.ts`.\n- CI is paused, so run tests locally before a PR.\n\n## Pull requests\n\n- Feature PRs never edit CHANGELOG.md.\n- Conventional Commits, subject under 72 characters.\n'
+
 export const totals = { responses: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, activeMs: 0 }
 export const config = { effective: { baseUrl: '', model: 'fixture', modelId: 'fixture' },
   config: { apiKeySet: true, path: 'fixture.json', models: [] }, env: { apiKeySet: false }, apiKeySet: true,
@@ -114,6 +134,17 @@ export async function installFixtures(context) {
     if (reaction && method === 'POST') { reactions.push({ messageId: reaction[1], ...request.postDataJSON() }); return json({ reaction: null }) }
     if (method === 'GET') {
       if (path === '/api/config') return json(config)
+      if (path === '/api/memory') return json({ scopes: memoryScopes })
+      if (path === '/api/memory/history') {
+        const file = url.searchParams.get('path')
+        return json({ entries: memoryHistory.filter(entry => !file || entry.path === file) })
+      }
+      if (path === '/api/memory/file') {
+        const file = url.searchParams.get('path')
+        return json(file === 'MEMORY.md'
+          ? { scope: 'workspace', path: file, text: memoryScopes[0].core, description: '', body: memoryScopes[0].core }
+          : { scope: 'workspace', path: file, text: '', description: 'Read before running tests or preparing a PR', body: memoryConventions, unverified: true })
+      }
       // This computer's own tnega: everything a local host offers.
       if (path === '/api/info') return json({ name: 'tnega', protocol: 1, features: { folderPicker: true, folderList: false, terminal: true, browser: true, signIn: false } })
       // Local host without accounts, and nothing missing to install: hints stay out of the walk.
