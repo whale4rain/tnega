@@ -43,7 +43,7 @@
   flex: 1;
   min-height: 0;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-surface);
   overflow: hidden;
 }
@@ -67,7 +67,7 @@
 .app .wb-body {
   --bg: var(--surface);
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-surface);
 }
 
@@ -129,7 +129,7 @@
   box-shadow: var(--shadow-xs);
 }
 
-/* New task is the one boxed button in the sidebar. */
+/* New task is the one filled button in the sidebar (no outline: docs/design/app.md, "Surfaces"). */
 .side-new {
   display: flex;
   align-items: center;
@@ -138,9 +138,9 @@
   height: var(--side-row-h);
   margin: 8px 0 4px;
   padding: 0 10px;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: 8px;
-  background: var(--surface);
+  background: var(--surface-active);
   color: var(--text);
   font: inherit;
   font-size: var(--text-sm);
@@ -148,7 +148,7 @@
 }
 
 .side-new:hover {
-  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--surface-active) 100%, var(--text) 5%);
 }
 
 .side-nav {
@@ -288,7 +288,6 @@
 .side-rail {
   margin: 0 0 4px 10px;
   padding-left: 6px;
-  border-left: 1px solid var(--border);
 }
 
 /* Actions show on hover or focus only (Layers, step 3). */
@@ -501,7 +500,6 @@
   gap: 10px;
   height: calc(var(--titlebar-h) + 12px);
   padding: 0 16px;
-  border-bottom: 1px solid var(--border);
   color: var(--text-2);
 }
 
@@ -582,7 +580,6 @@
 
 .search-foot {
   padding: 10px 16px;
-  border-top: 1px solid var(--border);
   color: var(--text-3);
   font-size: var(--text-xs);
 }

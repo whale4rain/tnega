@@ -33,6 +33,13 @@ Colours come only from `tokens.css`, light and dark together.
   side panel are work surfaces 8 px (`--frame-gap`) apart and 8 px from the window's edges.
 - Inside a work surface `--bg` is the surface's white, so pieces that paint the page paint the surface.
 
+## Surfaces
+
+No hairline outlines on components (Ocean Rain, 12-15: one-line edges look cheap). The work
+surfaces sit white on the warm frame with no border. Inline cards are filled tiles and buttons are
+filled. The composer and menus are raised shells on a soft layered shadow. In dark, lift comes
+from a lighter surface plus shadow. Dividers between list rows and the step rail stay.
+
 ## Layers
 
 Every part has four layers. The first two show without doing anything; the third on hover or
