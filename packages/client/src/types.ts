@@ -4,7 +4,6 @@
  */
 
 export type AgentType = 'general' | 'coding' | 'work'
-export type SessionMode = 'auto' | 'plan' | 'goal'
 export type Permission = 'read-only' | 'workspace-write' | 'bypass'
 export type ApprovalMode = 'manual' | 'auto'
 /** What one approval covers for the rest of a Session, e.g. using one app on the computer. */
@@ -36,7 +35,6 @@ export interface SessionSummary {
   parentSessionId?: string
   forkedAtMessageId?: string
   agentType?: AgentType
-  mode?: SessionMode
   model?: string
   reasoningEffort?: SessionEffort
   permission?: Permission
@@ -412,15 +410,6 @@ export interface SessionRecovery {
   safe: boolean
   /** Tools whose cut-off calls may already have taken effect. */
   uncertainCalls: string[]
-}
-
-export interface GoalState {
-  id: string
-  objective: string
-  status: 'active' | 'paused' | 'complete' | 'blocked'
-  rounds: number
-  maxRounds: number
-  detail?: string
 }
 
 export interface SubagentEntry {

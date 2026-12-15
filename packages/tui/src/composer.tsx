@@ -21,8 +21,6 @@ export interface ComposerKeys {
   onCompletionClose: () => void
   /** While a run goes: steer with the text now, or with the queue when the box is empty (Tab, Alt+Enter). */
   onSteer?: ((text: string) => void) | undefined
-  /** Shift+Tab. */
-  onCycleMode?: (() => void) | undefined
   /** A key pressed on an empty box (e.g. `?`); return true when handled. */
   onEmptyKey?: ((input: string) => boolean) | undefined
   /** Enter on an empty box. */
@@ -73,7 +71,6 @@ export function Composer({
       if (key.return && !key.shift && !key.meta) return keys.onCompletionAccept(true)
       if (key.escape) return keys.onCompletionClose()
     }
-    if (key.tab && key.shift) return keys.onCycleMode?.()
     if (keys.onSteer && (key.tab || (key.return && key.meta))) {
       keys.onSteer(state.text)
       if (state.text.trim()) set(edit.EMPTY)

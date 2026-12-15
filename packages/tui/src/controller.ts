@@ -22,7 +22,6 @@ import {
   type ConfigSnapshot,
   type ContextUsage,
   type Entry,
-  type GoalState,
   type PendingQuestionRequest,
   type Permission,
   type PlanPayload,
@@ -31,7 +30,6 @@ import {
   type SessionEffort,
   type SessionEvent,
   type SessionMetrics,
-  type SessionMode,
   type SessionSummary,
   type SlashCommand,
   type StreamEvent,
@@ -40,7 +38,6 @@ import {
 
 export interface RunSettings {
   agentType: AgentType
-  mode: SessionMode
   permission: Permission
   approvalMode: ApprovalMode
   model?: string
@@ -75,7 +72,6 @@ export interface TuiState {
   metrics?: SessionMetrics | undefined
   usage?: UsageTotals | undefined
   plan?: PlanPayload | undefined
-  goal?: GoalState | null | undefined
   /** This client is streaming a run. */
   running: boolean
   /** A run started elsewhere (the web app, another terminal) is going. */
@@ -121,7 +117,6 @@ export interface ControllerOptions {
 
 const DEFAULT_DRAFT: RunSettings = {
   agentType: 'coding',
-  mode: 'auto',
   permission: 'read-only',
   approvalMode: 'manual',
   reasoningEffort: 'default',
@@ -201,7 +196,6 @@ export class TuiController {
     if (!session) return draft
     return {
       agentType: session.agentType ?? 'general',
-      mode: session.mode ?? 'auto',
       permission: session.permission ?? 'read-only',
       approvalMode: session.approvalMode ?? config?.config.approvalReview?.defaultMode ?? 'manual',
       ...(session.model ? { model: session.model } : {}),
@@ -303,8 +297,7 @@ export class TuiController {
     this.resetSessionView()
     this.set({ busy: 'Opening session…' })
     try {
-      const detail = await this.reload(id, true)
-      if (detail.summary.mode === 'goal') void this.loadGoal(id)
+      await this.reload(id, true)
       void this.loadServerCommands()
       this.pollQuestions()
     } catch (reason) {
@@ -331,7 +324,6 @@ export class TuiController {
       questions: [],
       notice: undefined,
       plan: undefined,
-      goal: null,
       serverCommands: [],
       remoteRunning: false,
       context: undefined,
@@ -340,15 +332,6 @@ export class TuiController {
       finishedAt: undefined,
       queued: [],
     })
-  }
-
-  private async loadGoal(id: string): Promise<void> {
-    try {
-      const { goal } = await this.api.goal(this.state.workspace, id)
-      if (this.state.session?.id === id) this.set({ goal })
-    } catch {
-      // The goal line is optional.
-    }
   }
 
   private async loadServerCommands(): Promise<void> {
@@ -567,17 +550,6 @@ export class TuiController {
     }
   }
 
-  /** Auto → Plan → Goal → Auto, as /plan, /goal and /auto. */
-  async cycleMode(): Promise<void> {
-    if (this.live) {
-      this.set({ notice: { tone: 'warn', text: 'Change the mode once this run ends.' } })
-      return
-    }
-    const order: SessionMode[] = ['auto', 'plan', 'goal']
-    const next = order[(order.indexOf(this.settings.mode) + 1) % order.length]!
-    await this.changeSettings({ mode: next })
-  }
-
   private async resumeInterrupted(id: string): Promise<void> {
     try {
       const { resumeQueued } = await this.api.recover(this.state.workspace, id)
@@ -612,7 +584,7 @@ export class TuiController {
     try {
       if (!id) {
         this.set({ busy: 'Starting session…' })
-        const created = (await this.api.createSession(this.state.workspace, { agentType: settings.agentType, mode: settings.mode })).session
+        const created = (await this.api.createSession(this.state.workspace, { agentType: settings.agentType })).session
         const patch = {
           approvalMode: settings.approvalMode,
           ...(settings.permission !== 'read-only' ? { permission: settings.permission } : {}),
@@ -672,14 +644,6 @@ export class TuiController {
       } finally {
         this.set({ busy: undefined })
       }
-    }
-    if (name === '/plan' || name === '/goal' || name === '/auto') {
-      const mode = name === '/plan' ? 'plan' : name === '/goal' ? 'goal' : 'auto'
-      await this.changeSettings({ mode })
-      // "/plan add a chart" switches mode and sends the request in one go.
-      if (rest && mode !== 'auto') return this.sendPrompt(rest, { ...this.settings, mode })
-      this.info(`${mode[0]!.toUpperCase()}${mode.slice(1)} mode.`)
-      return true
     }
     if (name === '/model') {
       const needle = rest.toLowerCase()
@@ -779,8 +743,6 @@ export class TuiController {
       if (text && this.state.entries.some(entry => entry.kind === 'agent')) {
         this.set({ entries: noteSettingChange(this.state.entries, `setting-${Date.now()}`, text, this.live) })
       }
-      if (patch.mode === 'goal') void this.loadGoal(session.id)
-      if (patch.mode && patch.mode !== 'goal') this.set({ goal: null })
     } catch (reason) {
       this.fail(reason)
     }

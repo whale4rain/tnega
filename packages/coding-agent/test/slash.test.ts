@@ -39,28 +39,17 @@ describe('createSlashRegistry', () => {
     { schema: { name: 'read_file', description: 'builtin' }, execute: () => '' },
   ]
 
-  it('exposes plan, mode, skills, and mcp commands', async () => {
+  it('exposes skills and mcp commands', async () => {
     const cwd = await mkdtemp(join(tmpdir(), 'tnega-slash-'))
     const skillPath = join(cwd, '.tnega', 'skills', 'typescript')
     await mkdir(skillPath, { recursive: true })
     await writeFile(join(skillPath, 'SKILL.md'), '# TypeScript Style\nBe consistent.\n', 'utf8')
     const registry = createSlashRegistry()
     expect(registry.list().map(command => command.name)).toEqual([
-      '/plan',
-      '/goal',
-      '/mode',
       '/skills',
       '/mcp',
     ])
 
-    expect(await registry.run('/plan', [], { cwd: '.', tools })).toMatchObject({
-      kind: 'text',
-    })
-    const mode = await registry.run('/mode', [], { cwd: '.', tools, mode: 'goal' })
-    expect(mode).toEqual({
-      kind: 'json',
-      value: { modes: ['auto', 'plan', 'goal'], current: 'goal' },
-    })
     const skills = await registry.run('/skills', [], {
       cwd,
       tools,
@@ -192,7 +181,6 @@ describe('slash suggestions', () => {
   })
 
   it('returns no suggestions for commands without a picker', async () => {
-    expect(await registry.suggest('/mode', { cwd: '.', tools: [] })).toEqual([])
     expect(await registry.suggest('/nope', { cwd: '.', tools: [] })).toEqual([])
   })
 })

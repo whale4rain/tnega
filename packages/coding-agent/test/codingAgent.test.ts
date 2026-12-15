@@ -38,7 +38,6 @@ describe('createCodingAgentPlugin', () => {
     const root = await mountRoot(cwd)
     const fiber = root.plugin(createCodingAgentPlugin({
       cwd,
-      mode: 'plan',
       mcp: false,
     }))
     await fiber
@@ -52,7 +51,6 @@ describe('createCodingAgentPlugin', () => {
     const coding = root.get('coding') as CodingService
     expect(coding.survey()).toEqual({
       agentType: 'coding',
-      mode: 'plan',
       planTools: 0,
       skillsEnabled: true,
       skills: 4,
@@ -60,13 +58,8 @@ describe('createCodingAgentPlugin', () => {
       mcpServers: 0,
       mcpTools: 0,
     })
-    expect(coding.commands().map(command => command.name)).toContain('/plan')
-
-    const mode = await coding.runCommand('/mode', [])
-    expect(mode).toEqual({
-      kind: 'json',
-      value: { modes: ['auto', 'plan', 'goal'], current: 'plan' },
-    })
+    // There is no session mode: no /plan, /goal or /mode.
+    expect(coding.commands().map(command => command.name)).toEqual(['/skills', '/mcp'])
 
     await fiber.dispose()
     expect(service.has('plan_execute_mark')).toBe(false)
@@ -155,42 +148,6 @@ describe('createCodingAgentPlugin', () => {
     await fiber.dispose()
   })
 
-  it('switches the session mode through the setMode callback', async () => {
-    const cwd = await tempDir('tnega-coding-mode-')
-    const root = await mountRoot(cwd)
-    const switched: string[] = []
-    const fiber = root.plugin(createCodingAgentPlugin({
-      cwd,
-      mode: 'plan',
-      mcp: false,
-      setMode: (next) => {
-        switched.push(next)
-      },
-    }))
-    await fiber
-
-    const coding = root.get('coding') as CodingService
-    const result = await coding.runCommand('/mode', ['goal'])
-    expect(switched).toEqual(['goal'])
-    expect(result).toEqual({
-      kind: 'json',
-      value: {
-        modes: ['auto', 'plan', 'goal'],
-        current: 'goal',
-        switched: true,
-      },
-    })
-
-    const invalid = await coding.runCommand('/mode', ['sandbox'])
-    expect(invalid).toEqual({
-      kind: 'text',
-      text: 'invalid mode: sandbox; expected auto, plan or goal',
-    })
-    expect(switched).toEqual(['goal'])
-
-    await fiber.dispose()
-  })
-
   it('registers MCP tools and closes servers on dispose', async () => {
     const cwd = await tempDir('tnega-coding-mcp-')
     const { mkdir, writeFile } = await import('node:fs/promises')
@@ -207,7 +164,6 @@ describe('createCodingAgentPlugin', () => {
     const root = await mountRoot(cwd)
     const fiber = root.plugin(createCodingAgentPlugin({
       cwd,
-      mode: 'auto',
       skills: false,
       mcp: true,
     }))
@@ -228,7 +184,6 @@ describe('createCodingAgentPlugin', () => {
     const root = await mountRoot(cwd)
     const fiber = root.plugin(createCodingAgentPlugin({
       cwd,
-      mode: 'auto',
       skills: false,
       mcp: false,
       registerAgent: false,

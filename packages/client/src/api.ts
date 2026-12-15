@@ -16,7 +16,6 @@ import type {
   ProjectMemorySettings,
   MemoryDreamSettings,
   ConfigSnapshot,
-  GoalState,
   Permission,
   PendingQuestionRequest,
   QuestionAnswerItem,
@@ -29,7 +28,6 @@ import type {
   SessionDetail,
   SessionEffort,
   SessionEvent,
-  SessionMode,
   SessionSearchHit,
   SessionSummary,
   SlashCommand,
@@ -73,7 +71,6 @@ export interface SessionPatch {
   approvalMode?: ApprovalMode
   title?: string
   agentType?: AgentType
-  mode?: SessionMode
   model?: string
   reasoningEffort?: SessionEffort
   permission?: Permission
@@ -297,7 +294,7 @@ export function createClient(options: ClientOptions = {}) {
     /** Sessions whose messages contain `query`, newest match first; titles are matched by the caller. */
     searchSessions: (workspace: string, query: string, signal?: AbortSignal) =>
       call<{ hits: SessionSearchHit[] }>(scoped('/api/sessions/search', workspace, { q: query }), { signal }),
-    createSession: (workspace: string, init: { title?: string; agentType?: AgentType; mode?: SessionMode } = {}) =>
+    createSession: (workspace: string, init: { title?: string; agentType?: AgentType } = {}) =>
       call<{ session: SessionSummary }>(scoped('/api/sessions', workspace), { method: 'POST', body: init }),
     /** One history window: omit page for the newest one. */
     session: (workspace: string, id: string, page: { beforeSeq?: number; maxMessages?: number } = {}) =>
@@ -373,8 +370,6 @@ export function createClient(options: ClientOptions = {}) {
         method: 'POST',
         body: { allow, ...(once ? { once } : {}) },
       }),
-    goal: (workspace: string, id: string) =>
-      call<{ goal: GoalState | null }>(scoped(`/api/sessions/${id}/goal`, workspace)),
     subagents: (workspace: string, id: string) =>
       call<{ subagents: SubagentEntry[] }>(scoped(`/api/sessions/${id}/subagents`, workspace, { scope: 'descendants' })),
     subagent: (workspace: string, id: string) =>
@@ -408,7 +403,7 @@ export function createClient(options: ClientOptions = {}) {
     fileDiff: (workspace: string, path: string, signal?: AbortSignal) =>
       call<FileDiff>(scoped('/api/changes/file', workspace, { path }), { signal }),
     runSlash: (workspace: string, id: string, name: string, args: string[]) =>
-      call<{ result: SlashResult; mode: SessionMode }>(scoped(`/api/sessions/${id}/coding/slash`, workspace), {
+      call<{ result: SlashResult }>(scoped(`/api/sessions/${id}/coding/slash`, workspace), {
         method: 'POST',
         body: { name, args },
       }),

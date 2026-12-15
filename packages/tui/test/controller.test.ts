@@ -117,12 +117,10 @@ describe('TuiController', () => {
     await until(() => !controller.state.running)
   })
 
-  it('switches modes and models with client commands, and refuses unknown models', async () => {
+  it('switches models with a client command, and refuses unknown models', async () => {
     const { controller } = setup()
     await controller.start()
     await controller.openSession('s1')
-    expect(await controller.send('/plan')).toBe(true)
-    expect(controller.settings.mode).toBe('plan')
     expect(await controller.send('/model DeepSeek Reasoner')).toBe(true)
     expect(controller.settings.model).toBe('deepseek-reasoner')
     expect(await controller.send('/model gpt-9')).toBe(false)
@@ -190,17 +188,5 @@ describe('TuiController', () => {
     expect(controller.state.notice?.text).toContain('queued message is still waiting')
     expect(controller.unqueue()).toBe('later')
     expect(controller.state.queued).toEqual([])
-  })
-
-  it('cycles auto, plan and goal with one key', async () => {
-    const { controller } = setup()
-    await controller.start()
-    expect(controller.settings.mode).toBe('auto')
-    await controller.cycleMode()
-    expect(controller.settings.mode).toBe('plan')
-    await controller.cycleMode()
-    expect(controller.settings.mode).toBe('goal')
-    await controller.cycleMode()
-    expect(controller.settings.mode).toBe('auto')
   })
 })

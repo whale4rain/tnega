@@ -5,7 +5,8 @@ import { ModelManager } from './ModelManager'
 
 export function modelOptions(models: ModelOption[], defaultModelId: string | undefined): Array<ChoiceOption<string>> {
   return [
-    { value: '', label: 'Default model', description: defaultModelId ? `Currently ${defaultModelId}` : 'Use the configured default' },
+    { value: '', label: 'Default model', description: defaultModelId
+      ? `Currently ${models.find(model => model.id === defaultModelId)?.name || defaultModelId}` : 'Use the configured default' },
     // One grey line each (app.md, "Composer"): what sets the model apart, or what it is missing.
     ...models.map(model => ({ value: model.id, label: model.name || model.id,
       description: !model.apiKeySet ? 'No API key' : model.contextWindow ? `${Math.round(model.contextWindow / 1000)}k context` : model.protocol })),

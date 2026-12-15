@@ -146,7 +146,20 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
   thread's status, Messages, Stop or Resolve, and "Back to project chat". The composer below
   messages the thread.
 
+## Composer
+
+- **One shell, two rows.** The text gets the whole top row. The bar below holds `+` and the
+  model on the left, and permissions and Send on the right. Send becomes Stop while tnega works.
+- **Model** reads "DeepSeek V4 · High": the model, and the Thinking level when it is not Auto. Its
+  menu is one plain list (a grey line each: context size, or "No API key"), then **Thinking** as one
+  row of words (Auto, then the levels the model offers), then "Manage models…".
+- **Permissions** are four bare words, no descriptions: Ask first (read only, you answer),
+  Edit in folder (writes in the folder, you answer), Auto review (writes in the folder, the
+  reviewer answers), Full access (no sandbox). Then "Hosts and secrets…" opens Settings.
+- **There is no Mode.** Auto / Plan / Goal and their backend are gone; the kind of work
+  (Code / Docs / Chat) is chosen in the sidebar. Model, Thinking and permissions can change while a
+  turn runs and apply from its next step.
+
 ## Still to come
 
-The composer's Model and Permissions menus, and the memory screens follow in their own
-changes, each adding its section here.
+The memory screens follow in their own change, adding their section here.

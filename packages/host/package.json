@@ -20,7 +20,6 @@
     "@tnega/core": "workspace:*",
     "@tnega/daemon-routes": "workspace:*",
     "@tnega/effects": "workspace:*",
-    "@tnega/goal": "workspace:*",
     "@tnega/home": "workspace:*",
     "@tnega/jobs": "workspace:*",
     "@tnega/llm": "workspace:*",
