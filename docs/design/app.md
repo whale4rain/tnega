@@ -111,9 +111,10 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
   "· detail", and its time at the right edge. A failed command shows the last two lines it
   printed under it. Opening a row shows its whole input and output on a sunken card (layer 4).
 - **A helper** the agent started is a step row too: its name, what it does in grey, and Open.
-- **Changed files** are one card: "Edited 3 files" over their names in grey, the line counts at
+- **Changed files** are one filled tile (no outline): "Edited 3 files" over their names in grey, the line counts at
   the right; it opens the change.
-- **An approval** sits in the chat right above the composer, never in the panel: a rust dot and
+- **An approval** is part of the composer, never in the panel: a tinted band on top of the same
+  raised shell, with the chosen answer as a lifted white row. It holds a rust dot and
   the question ("Run this command?"), why in grey at the right, the command in a sunken mono
   box, then numbered answers. 1 Yes (this call only), 2 Yes, and … from now on (only when the
   call offers a scope for the session), 3 No, tell tnega what to do instead (hands the composer

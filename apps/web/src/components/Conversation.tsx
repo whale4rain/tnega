@@ -1119,9 +1119,6 @@ export function Conversation({
               <button type="button" className="button small secondary" onClick={() => void resumeInterrupted(sessionId)}>Resume</button>
             </div>
           )}
-          {approvals.map((approval, index) => (
-            <ApprovalCard key={approval.id} approval={approval} autoFocus={index === 0} onAnswer={(allow, once) => void answer(approval, allow, once)} />
-          ))}
           {sessionId && <QuestionPanel key={`${workspace}:${sessionId}`} workspace={workspace} sessionId={sessionId} running={live} onResumeQueued={() => { pendingResume.current = sessionId; setResumeVersion(version => version + 1) }} />}
           {plan && (plan.items.length > 0 || plan.status === 'pending') && <PlanPanel plan={plan} running={live} />}
           {sessionId && (
@@ -1136,6 +1133,11 @@ export function Conversation({
               onRemove={item => setQueue(sessionId, items => items.filter(each => each.id !== item.id))}
             />
           )}
+          {/* A call waiting on the person is part of the composer: a tinted band on top of the same shell (app.md, "Chat"). */}
+          <div className={`composer-stack${approvals.length ? ' has-approval' : ''}`}>
+          {approvals.map((approval, index) => (
+            <ApprovalCard key={approval.id} approval={approval} autoFocus={index === 0} onAnswer={(allow, once) => void answer(approval, allow, once)} />
+          ))}
           <Composer
             settings={settings}
             onSettingsChange={onComposerSettings}
@@ -1159,6 +1161,7 @@ export function Conversation({
             autoFocusKey={sessionId ?? 'draft'}
             resetKey={`${workspace}:${sessionId ?? 'draft'}`}
           />
+          </div>
           {/* Who the agent is and what it may do, under the text they shape (plain.md, "Composer"). */}
           <div className="composer-under">
             <SessionControls settings={settings} onSettingsChange={patch => void changeSettings(patch)} locked={live || Boolean(busy)} accessLocked={Boolean(busy)} sheet={narrow} />

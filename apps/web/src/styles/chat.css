@@ -206,12 +206,12 @@
   padding-left: 0;
 }
 
-/* --- Files a turn changed: one quiet card ----------------------------------------------------- */
+/* --- Files a turn changed: one filled tile, no outline ---------------------------------------- */
 
 .files-card {
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-lg);
-  background: var(--surface);
+  background: var(--surface-sunken);
   box-shadow: none;
 }
 
@@ -227,7 +227,7 @@
 }
 
 button.files-card-open:hover {
-  background: var(--surface-hover);
+  background: var(--surface-active);
 }
 
 .files-card-words {
@@ -256,14 +256,32 @@ button.files-card-open:hover {
   font-size: var(--text-xs);
 }
 
-/* --- Approvals: in the chat, right above the composer ------------------------------------------ */
+/* --- Approvals: a tinted band on top of the composer's own shell -------------------------------- */
+
+/* With a call waiting, the approval and the composer are one raised shell on a soft shadow. */
+.composer-stack.has-approval {
+  border-radius: var(--radius-composer);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-composer);
+}
+
+.composer-stack.has-approval .composer-box,
+.composer-stack.has-approval .composer-box:focus-within {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  box-shadow: none;
+}
 
 .approval-card {
   padding: 12px 8px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-surface);
-  background: var(--surface);
+  border: 0;
+  border-radius: var(--radius-composer) var(--radius-composer) 0 0;
+  background: var(--attention-soft);
   box-shadow: none;
+}
+
+.approval-card + .approval-card {
+  border-radius: 0;
 }
 
 .approval-head {
@@ -289,6 +307,8 @@ button.files-card-open:hover {
   margin: 10px 6px 0;
   max-height: 120px;
   padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
   color: var(--text);
 }
 
@@ -317,15 +337,16 @@ button.files-card-open:hover {
 }
 
 .approval-answer:hover {
-  background: var(--surface-hover);
+  background: color-mix(in srgb, var(--surface-raised) 50%, transparent);
 }
 
+/* The chosen answer is a lifted row; focus moves it, so no ring is drawn on top. */
 .approval-answer.is-active {
-  background: var(--surface-sunken);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-xs);
   font-weight: 500;
 }
 
-/* Focus is the sunken row itself (is-active follows focus), so no ring on top of it. */
 .approval-answer:focus-visible {
   outline: none;
 }
@@ -352,6 +373,7 @@ button.files-card-open:hover {
 
 .title-stop {
   flex: none;
+  border: 0;
 }
 
 /* --- Your message ------------------------------------------------------------------------------ */
