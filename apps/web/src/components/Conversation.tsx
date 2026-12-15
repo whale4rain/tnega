@@ -1,13 +1,13 @@
 import { completionObserver, notifyDesktopWaiting } from '../lib/desktop-completion'
 import { Check, ChevronDown, MoreHorizontal, X } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, attachRun, streamRun } from '../lib/api'
 import { sessionLink } from '@tnega/client/session-link'
 import { ComputerHint } from './ComputerHint'
 
 import { MxcHint } from './MxcHint'
 import { useHost } from '../lib/host'
-import { WelcomeHero, WelcomeRecent } from './Welcome'
+import { WelcomeHero } from './Welcome'
 import { copyToClipboard, errorText, useScrollPinning, useStableCallback } from '../lib/hooks'
 import { inTitleBar } from '../lib/desktop-chrome'
 import { confirmDialog } from '../lib/dialogs'
@@ -74,8 +74,7 @@ export function Conversation({
   onSessionCreated,
   onSessionsChanged,
   onSessionDeleted,
-  recentSessions = NO_SESSIONS,
-  onOpenSession,
+  home,
   onOpenSettings,
   onConfigSaved,
   onOpenSubagent,
@@ -100,9 +99,8 @@ export function Conversation({
   onSessionCreated: (summary: SessionSummary) => void
   onSessionsChanged: () => void
   onSessionDeleted: (id: string) => void
-  /** This workspace's sessions, for "Recent sessions" on a new session. */
-  recentSessions?: readonly SessionSummary[]
-  onOpenSession?: (id: string) => void
+  /** Home's folder and lists, under the composer of a new task (docs/design/app.md, "Home"). */
+  home?: ReactNode
   onOpenSettings: () => void
   onConfigSaved?: (config: ConfigSnapshot) => void
   onOpenSubagent: (id: string, label: string) => void
@@ -1053,6 +1051,8 @@ export function Conversation({
         </div>)}
       </header>
 
+      {/* The work surface (docs/design/app.md, "Frame"): white and rounded on the warm frame, under the title bar. */}
+      <div className="work-surface">
       <div className="conv-scroll" ref={scroller} onScroll={onScrollWithPaging}>
         <div className="conv-column">
           {/* Install hints are about the machine the host runs on: on a server that is not the person's. */}
@@ -1151,15 +1151,15 @@ export function Conversation({
           <div className="composer-under">
             <SessionControls settings={settings} onSettingsChange={patch => void changeSettings(patch)} locked={live || Boolean(busy)} accessLocked={Boolean(busy)} sheet={narrow} />
           </div>
-          {empty && !sessionId && onOpenSession && <WelcomeRecent sessions={recentSessions} onOpen={onOpenSession} />}
+          {empty && !sessionId && home}
         </div>
+      </div>
       </div>
     </main>
   )
 }
 
 const NO_MODELS: ConfigSnapshot['models'] = []
-const NO_SESSIONS: readonly SessionSummary[] = []
 
 /** The newest page of the sessions viewed last, so switching back to one shows it at once. */
 const recentDetails = new Map<string, SessionDetail>()

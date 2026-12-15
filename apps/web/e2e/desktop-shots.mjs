@@ -47,7 +47,7 @@ try {
     ]
     for (const [name, hash, ready, mode] of shots) {
       if (only && !only.includes(name)) continue
-      const context = await browser.newContext({ viewport: { width: 1724, height: 978 }, deviceScaleFactor: scale, reducedMotion: 'reduce' })
+      const context = await browser.newContext({ viewport: { width: Number(process.env.SHOTS_WIDTH ?? 1724), height: Number(process.env.SHOTS_HEIGHT ?? 978) }, deviceScaleFactor: scale, reducedMotion: 'reduce' })
       await installFixtures(context)
       await context.addInitScript(({ workspace, theme, origin, mode }) => {
         if (location.origin !== origin) return
