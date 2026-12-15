@@ -1,6 +1,5 @@
-import { ChevronRight } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, X } from 'lucide-react'
 import { memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Choice, type ChoiceOption } from './Menu'
 import { useCopy } from '../lib/hooks'
 import type { ProcessView } from '../lib/process-view'
 import type { Block, Entry, SubagentView, ToolView } from '../lib/timeline'
@@ -8,7 +7,6 @@ import { formatDuration, formatTokens, presentLive, presentOutcome, presentRun, 
 import { officeFiles } from '../lib/office'
 import { settleMarkdown, useSmoothText } from '../lib/streaming'
 import { codeModeOutput, needsAttention, presentTool, readableOutput, summarizeSteps } from '../lib/tools'
-import { AgentAvatar } from './AgentAvatar'
 import { ImageStrip } from './ImageStrip'
 import { splitPickedContext } from '../lib/browser-live'
 import { fileName, splitAttachedFiles } from '../lib/attached-files'
@@ -18,6 +16,31 @@ import { OfficeFiles } from './OfficeFiles'
 import { ReplyOutputs } from './ReplyOutputs'
 import { isReplyTool, parseAction, replyItems, type A2uiAction } from '../lib/reply'
 import { useFileMenu } from './FileMenu'
+
+/** The time now, every second while `active`: for the clocks of a live turn and its steps. */
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!active) return
+    setNow(Date.now())
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [active])
+  return now
+}
+
+/** "9s", "2m 05s", "4m", "1h 10m": how long a turn or a step took, as the boards write it. */
+export function elapsed(ms: number): string {
+  const seconds = Math.round(ms / 1000)
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) {
+    const rest = seconds % 60
+    return rest ? `${minutes}m ${String(rest).padStart(2, '0')}s` : `${minutes}m`
+  }
+  const hours = Math.floor(minutes / 60)
+  return minutes % 60 ? `${hours}h ${minutes % 60}m` : `${hours}h`
+}
 
 export interface TimelineActions {
   onEdit?: (entryId: string, text: string) => void
@@ -260,12 +283,12 @@ function TextAction({ label, onClick, children }: { label: string; onClick: () =
 
 // ---------------------------------------------------------------------------
 
-/** A thought or a tool call: the steps an agent takes between the words it says. */
-type Step = Extract<Block, { kind: 'tool' | 'reasoning' }>
+/** A thought, a tool call or a helper it started: the steps an agent takes between the words it says. */
+type Step = Extract<Block, { kind: 'tool' | 'reasoning' | 'subagent' }>
 
 type Segment =
   | { kind: 'steps'; id: string; steps: Step[] }
-  | Exclude<Block, { kind: 'tool' }>
+  | Exclude<Block, { kind: 'tool' | 'subagent' }>
 
 /**
  * Consecutive thoughts and tool calls fold into one run of steps, so the
@@ -285,7 +308,7 @@ function segment(blocks: readonly Block[], { fold = 'steps' }: { fold?: 'steps' 
     run = []
   }
   for (const block of blocks) {
-    if (block.kind === 'tool' || (fold === 'steps' && block.kind === 'reasoning' && !block.streaming)) {
+    if (block.kind === 'tool' || block.kind === 'subagent' || (fold === 'steps' && block.kind === 'reasoning' && !block.streaming)) {
       run.push(block)
       if (fold === 'none') flush()
     } else {
@@ -354,6 +377,7 @@ const AgentTurn = memo(function AgentTurn({
   const presentation = present(shown, live, outcomeFirst, processView)
   const segments = segment(presentation.visible)
   const [processOpen, setProcessOpen] = useState(false)
+  const [stepsShut, setStepsShut] = useState(false)
   const [copied, copy] = useCopy()
   const text = entry.blocks.filter(b => b.kind === 'text').map(b => b.text).join('\n\n')
   const last = entry.blocks.at(-1)
@@ -376,9 +400,7 @@ const AgentTurn = memo(function AgentTurn({
             : <div key={seg.id}><Markdown text={seg.text} /></div>
         )
       case 'steps':
-        return <StepGroup key={seg.id} steps={seg.steps} live={live} />
-      case 'subagent':
-        return <SubagentCard key={seg.id} agent={seg.agent} onOpen={actions.onOpenSubagent} />
+        return <StepGroup key={seg.id} steps={seg.steps} live={live} onOpenSubagent={actions.onOpenSubagent} />
       case 'files':
         return <EditedFiles key={seg.id} files={seg.files} onOpen={actions.onOpenChange} />
       case 'notice':
@@ -390,31 +412,41 @@ const AgentTurn = memo(function AgentTurn({
     }
   }
 
+  // The live turn's steps fold with the reader's process view, kept between turns; elsewhere the fold is this turn's own.
+  const viewToggle = live && !outcomeFirst && onProcessViewChange ? onProcessViewChange : undefined
+  const foldOpen = viewToggle ? processView !== 'answer' : processOpen
+  const toggleFold = () => (viewToggle ? viewToggle(processView === 'answer' ? 'steps' : 'answer') : setProcessOpen(value => !value))
+  // While steps are what the turn does now, they stand open under one "Working · 1m 12s" line (layer 3).
+  const current = live && segments.at(-1)?.kind === 'steps' ? segments.at(-1) : undefined
+  const stepsOpen = viewToggle ? processView !== 'answer' : !stepsShut
+  const toggleSteps = () => (viewToggle ? viewToggle('answer') : setStepsShut(value => !value))
+  const before = current ? segments.slice(0, -1) : segments
+
   return (
     <div className={`agent-turn turn${live ? ' is-live' : ''}${latest ? ' is-latest' : ''}`}>
       <div className="agent-body">
         {presentation.process.length > 0 && (
-          <div className={`tool-group process${processOpen ? ' open' : ''}${live ? ' is-live' : ''}`}>
-            <ProcessHead blocks={presentation.process} live={live} open={processOpen} onToggle={() => setProcessOpen(value => !value)} />
-            {processOpen && <div className="tool-group-list run-process-list">{processSegments(presentation.process).map(renderSegment)}</div>}
+          <div className={`tool-group process${foldOpen ? ' open' : ''}${live ? ' is-live' : ''}`}>
+            {live
+              ? <WorkingHead startedAt={entry.startedAt} open={foldOpen} onToggle={toggleFold} />
+              : <ProcessHead blocks={presentation.process} took={turnTook(entry)} open={foldOpen} onToggle={toggleFold} />}
+            {foldOpen && <div className="tool-group-list run-process-list">{processSegments(presentation.process).map(renderSegment)}</div>}
           </div>
         )}
-        {segments.map(renderSegment)}
+        {before.map(renderSegment)}
+        {current?.kind === 'steps' && (
+          <div className="tool-group process open is-live">
+            <WorkingHead startedAt={entry.startedAt} open={stepsOpen} onToggle={toggleSteps} />
+            {stepsOpen && (
+              <div className="tool-group-list">
+                {current.steps.map(item => <StepItem key={item.id} item={item} onOpenSubagent={actions.onOpenSubagent} />)}
+              </div>
+            )}
+          </div>
+        )}
         {replies.length > 0 && <ReplyOutputs items={replies} onOpen={actions.onOpenFile} answerable={answerable} answer={answer} onAction={actions.onUiAction} />}
         {files.length > 0 && <OfficeFiles files={files} onOpen={actions.onOpenFile} />}
         {thinking && <ThinkingLine hasContent={entry.blocks.length > 0} />}
-        {live && onProcessViewChange && (
-          <div className="turn-process">
-            <span className="turn-process-label">Process output</span>
-            <Choice
-              label="Process output"
-              value={processView}
-              options={PROCESS_VIEW_OPTIONS}
-              onChange={onProcessViewChange}
-              side="top"
-            />
-          </div>
-        )}
         {!live && (text || entry.forkId) && (
           <div className="turn-actions">
             {text && (
@@ -451,35 +483,62 @@ function present(entry: Extract<Entry, { kind: 'agent' }>, live: boolean, outcom
   return run.process.length ? run : presentOutcome(entry, false)
 }
 
+/** How long a finished turn worked, from its first event to its end, when both are known. */
+function turnTook(entry: Extract<Entry, { kind: 'agent' }>): number | undefined {
+  return entry.startedAt !== undefined && entry.endedAt !== undefined && entry.endedAt >= entry.startedAt
+    ? entry.endedAt - entry.startedAt : undefined
+}
+
 /**
- * The one line a folded process shows. While the turn runs it names the
- * current step ("Running npm test"); once done it says what was done, in the
- * same words as any other run of steps ("Read 3 files, ran a command").
+ * The live turn's one line (layer 3): "Working · 1m 12s", its clock running.
+ * Its chevron folds the steps under it; the choice stays for later turns.
  */
-function ProcessHead({ blocks, live, open, onToggle }: { blocks: readonly Block[]; live: boolean; open: boolean; onToggle: () => void }) {
+function WorkingHead({ startedAt, open, onToggle }: { startedAt: number | undefined; open: boolean; onToggle: () => void }) {
+  const now = useNow(startedAt !== undefined)
+  const time = startedAt !== undefined ? elapsed(Math.max(0, now - startedAt)) : undefined
+  return (
+    <button type="button" className="tool-group-head step-line working-head" onClick={onToggle} aria-expanded={open}
+      aria-label={`Working${time ? ` for ${time}` : ''}, ${open ? 'hide' : 'show'} steps`}>
+      <span className="working-title">Working{time ? ` · ${time}` : ''}</span>
+      <ChevronDown size={14} className="chevron" aria-hidden />
+    </button>
+  )
+}
+
+/**
+ * The one line a finished turn's process folds to (layer 2): "Worked for 4m ·
+ * read 12 files, ran 3 commands ›", or what was done when the time is unknown.
+ */
+function ProcessHead({ blocks, took, open, onToggle }: { blocks: readonly Block[]; took: number | undefined; open: boolean; onToggle: () => void }) {
   const tools = blocks.flatMap(block => (block.kind === 'tool' ? [block.tool] : []))
+  const helpers = blocks.filter(block => block.kind === 'subagent').length
   const thoughts = blocks.filter(block => block.kind === 'reasoning').length
-  const running = [...tools].reverse().find(tool => tool.status === 'running')
-  const current = running ? presentTool(running) : undefined
   const failed = tools.filter(needsAttention).length
-  const title = live
-    ? current ? `${current.verb}${current.target ? ` ${current.target}` : ''}` : 'Thinking'
-    : tools.length ? summarizeSteps(tools) : thoughts ? thoughtTitle(stepsDuration(blocks)) : 'Show details'
-  const duration = !live && tools.length ? stepsDuration(blocks) : undefined
+  const words = [
+    ...(tools.length ? [summarizeSteps(tools)] : []),
+    ...(helpers ? [`${helpers} ${helpers === 1 ? 'helper' : 'helpers'}`] : []),
+  ].join(', ')
+  const time = took ?? stepsDuration(blocks)
+  const title = time !== undefined && time >= 1000
+    ? `Worked for ${elapsed(time)}${words ? ` · ${lowerFirst(words)}` : ''}`
+    : words || (thoughts ? thoughtTitle(stepsDuration(blocks)) : 'Show details')
   return (
     <button
       type="button"
       className="tool-group-head step-line"
       onClick={onToggle}
       aria-expanded={open}
-      aria-label={live ? `Working: ${title}${tools.length ? `, ${tools.length} ${tools.length === 1 ? 'step' : 'steps'} so far` : ''}` : `${title}${failed ? `, ${failed} of ${tools.length} failed` : ''}`}
+      aria-label={`${title}${failed ? `, ${failed} of ${tools.length} failed` : ''}`}
     >
-      <span className={`tool-group-title${live ? ' shimmer' : ''}`}>{title}</span>
-      {live && tools.length > 1 && <span className="tool-group-summary">· {tools.length} steps</span>}
-      <StepTail failed={failed} total={tools.length} duration={duration} />
+      <span className="tool-group-title">{title}</span>
+      {failed > 0 && <span className="step-failed">· {tools.length > 1 ? `${failed} of ${tools.length} failed` : 'failed'}</span>}
       <ChevronRight size={14} className="chevron" aria-hidden />
     </button>
   )
+}
+
+function lowerFirst(text: string): string {
+  return text ? text[0]!.toLowerCase() + text.slice(1) : text
 }
 
 /** What follows a step line's words: failures written out in --danger, then the time it took. */
@@ -508,16 +567,6 @@ function stepsDuration(blocks: readonly Block[]): number | undefined {
 function thoughtTitle(durationMs: number | undefined): string {
   return durationMs !== undefined && durationMs >= 1000 ? `Thought for ${formatDuration(durationMs)}` : 'Thought'
 }
-
-/**
- * The live turn's output switch. Steps is what the timeline does by default:
- * narration, thoughts and tool calls stream in as they happen. Answer only
- * keeps the one progress line and shows the answer once the turn ends.
- */
-const PROCESS_VIEW_OPTIONS: ReadonlyArray<ChoiceOption<ProcessView>> = [
-  { value: 'steps', label: 'Steps', description: 'Stream every step and thought as the agent works' },
-  { value: 'answer', label: 'Answer only', description: 'Keep one progress line; the answer appears when the turn ends' },
-]
 
 /**
  * The model's visible reasoning. It reads as it is written, then folds to one
@@ -608,21 +657,26 @@ function SettingChange({ text }: { text: string }) {
  * failed if any failed): the current step while it runs, then what was done
  * and how long it took. Opened, the steps are flat rows indented under the line.
  */
-function StepGroup({ steps, live }: { steps: Step[]; live: boolean }) {
+function StepGroup({ steps, live, onOpenSubagent }: { steps: Step[]; live: boolean; onOpenSubagent?: ((id: string, label: string) => void) | undefined }) {
   const [open, setOpen] = useState(false)
   const only = steps.length === 1 ? steps[0] : undefined
   if (only?.kind === 'tool') {
     return <div className="tool-group single"><ToolRow tool={only.tool} /></div>
   }
+  if (only?.kind === 'subagent') {
+    return <div className="tool-group single"><SubagentCard agent={only.agent} onOpen={onOpenSubagent} /></div>
+  }
 
   const tools = steps.flatMap(step => (step.kind === 'tool' ? [step.tool] : []))
+  const helpers = steps.filter(step => step.kind === 'subagent').length
   const running = tools.some(tool => tool.status === 'running')
   const failed = tools.filter(needsAttention).length
   // While steps run, the folded line names the current one, like a status bar.
   const current = live ? [...tools].reverse().find(tool => tool.status === 'running') : undefined
   const step = current ? presentTool(current) : undefined
   const duration = running ? undefined : stepsDuration(steps)
-  const title = step ? step.verb : tools.length ? summarizeSteps(tools) : thoughtTitle(duration)
+  const done = [...(tools.length ? [summarizeSteps(tools)] : []), ...(helpers ? [`${helpers === 1 ? 'a helper' : `${helpers} helpers`}`] : [])].join(', ')
+  const title = step ? step.verb : done ? done[0]!.toUpperCase() + done.slice(1) : thoughtTitle(duration)
   const count = `${tools.length} ${tools.length === 1 ? 'step' : 'steps'}`
   const label = step
     ? `${step.verb}${step.target ? ` ${step.target}` : ''}${tools.length > 1 ? `, ${count}` : ''}, Running`
@@ -641,18 +695,39 @@ function StepGroup({ steps, live }: { steps: Step[]; live: boolean }) {
       </button>
       {open && (
         <div className="tool-group-list">
-          {steps.map(item => item.kind === 'tool'
-            ? <ToolRow key={item.id} tool={item.tool} />
-            : <Thought key={item.id} text={item.text} streaming={false} {...(item.durationMs !== undefined ? { durationMs: item.durationMs } : {})} />)}
+          {steps.map(item => <StepItem key={item.id} item={item} onOpenSubagent={onOpenSubagent} />)}
         </div>
       )}
     </div>
   )
 }
 
-/** One line of what a failure said, for the right edge of its row. */
+/** One row of a run of steps: a tool call, a helper, or a thought. */
+function StepItem({ item, onOpenSubagent }: { item: Step; onOpenSubagent?: ((id: string, label: string) => void) | undefined }) {
+  if (item.kind === 'tool') return <ToolRow tool={item.tool} />
+  if (item.kind === 'subagent') return <SubagentCard agent={item.agent} onOpen={onOpenSubagent} />
+  return <Thought text={item.text} streaming={false} {...(item.durationMs !== undefined ? { durationMs: item.durationMs } : {})} />
+}
+
+/** One line of what a failure said, after its step's words. */
 function failureReason(tool: ToolView): string {
-  return (tool.error ?? 'Failed').split('\n').find(line => line.trim())?.trim() ?? 'Failed'
+  const line = (tool.error ?? 'Failed').split('\n').find(each => each.trim())?.trim() ?? 'Failed'
+  return line.length > 80 ? `${line.slice(0, 79)}…` : line
+}
+
+/** The last two lines a failed command printed, shown under its row (layer 2). */
+function failureTail(tool: ToolView): string[] {
+  if (tool.name !== 'shell') return []
+  const text = readableOutput(tool.output).text || tool.error || ''
+  const lines = text.split('\n').map(line => line.trimEnd()).filter(line => line.trim())
+  return lines.slice(-2).map(line => (line.length > 120 ? `${line.slice(0, 119)}…` : line))
+}
+
+/** A step's mark: a check once done, a dark dot while it runs, a cross when it failed. */
+function StepMark({ status }: { status: 'done' | 'running' | 'failed' }) {
+  if (status === 'running') return <span className="step-mark step-dot" aria-hidden />
+  const Icon = status === 'failed' ? X : Check
+  return <Icon size={13} strokeWidth={1.75} className={`step-mark is-${status}`} aria-hidden />
 }
 
 /**
@@ -671,19 +746,29 @@ function ToolRow({ tool }: { tool: ToolView }) {
   const attention = needsAttention(tool)
   // A model-facing error looks like any finished call; its detail still shows the message.
   const status = tool.status === 'error' && !attention ? 'note' : tool.status
+  // A command reads as itself, in mono (docs/design/app.md, "Chat"); other steps as words.
+  const command = tool.name === 'shell' && target !== undefined
+  const now = useNow(tool.status === 'running' && tool.startedAt !== undefined)
+  const time = tool.status === 'running'
+    ? tool.startedAt !== undefined ? elapsed(Math.max(0, now - tool.startedAt)) : undefined
+    : tool.durationMs !== undefined ? elapsed(tool.durationMs) : undefined
+  // Any failed call shows its cross and, for a command, the last lines it printed: the agent may
+  // handle it, but the reader sees what broke (layer 2).
+  const tail = tool.status === 'error' && !expanded ? failureTail(tool) : []
   return (
     <div className={`tool-row status-${status}${expanded ? ' open' : ''}`}>
       <button type="button" className="tool-row-head" onClick={() => setOpen(!expanded)} aria-expanded={expanded}
         title={target ? `${verb} ${fullTarget ?? target}` : undefined} aria-label={`${verb}${target ? ` ${target}` : ''}${children.length ? `, ${children.length} tool calls, ${completed} done, ${running} running, ${failed} failed` : ''}${tool.status === 'running' ? ', Running' : attention ? ', Failed' : status === 'note' ? ', Returned an error to the agent' : ''}`}>
-        <span className={`tool-verb${tool.status === 'running' ? ' shimmer' : ''}`}>{verb}</span>
-        {target && <span className="tool-target">{target}</span>}
-        {children.length ? <span className="tool-group-summary">{children.length} tool {children.length === 1 ? 'call' : 'calls'} · {completed} done{running ? ` · ${running} running` : ''}{failed ? ` · ${failed} failed` : ''}</span> : null}
+        <StepMark status={tool.status === 'running' ? 'running' : tool.status === 'error' ? 'failed' : 'done'} />
+        {!command && <span className="tool-verb">{verb}</span>}
+        {target && <span className={command ? 'tool-target tool-command' : 'tool-target'}>{target}</span>}
+        {children.length ? <span className="tool-group-summary">· {children.length} tool {children.length === 1 ? 'call' : 'calls'}{running ? ` · ${running} running` : ''}{failed ? ` · ${failed} failed` : ''}</span> : null}
+        {attention && !expanded && <span className="tool-reason">· {failureReason(tool)}</span>}
         <span className="tool-meta">
-          {attention && !expanded
-            ? <span className="tool-reason">{failureReason(tool)}</span>
-            : !attention && tool.status !== 'running' && tool.durationMs !== undefined && <span className="tool-duration">{formatDuration(tool.durationMs)}</span>}
+          {time && <span className="tool-duration">{time}</span>}
         </span>
       </button>
+      {tail.length > 0 && <pre className="step-tail">{tail.join('\n')}</pre>}
       {expanded && <ToolDetail tool={tool} />}
     </div>
   )
@@ -754,87 +839,82 @@ function ToolDetail({ tool }: { tool: ToolView }) {
 
 // ---------------------------------------------------------------------------
 
-const SUBAGENT_STATUS: Record<SubagentView['status'], { label: string; tone?: 'working' | 'failed' }> = {
-  starting: { label: 'Starting', tone: 'working' },
-  running: { label: 'Running', tone: 'working' },
-  ready: { label: 'Finished' },
-  failed: { label: 'Failed', tone: 'failed' },
+const SUBAGENT_STATUS: Record<SubagentView['status'], string> = {
+  starting: 'starting',
+  running: 'working',
+  ready: 'finished',
+  failed: 'failed',
 }
 
-/** A subagent's report: a result card led by its own avatar, its state as a word, and its last reply. */
+/**
+ * A helper the agent started: one step row (its mark, its name, what it does
+ * in grey, Open). Its last reply is layer 4: the row opens to show it.
+ */
 function SubagentCard({ agent, onOpen }: { agent: SubagentView; onOpen?: ((id: string, label: string) => void) | undefined }) {
-  const status = SUBAGENT_STATUS[agent.status]
+  const [open, setOpen] = useState(false)
   const latest = agent.replies.at(-1)
+  const working = agent.status === 'running' || agent.status === 'starting'
+  const detail = agent.error ? failureLine(agent.error) : agent.task && agent.task !== agent.label ? agent.task : SUBAGENT_STATUS[agent.status]
   return (
-    <div className="result-card subagent-card">
-      <div className="result-head">
-        <AgentAvatar
-          id={agent.id ?? agent.callId ?? agent.label}
-          size={24}
-          live={agent.status === 'running' || agent.status === 'starting'}
-        />
-        <div className="result-titles">
-          <div className="result-title subagent-label">{agent.label}</div>
-          <div className="result-meta">
-            <span>{agent.mode === 'fork' ? 'Forked subagent' : 'Subagent'} · <span className={status.tone ? `status-word status-${status.tone}` : undefined}>{status.label}</span></span>
-          </div>
-        </div>
+    <div className={`tool-row helper-row status-${working ? 'running' : agent.status === 'failed' ? 'error' : 'ok'}${open ? ' open' : ''}`}>
+      <div className="helper-line">
+        <button type="button" className="tool-row-head" aria-expanded={open} disabled={!latest && !agent.error}
+          aria-label={`Helper ${agent.label}, ${SUBAGENT_STATUS[agent.status]}`} onClick={() => setOpen(value => !value)}>
+          <StepMark status={working ? 'running' : agent.status === 'failed' ? 'failed' : 'done'} />
+          <span className="tool-verb">{agent.label}</span>
+          <span className="tool-reason">· {detail}</span>
+        </button>
         {agent.id && onOpen && (
-          <button type="button" className="result-action" aria-label={`Open transcript of ${agent.label}`} onClick={() => onOpen(agent.id!, agent.label)}>
+          <button type="button" className="text-button step-action" aria-label={`Open transcript of ${agent.label}`} onClick={() => onOpen(agent.id!, agent.label)}>
             Open
           </button>
         )}
       </div>
-      {agent.task && agent.task !== agent.label && <p className="subagent-task">{agent.task}</p>}
-      {agent.error && <Notice tone="error" text={agent.error} />}
-      {latest && (
-        <div className="subagent-reply">
-          <Markdown text={latest.length > 1200 ? `${latest.slice(0, 1200)}…` : latest} />
+      {open && (
+        <div className="tool-detail">
+          {agent.error && <Notice tone="error" text={agent.error} />}
+          {latest && <div className="subagent-reply"><Markdown text={latest.length > 1200 ? `${latest.slice(0, 1200)}…` : latest} /></div>}
         </div>
       )}
     </div>
   )
 }
 
-/** Files this turn changed: a result card (a title and the line counts) over a sunken list of paths. */
+function failureLine(text: string): string {
+  const line = text.split('\n').find(each => each.trim())?.trim() ?? text
+  return line.length > 80 ? `${line.slice(0, 79)}…` : line
+}
+
+/**
+ * Files this turn changed (layer 2): one card, "Edited 3 files" over their
+ * names in grey and the line counts at the right. It opens the first change;
+ * the side panel's Changes tab holds the rest (layer 4).
+ */
 function EditedFiles({ files, onOpen }: { files: Array<{ path: string; additions?: number; deletions?: number }>; onOpen?: ((path: string) => void) | undefined }) {
   const { show, menu } = useFileMenu()
   const additions = files.reduce((sum, file) => sum + (file.additions ?? 0), 0)
   const deletions = files.reduce((sum, file) => sum + (file.deletions ?? 0), 0)
   const counted = files.some(file => file.additions !== undefined || file.deletions !== undefined)
   const first = files[0]
+  const title = files.length === 1 ? 'Edited 1 file' : `Edited ${files.length} files`
+  const names = files.map(file => fileName(file.path))
+  const shown = names.length > 4 ? `${names.slice(0, 4).join(', ')} and ${names.length - 4} more` : names.join(', ')
+  const body = (
+    <>
+      <span className="files-card-words">
+        <span className="files-card-title">{title}</span>
+        <span className="files-card-names" title={files.map(file => file.path).join('\n')}>{shown}</span>
+      </span>
+      {counted && <span className="files-card-counts"><span className="diff-add">+{additions}</span> <span className="diff-del">−{deletions}</span></span>}
+    </>
+  )
   return (
-    <div className="result-card files-card">
+    <div className="files-card">
       {menu}
-      <div className="result-head">
-        <div className="result-titles">
-          <div className="result-title">{files.length === 1 ? '1 file changed' : `${files.length} files changed`}</div>
-          {counted && <div className="result-meta"><span className="diff-add">+{additions}</span> <span className="diff-del">−{deletions}</span></div>}
-        </div>
-        {onOpen && first && (
-          <button type="button" className="result-action" aria-label="Review changes" onClick={() => onOpen(first.path)}>
-            Review
-          </button>
-        )}
-      </div>
-      <ul className="files-list result-preview">
-        {files.map(file => {
-          const body = (
-            <>
-              <span className="files-path">{file.path}</span>
-              {file.additions !== undefined && <span className="diff-add">+{file.additions}</span>}
-              {file.deletions !== undefined && <span className="diff-del">−{file.deletions}</span>}
-            </>
-          )
-          return (
-            <li key={file.path}>
-              {onOpen
-                ? <button type="button" className="files-row" title={`Show the diff of ${file.path}`} onClick={() => onOpen(file.path)} onContextMenu={event => show(event, file.path)}>{body}</button>
-                : body}
-            </li>
-          )
-        })}
-      </ul>
+      {onOpen && first
+        ? <button type="button" className="files-card-open" aria-label={`${title}: ${names.join(', ')}. Review changes`}
+            onClick={() => onOpen(first.path)} onContextMenu={event => show(event, first.path)}>{body}</button>
+        : <div className="files-card-open">{body}</div>}
     </div>
   )
 }

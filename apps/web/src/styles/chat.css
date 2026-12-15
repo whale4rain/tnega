@@ -1,0 +1,385 @@
+/*
+ * The chat column of the new interface (docs/design/app.md, "Chat"; boards Thread, LiveTool,
+ * LiveStream, Run and Failures). Layers: a finished turn folds its steps to one grey line (2);
+ * the live turn shows its steps open under "Working · 1m 12s" (3); a row opens to its detail (4).
+ * Loaded after app.css and frame.css, so these rules win over the older step styles.
+ */
+
+/* --- Lines a turn folds to ------------------------------------------------------------------ */
+
+.agent-turn .tool-group-head,
+.agent-turn .thought-head {
+  min-height: var(--control-sm);
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+
+.agent-turn .tool-group-head:hover,
+.agent-turn .thought-head:hover,
+.agent-turn .tool-group-head[aria-expanded="true"],
+.agent-turn .thought-head[aria-expanded="true"] {
+  color: var(--text-2);
+}
+
+.agent-turn .tool-group-title {
+  font-weight: 400;
+}
+
+/* "Working · 2m 05s ⌄": the live turn's one line, in ink, its chevron pointing down while open. */
+.agent-turn .working-head.tool-group-head {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.working-head.step-line .chevron {
+  transform: rotate(-90deg);
+}
+
+.working-head.step-line[aria-expanded="true"] .chevron {
+  transform: none;
+}
+
+.working-title {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.step-failed {
+  color: var(--text-3);
+  font-weight: 400;
+}
+
+/* --- Steps: a hairline rail, one 28 px row per step ------------------------------------------- */
+
+.agent-turn .tool-group-list {
+  gap: 0;
+  margin: 4px 0 4px 6px;
+  padding-left: 14px;
+  border-left: 1px solid var(--border);
+}
+
+.agent-turn .run-process-list {
+  gap: 6px;
+}
+
+.agent-turn .run-process-list > .tool-group > .tool-group-list {
+  margin-left: 6px;
+}
+
+.agent-turn .tool-row-head {
+  gap: 6px;
+  font-size: var(--text-sm);
+  min-height: var(--row-h);
+  padding: 3px 0;
+  color: var(--text);
+  border-radius: 0;
+}
+
+.agent-turn .tool-row:not(.open) > .tool-row-head:hover {
+  background: none;
+}
+
+.agent-turn .tool-row.open {
+  background: none;
+}
+
+.agent-turn .tool-row-head .tool-verb {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--text);
+  font-weight: 400;
+}
+
+.agent-turn .tool-target {
+  color: var(--text-3);
+}
+
+/* A command reads as itself: ink mono, no verb before it. */
+.agent-turn .tool-command {
+  color: var(--text);
+}
+
+.agent-turn .tool-group-summary,
+.agent-turn .tool-reason {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+
+.agent-turn .tool-meta {
+  gap: 10px;
+  flex: none;
+  padding-left: 12px;
+}
+
+.agent-turn .tool-duration {
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+
+/* The mark: a grey check when done, a dark pulsing dot while it runs, a cross when it failed. */
+.step-mark {
+  flex: none;
+  width: 13px;
+  color: var(--text-3);
+}
+
+.step-mark.is-failed {
+  color: var(--danger);
+}
+
+.step-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 13px;
+}
+
+.step-dot::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  background: var(--text);
+  animation: signal-pulse 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-dot::before { animation: none; }
+}
+
+/* The last lines a failed command printed, under its words. */
+.step-tail {
+  margin: 0 0 4px 19px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* An opened step: its detail on a sunken card under the row (layer 4). */
+.agent-turn .tool-row.open > .tool-detail {
+  margin: 2px 0 6px 19px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+/* A helper: a step row with Open at its right edge. */
+.helper-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.helper-line > .tool-row-head {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.helper-line > .tool-row-head:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.step-action {
+  flex: none;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--border-strong);
+}
+
+.step-action:hover {
+  color: var(--text);
+}
+
+/* A helper outside a run of steps sits on the turn's left edge, like a lone step. */
+.agent-body > .helper-row .tool-row-head {
+  padding-left: 0;
+}
+
+/* --- Files a turn changed: one filled tile, no outline ---------------------------------------- */
+
+.files-card {
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--surface-sunken);
+  box-shadow: none;
+}
+
+.files-card-open {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: inherit;
+  text-align: left;
+  color: var(--text);
+}
+
+button.files-card-open:hover {
+  background: var(--surface-active);
+}
+
+.files-card-words {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.files-card-title {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.files-card-names {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+
+.files-card-counts {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+/* --- Approvals: a tinted band on top of the composer's own shell -------------------------------- */
+
+/* With a call waiting, the approval and the composer are one raised shell on a soft shadow. */
+.composer-stack.has-approval {
+  border-radius: var(--radius-composer);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-composer);
+}
+
+.composer-stack.has-approval .composer-box,
+.composer-stack.has-approval .composer-box:focus-within {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  box-shadow: none;
+}
+
+.approval-card {
+  padding: 12px 8px 8px;
+  border: 0;
+  border-radius: var(--radius-composer) var(--radius-composer) 0 0;
+  background: var(--attention-soft);
+  box-shadow: none;
+}
+
+.approval-card + .approval-card {
+  border-radius: 0;
+}
+
+.approval-head {
+  gap: 8px;
+  padding: 0 6px;
+}
+
+.approval-question {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.approval-why {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+
+.approval-card .approval-input {
+  margin: 10px 6px 0;
+  max-height: 120px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.approval-note {
+  margin: 8px 6px 0;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.approval-answers {
+  display: flex;
+  flex-direction: column;
+  margin-top: 8px;
+}
+
+.approval-answer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--side-row-h);
+  padding: 4px 8px;
+  border-radius: var(--radius-row);
+  color: var(--text);
+  font-size: var(--text-sm);
+  text-align: left;
+}
+
+.approval-answer:hover {
+  background: color-mix(in srgb, var(--surface-raised) 50%, transparent);
+}
+
+/* The chosen answer is a lifted row; focus moves it, so no ring is drawn on top. */
+.approval-answer.is-active {
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-xs);
+  font-weight: 500;
+}
+
+.approval-answer:focus-visible {
+  outline: none;
+}
+
+.approval-key {
+  flex: none;
+  width: 12px;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Title bar: what the task does, and Stop --------------------------------------------------- */
+
+.title-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.title-stop {
+  flex: none;
+  border: 0;
+}
+
+/* --- Your message ------------------------------------------------------------------------------ */
+
+.user-bubble {
+  padding: 8px 14px;
+  border-radius: var(--radius-xl);
+  font-size: var(--text-md);
+}

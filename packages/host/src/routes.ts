@@ -135,11 +135,11 @@ const apiRoutes: ApiRoute[] = [
             return
           }
       const body = await readJsonBody(req)
-      if (typeof body.allow !== 'boolean') {
-            sendError(res, 400, 'allow must be a boolean')
+      if (typeof body.allow !== 'boolean' || (body.once !== undefined && typeof body.once !== 'boolean')) {
+            sendError(res, 400, 'allow must be a boolean, and once a boolean when given')
             return
           }
-      const accepted = context.approvals.decide(approvalMatch[2]!, runKey(workspace, approvalMatch[1]!), body.allow)
+      const accepted = context.approvals.decide(approvalMatch[2]!, runKey(workspace, approvalMatch[1]!), body.allow, body.once === true)
       if (!accepted) {
             sendError(res, 404, 'approval request is no longer pending')
             return
