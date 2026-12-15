@@ -101,8 +101,9 @@ export const projectApi = {
     call<{ messageId: string; createdAt: number }>(`${base(id)}/threads/${threadId}/messages`, workspace, {
       method: 'POST', body: { text, ...(interrupt ? { interrupt: true } : {}) },
     }),
-  approve: (workspace: string, id: string, approvalId: string, allow: boolean) =>
-    call<{ accepted: boolean }>(`${base(id)}/approvals/${approvalId}`, workspace, { method: 'POST', body: { allow } }),
+  /** `once` allows only this call, without keeping the scope the request offered. */
+  approve: (workspace: string, id: string, approvalId: string, allow: boolean, once = false) =>
+    call<{ accepted: boolean }>(`${base(id)}/approvals/${approvalId}`, workspace, { method: 'POST', body: { allow, ...(once ? { once } : {}) } }),
   answerDecision: (workspace: string, id: string, decisionId: string, choice: number) =>
     call<{ decision: UserDecision }>(`${base(id)}/decisions/${decisionId}`, workspace, { method: 'POST', body: { choice } }),
 

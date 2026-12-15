@@ -96,8 +96,34 @@ signal, title, one grey line, time.
 title from every folder and project, then what was said in them ("In chats"), then "New task about
 …". Arrow keys move, Enter opens, Escape closes.
 
+## Chat
+
+Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.css`.
+
+- **A finished turn** shows its answer, the files it changed and anything that went wrong. Its
+  steps fold to one grey line above the answer: "Worked for 4m · read 12 files, ran 3 commands,
+  1 helper ›" (layer 2). The time runs from the turn's first event to its end.
+- **The live turn** keeps its narration in view and stands the steps it is taking now open
+  under one ink line, "Working · 1m 12s ⌄" (layer 3). Its chevron folds them; the choice is kept
+  for later turns. Steps that came before newer narration fold to one grey line again.
+- **A step** is one 28 px row on a hairline rail: its mark (grey check when done, dark pulsing
+  dot while it runs, cross when it failed), its words (a command in mono, with no verb), a grey
+  "· detail", and its time at the right edge. A failed command shows the last two lines it
+  printed under it. Opening a row shows its whole input and output on a sunken card (layer 4).
+- **A helper** the agent started is a step row too: its name, what it does in grey, and Open.
+- **Changed files** are one filled tile (no outline): "Edited 3 files" over their names in grey, the line counts at
+  the right; it opens the change.
+- **An approval** is part of the composer, never in the panel: a tinted band on top of the same
+  raised shell, with the chosen answer as a lifted white row. It holds a rust dot and
+  the question ("Run this command?"), why in grey at the right, the command in a sunken mono
+  box, then numbered answers. 1 Yes (this call only), 2 Yes, and … from now on (only when the
+  call offers a scope for the session), 3 No, tell tnega what to do instead (hands the composer
+  back). The number keys and arrows answer; Escape says no.
+- **The title bar** says what the task is doing as a small dot and a grey word ("Working",
+  "Needs you"), with Stop beside it while it runs.
+
 ## Still to come
 
-The chat's layered turns and approvals above the composer, the side panel (Overview, Changes,
-Files, Terminal, Browser, the context meter), the composer's Model and Permissions menus, and the
-memory screens follow in their own changes, each adding its section here.
+The side panel (Overview, Changes, Files, Terminal, Browser, the context meter), project threads
+opening in the chat column, the composer's Model and Permissions menus, and the memory screens
+follow in their own changes, each adding its section here.

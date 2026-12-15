@@ -24,6 +24,8 @@ function mount() {
   vi.mocked(streamRun).mockImplementation((_workspace, _id, _prompt, onEvent) => {
     onEvent({ type: 'message_start', id: 'live' })
     onEvent({ type: 'message_delta', id: 'live', delta: 'Reading the sources first.' })
+    onEvent({ type: 'message_stop', id: 'live', finishReason: 'tool_calls' })
+    onEvent({ type: 'tool/start', index: 0, call: { id: 'read', name: 'read_file', arguments: { path: 'a.ts' } } })
     return new Promise(() => {})
   })
   return render(createElement(Conversation, {
@@ -35,23 +37,25 @@ function mount() {
   }))
 }
 
-it('offers the switch at the foot of the streaming reply and keeps the choice', async () => {
+it('folds the live steps from the Working line and keeps the choice for later turns', async () => {
   const view = mount()
   await view.findByText('Test session')
-  expect(view.queryByRole('button', { name: /^Process output/ })).toBeNull()
+  expect(view.queryByRole('button', { name: /^Working/ })).toBeNull()
   const input = view.getByRole('textbox', { name: 'Message' })
   fireEvent.change(input, { target: { value: 'start' } })
   fireEvent.keyDown(input, { key: 'Enter' })
-  // Default: the process streams in as it happens.
+  // Default: the process streams in as it happens, its steps open under one Working line.
   expect(await view.findByText('Reading the sources first.')).toBeTruthy()
   const turn = view.container.querySelector('.agent-turn.is-live')!
-  const chip = view.getByRole('button', { name: 'Process output: Steps' })
-  // It belongs to the streaming turn, not to the composer's dock.
-  expect(turn.contains(chip)).toBe(true)
-  expect(view.container.querySelector('.conv-dock')!.contains(chip)).toBe(false)
-  fireEvent.click(chip)
-  fireEvent.click(view.getByRole('option', { name: /Answer only/ }))
+  const head = await view.findByRole('button', { name: /^Working/ })
+  expect(turn.contains(head)).toBe(true)
+  expect(head.getAttribute('aria-expanded')).toBe('true')
+  expect(view.getByRole('button', { name: /Reading a\.ts/ })).toBeTruthy()
+  fireEvent.click(head)
   await waitFor(() => expect(view.queryByText('Reading the sources first.')).toBeNull())
-  expect(view.getByRole('button', { name: 'Process output: Answer only' })).toBeTruthy()
+  expect(view.getByRole('button', { name: /^Working/ }).getAttribute('aria-expanded')).toBe('false')
   expect(localStorage.getItem(PROCESS_VIEW_KEY)).toBe('answer')
+  fireEvent.click(view.getByRole('button', { name: /^Working/ }))
+  expect(await view.findByText('Reading the sources first.')).toBeTruthy()
+  expect(localStorage.getItem(PROCESS_VIEW_KEY)).toBe('steps')
 })

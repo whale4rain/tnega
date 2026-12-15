@@ -367,10 +367,11 @@ export function createClient(options: ClientOptions = {}) {
       call<{ accepted: boolean }>(scoped(`/api/sessions/${id}/steer`, workspace), {
         method: 'POST', body: { prompt, requestId, ...(attachments.length ? { attachments } : {}) },
       }),
-    approve: (workspace: string, id: string, approvalId: string, allow: boolean) =>
+    /** `once` allows only this call, without keeping the scope the request offered. */
+    approve: (workspace: string, id: string, approvalId: string, allow: boolean, once = false) =>
       call<{ accepted: boolean }>(scoped(`/api/sessions/${id}/approvals/${approvalId}`, workspace), {
         method: 'POST',
-        body: { allow },
+        body: { allow, ...(once ? { once } : {}) },
       }),
     goal: (workspace: string, id: string) =>
       call<{ goal: GoalState | null }>(scoped(`/api/sessions/${id}/goal`, workspace)),

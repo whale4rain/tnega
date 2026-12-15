@@ -243,11 +243,11 @@ export async function handleProjectApi(
   const approval = /^\/approvals\/([^/]+)$/.exec(rest)
   if (approval && req.method === 'POST') {
     const body = await context.readJsonBody(req)
-    if (typeof body.allow !== 'boolean') {
-      context.sendError(res, 400, 'allow must be a boolean')
+    if (typeof body.allow !== 'boolean' || (body.once !== undefined && typeof body.once !== 'boolean')) {
+      context.sendError(res, 400, 'allow must be a boolean, and once a boolean when given')
       return
     }
-    const accepted = host.decide(projectId, approval[1]!, body.allow)
+    const accepted = host.decide(projectId, approval[1]!, body.allow, body.once === true)
     if (!accepted) {
       context.sendError(res, 404, 'approval request is no longer pending')
       return

@@ -22,6 +22,8 @@ export interface ToolView {
   /** `Error.name` of a failure, used to tell model-facing errors from ones a person must act on. */
   errorName?: string
   durationMs?: number
+  /** When a live call began (ms since epoch), to time it while it runs. */
+  startedAt?: number
   children?: ToolView[]
 }
 
@@ -65,6 +67,9 @@ export type Entry =
       turn?: number
       /** Final answer from a successfully closed durable Agent Run. */
       summary?: { text: string; sourceMessageId: string }
+      /** When the turn began and, once over, ended (ms since epoch): "Working · 1m 12s", "Worked for 4m". */
+      startedAt?: number
+      endedAt?: number
     }
   | { kind: 'compaction'; id: string; summary: string; tokensBefore?: number }
   | { kind: 'slash'; id: string; command: string; args: string[]; result: SlashResult }
@@ -193,12 +198,22 @@ export function fromEvents(
   const completed = new Set<number>()
   const finalAnswers = new Map<number, { text: string; sourceMessageId: string }>()
   const byTurn = new Map<number, AgentEntry>()
+  // When the current turn began, and the time of the event being read.
+  let turnStart: number | undefined
+  let now: number | undefined
   const agent = (id: string): AgentEntry => {
     const last = entries.at(-1)
-    if (last?.kind === 'agent' && last.turn === turn) return last
+    if (last?.kind === 'agent' && last.turn === turn) {
+      if (now !== undefined && !closedAt.has(last)) last.endedAt = now
+      return last
+    }
+    // A second entry in the same turn (after a steer or a setting line) starts when it does.
+    const startedAt = turn !== undefined && byTurn.has(turn) ? now : turnStart ?? now
     const created: AgentEntry = {
       kind: 'agent', id: `agent-${id}`, blocks: [], status: 'done',
       ...(turn !== undefined ? { turn } : {}),
+      ...(startedAt !== undefined ? { startedAt } : {}),
+      ...(now !== undefined ? { endedAt: now } : {}),
     }
     entries.push(created)
     if (turn !== undefined) byTurn.set(turn, created)
@@ -207,7 +222,10 @@ export function fromEvents(
 
   // One change of several settings writes back-to-back events; they read as one line.
   let lastSetting: { change: SettingChange; line: { text: string }; suffix: string } | undefined
+  // Turns whose end is known from their turn/end event; later events do not move it.
+  const closedAt = new Set<AgentEntry>()
   for (const event of events) {
+    if (typeof event.ts === 'number') now = event.ts
     // Settings chosen before the first turn are where the Session started, not a change.
     const setting = turn === undefined ? undefined : settingChangeOf(event)
     const settingText = setting && settingChangeText(setting, options.modelName)
@@ -229,6 +247,7 @@ export function fromEvents(
     switch (event.type) {
       case 'turn/start':
         turn = event.payload.turn
+        turnStart = now
         break
       case 'user/message': {
         const { content, name, attachments } = event.payload
@@ -352,6 +371,10 @@ export function fromEvents(
         const { interrupted, cancelCause, error, finishReason, reason } = event.payload
         closed.add(event.payload.turn)
         const target = byTurn.get(event.payload.turn) ?? agent(event.id)
+        if (now !== undefined) {
+          target.endedAt = now
+          closedAt.add(target)
+        }
         const successful = !interrupted && !cancelCause && !error && target.status === 'done'
           && (reason ? reason.kind === 'completed' : finishReason === 'stop')
         if (successful) {
@@ -609,7 +632,7 @@ export function beginRun(entries: readonly Entry[], prompt: string, now = Date.n
   return [
     ...entries,
     { kind: 'user', id: `local-user-${now}`, text: prompt, ...(images.length ? { images: [...images] } : {}), local: true },
-    { kind: 'agent', id: `local-agent-${now}`, blocks: [], status: 'running' },
+    { kind: 'agent', id: `local-agent-${now}`, blocks: [], status: 'running', startedAt: now },
   ]
 }
 
@@ -680,7 +703,7 @@ function applyToAgent(entry: AgentEntry, event: StreamEvent): AgentEntry {
       if (blocks.some(b => (b.kind === 'tool' && b.tool.callId === id) || (b.kind === 'subagent' && b.agent.callId === id))) return entry
       const block: Block = name === SPAWN_TOOL
         ? { kind: 'subagent', id: `subagent-${id}`, agent: subagentFromArgs(id, args) }
-        : { kind: 'tool', id: `tool-${id}`, tool: { callId: id, name, args, status: 'running' } }
+        : { kind: 'tool', id: `tool-${id}`, tool: { callId: id, name, args, status: 'running', startedAt: Date.now() } }
       return { ...entry, blocks: [...blocks, block] }
     }
     case 'tool/end': {
@@ -725,7 +748,7 @@ function applyToAgent(entry: AgentEntry, event: StreamEvent): AgentEntry {
         blocks: [...blocks, { kind: 'notice', id: `error-${blocks.length}`, tone: 'error', text: event.message }],
       }
     case 'done':
-      return { ...entry, status: entry.status === 'running' ? 'done' : entry.status }
+      return { ...entry, status: entry.status === 'running' ? 'done' : entry.status, endedAt: Date.now() }
     default:
       return entry
   }
