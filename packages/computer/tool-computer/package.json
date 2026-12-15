@@ -7,7 +7,9 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@tnega/agent": "workspace:*",
     "@tnega/computer": "workspace:*",
+    "@tnega/computer-image": "workspace:*",
     "@tnega/core": "workspace:*",
     "@tnega/tools": "workspace:*"
   }

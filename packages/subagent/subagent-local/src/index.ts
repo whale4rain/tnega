@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, readdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { HUMAN_COMMUNICATION_PROMPT, type AgentHandle, type AgentRegistry, type LiveAgent, type LLMAdapter } from '@tnega/agent'
+import { HUMAN_COMMUNICATION_PROMPT, scopeTools, type AgentCreationOptions, type AgentHandle, type AgentRegistry, type LiveAgent, type LLMAdapter } from '@tnega/agent'
 import type { Context } from '@tnega/core'
 import { projectEvents, SessionLog, type SessionEvent } from '@tnega/session'
 import {
@@ -12,6 +12,7 @@ import {
   type SubagentResultRange,
   type SubagentResultPage,
   type SubagentMode,
+  type SubagentProfileInfo,
   type SubagentScope,
   type SubagentStartRequest,
   type SubagentStatus,
@@ -25,15 +26,19 @@ import {
  *
  * 显式指定（user）时它才是给人看的成品，沿用同一份 human 沟通规则。
  */
-function childSystemPrompt(audience: SubagentAudience): string {
+function childSystemPrompt(audience: SubagentAudience, profile?: LocalSubagentProfile): string {
   const deliverable = audience === 'user'
     ? `Produce a polished deliverable for the user in the requested language and format: the outcome, the evidence behind it, and any unresolved limitation. ${HUMAN_COMMUNICATION_PROMPT}`
     : 'Report to your parent as data, not prose. Use only the fields that carry content: status, result, evidence (paths, commands, outcomes), blockers, next action. Point at files and artifacts instead of copying their contents. When the task asks for another format, follow the task.'
-  return `You are a Tnega subagent. Complete the assigned bounded task within its scope and acceptance criteria, and verify what you claim. You share the Workspace; respect assigned edit ownership. Your parent cannot see your tool calls or intermediate conversation. Delegate further only when a separate context is genuinely needed, within configured limits.
+  // A profiled child has only its own tools: no delegation, no messages.
+  const reach = profile
+    ? 'Your final answer is the only thing your parent receives, once and automatically; you have no tool to message it, so put blockers and open questions in that answer.'
+    : 'Your final answer is the only thing your parent receives, once and automatically. Message the parent only for a blocker that needs a decision, a changed constraint, or a discovery that changes its work; never send routine progress, greetings or acknowledgments.'
+  return `You are a Tnega subagent. Complete the assigned bounded task within its scope and acceptance criteria, and verify what you claim. You share the Workspace; respect assigned edit ownership. Your parent cannot see your tool calls or intermediate conversation.${profile ? '' : ' Delegate further only when a separate context is genuinely needed, within configured limits.'}
 
-Your final answer is the only thing your parent receives, once and automatically. Message the parent only for a blocker that needs a decision, a changed constraint, or a discovery that changes its work; never send routine progress, greetings or acknowledgments. The parent can page through a long answer, so do not compress away decisive detail or repeat the task back.
+${reach} The parent can page through a long answer, so do not compress away decisive detail or repeat the task back.
 
-${deliverable}`
+${deliverable}${profile ? `\n\n${profile.system}` : ''}`
 }
 const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** 送进父 Agent inbox 的结果上限；超出部分靠 read_subagent_result 按页取回。 */
@@ -58,6 +63,33 @@ function previewOf(output: string, id: string, limit = REPORT_HEAD_CHARS): { hea
   return { head: chars.slice(0, shown).join(''), continuation }
 }
 
+/** Code mode's single tool; see `@tnega/tool-ptc`. */
+const CODE_TOOL = 'run_code'
+
+/** A kind of child: what it is for, what it may use, and which model runs it. */
+export interface LocalSubagentProfile {
+  /** When the parent should pick it. */
+  description: string
+  /** Instructions added to the child's system prompt. */
+  system: string
+  /**
+   * The tools it sees and may call: exact names, or a prefix ending in `*`
+   * (`browser_*`). Everything else is hidden and refused.
+   */
+  tools: readonly string[]
+  /** The model route it runs on; absent, the parent's. */
+  llm?: LLMAdapter
+  contextWindow?: number
+}
+
+/** Whether `name` is one of the profile's tools. */
+export function profileAllows(profile: Pick<LocalSubagentProfile, 'tools'>, name: string): boolean {
+  // In code mode run_code is the only door to every tool; each call it makes
+  // is guarded on its own, so the profile still holds inside it.
+  if (name === CODE_TOOL) return true
+  return profile.tools.some(pattern => pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : name === pattern)
+}
+
 export interface LocalSubagentConfig {
   cwd: string
   /** Child storage directory; defaults to `<cwd>/.tnega/subagents`. */
@@ -69,6 +101,8 @@ export interface LocalSubagentConfig {
   allowShell?: boolean
   allowNetwork?: boolean
   permission?: 'read-only' | 'workspace-write' | 'bypass'
+  /** Named kinds of child besides the general one. */
+  profiles?: Readonly<Record<string, LocalSubagentProfile>>
 }
 
 function childRoot(workspace: string, storageRoot?: string): string {
@@ -93,6 +127,7 @@ interface StoredChild {
   lastOutput?: string
   allowShell: boolean
   allowNetwork: boolean
+  profile?: string
 }
 
 function recordOf(value: unknown): Record<string, unknown> | undefined {
@@ -149,6 +184,7 @@ async function readChild(workspace: string, id: string, storageRoot?: string): P
     failed,
     allowShell: meta.subagentAllowShell === true,
     allowNetwork: meta.subagentAllowNetwork === true,
+    ...(typeof meta.subagentProfile === 'string' ? { profile: meta.subagentProfile } : {}),
     ...(lastOutput ? { lastOutput } : {}),
   }
 }
@@ -195,7 +231,7 @@ export async function listStoredSubagents(
         ? 'running'
         : child.failed ? 'failed' : live ? 'idle' : 'ready'
       return { id: child.id, parentId: child.parentId, label: child.label,
-        mode: child.mode, audience: child.audience, status, depth: child.depth,
+        mode: child.mode, audience: child.audience, ...(child.profile ? { profile: child.profile } : {}), status, depth: child.depth,
         createdAt: child.createdAt, updatedAt: child.updatedAt,
         ...(child.lastOutput ? {
           lastOutput: Array.from(child.lastOutput).slice(0, 2_000).join(''),
@@ -223,6 +259,7 @@ export class LocalSubagentService extends SubagentService {
   private readonly allowShell: boolean
   private readonly allowNetwork: boolean
   private readonly permission: 'read-only' | 'workspace-write' | 'bypass'
+  private readonly profileTable: Readonly<Record<string, LocalSubagentProfile>>
   private readonly handles = new Map<string, AgentHandle>()
   private readonly activating = new Map<string, Promise<LiveAgent>>()
   private readonly running = new Set<string>()
@@ -241,6 +278,7 @@ export class LocalSubagentService extends SubagentService {
     this.allowShell = config.allowShell === true
     this.allowNetwork = config.allowNetwork === true
     this.permission = config.permission ?? 'read-only'
+    this.profileTable = config.profiles ?? {}
     if (!Number.isSafeInteger(this.maxConcurrent) || this.maxConcurrent < 1
       || !Number.isSafeInteger(this.maxDepth) || this.maxDepth < 1) {
       throw new SubagentError('subagent limits must be positive integers')
@@ -248,8 +286,17 @@ export class LocalSubagentService extends SubagentService {
     const tools = ctx.tools
     tools.guard(async request => {
       const id = request.options.agentId
-      if (!id || (request.name !== 'shell' && request.name !== 'http_get')) return undefined
+      if (!id) return undefined
       const agent = this.agents.get(id)
+      // A profiled child sees only its tools, and may call only those, by name or from code.
+      const profileName = agent?.meta.subagentProfile
+      if (profileName !== undefined) {
+        const profile = this.profileOf(profileName)
+        // A profile this run no longer offers grants nothing, rather than everything.
+        if (!profile) return `this subagent's profile ${profileName} is not available in this run`
+        if (!profileAllows(profile, request.name)) return `${request.name} is not one of this subagent's tools`
+      }
+      if (request.name !== 'shell' && request.name !== 'http_get') return undefined
       if (agent?.meta.subagentMode === undefined) return undefined
       const allowed = request.options.approvedElevation === true || (request.name === 'shell'
         ? agent.meta.subagentAllowShell === true
@@ -258,7 +305,32 @@ export class LocalSubagentService extends SubagentService {
     })
   }
 
-  override async start(request: SubagentStartRequest): Promise<SubagentEntry> {
+  override profiles(): readonly SubagentProfileInfo[] {
+    return Object.entries(this.profileTable).map(([name, profile]) => ({ name, description: profile.description }))
+  }
+
+  private profileOf(name: string | undefined): LocalSubagentProfile | undefined {
+    return name === undefined ? undefined : this.profileTable[name]
+  }
+
+  /** What a child of this profile runs on, and the setup that scopes its tools. */
+  private childRun(profileName: string | undefined): Pick<AgentCreationOptions, 'llm' | 'contextWindow' | 'setup'> {
+    const profile = this.profileOf(profileName)
+    const contextWindow = profile?.contextWindow ?? (profile?.llm ? undefined : this.contextWindow)
+    return {
+      llm: profile?.llm ?? this.llm,
+      ...(contextWindow !== undefined ? { contextWindow } : {}),
+      ...(profile ? { setup: (agentCtx: Context) => { scopeTools(agentCtx, name => profileAllows(profile, name)) } } : {}),
+    }
+  }
+
+  override async start(asked: SubagentStartRequest): Promise<SubagentEntry> {
+    // A profiled child's own children stay inside its profile.
+    const inherited = this.agents.get(asked.parentId)?.meta.subagentProfile
+    const request = asked.profile === undefined && inherited !== undefined ? { ...asked, profile: inherited } : asked
+    if (request.profile !== undefined && !this.profileOf(request.profile)) {
+      throw new SubagentError(`unknown subagent profile ${request.profile}; known: ${Object.keys(this.profileTable).join(', ') || 'none'}`)
+    }
     if (request.audience !== undefined && request.audience !== 'agent' && request.audience !== 'user') {
       throw new SubagentError('audience must be agent or user')
     }
@@ -287,14 +359,14 @@ export class LocalSubagentService extends SubagentService {
         file,
         id,
         sessionId: id,
-        llm: this.llm,
-        ...(this.contextWindow !== undefined ? { contextWindow: this.contextWindow } : {}),
-        system: childSystemPrompt(audience),
+        ...this.childRun(request.profile),
+        system: childSystemPrompt(audience, this.profileOf(request.profile)),
         owner: parent.id,
         parentSessionId: parent.id,
         subagentMode: mode,
         subagentAudience: audience,
         subagentLabel: label,
+        ...(request.profile ? { subagentProfile: request.profile } : {}),
         subagentDepth: depth,
         subagentAllowShell: this.allowShell && parent.meta.subagentAllowShell !== false,
         subagentAllowNetwork: this.allowNetwork && parent.meta.subagentAllowNetwork !== false,
@@ -314,7 +386,7 @@ export class LocalSubagentService extends SubagentService {
       await handle.agent.session.flush()
       void this.settle(id, parent.id, request.reportCompletion !== false)
       return {
-        id, parentId: parent.id, label, mode, audience, status: 'running', depth, createdAt, updatedAt: createdAt,
+        id, parentId: parent.id, label, mode, audience, ...(request.profile ? { profile: request.profile } : {}), status: 'running', depth, createdAt, updatedAt: createdAt,
       }
     } catch (error) {
       this.stopped(id)
@@ -411,10 +483,13 @@ export class LocalSubagentService extends SubagentService {
   private async resumeChild(id: string): Promise<LiveAgent> {
     const stored = await readChild(this.workspace, id, this.storageRoot)
     if (!stored) throw new SubagentError('subagent not found')
+    if (stored.profile !== undefined && !this.profileOf(stored.profile)) {
+      throw new SubagentError(`subagent ${id} needs profile ${stored.profile}, which this run does not offer`)
+    }
     const handle = await this.agents.resume({
-      file: childFile(this.workspace, id, this.storageRoot), id, sessionId: id, llm: this.llm,
-      ...(this.contextWindow !== undefined ? { contextWindow: this.contextWindow } : {}),
-      system: childSystemPrompt(stored.audience),
+      file: childFile(this.workspace, id, this.storageRoot), id, sessionId: id,
+      ...this.childRun(stored.profile),
+      system: childSystemPrompt(stored.audience, this.profileOf(stored.profile)),
     })
     this.handles.set(id, handle)
     return handle.agent

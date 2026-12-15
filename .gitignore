@@ -19,3 +19,6 @@ coverage/
 
 # Unused or past docs
 docs/bin/
+
+# Eval scratch bundles (docs/eval/*/README.md)
+packages/browser/browser-playwright/.real/

@@ -49,6 +49,8 @@ describe('system config file', () => {
   it('keeps a whole screenshot budget for computer use and drops anything else', async () => {
     const file = await configFile(JSON.stringify({ computerUse: true, computerMaxScreenshots: 40 }))
     expect((await readSystemConfig(file)).computerMaxScreenshots).toBe(40)
+    await writeFile(file, JSON.stringify({ computerMarks: true }))
+    expect((await readSystemConfig(file)).computerMarks).toBe(true)
     for (const bad of [-1, 2.5, '40']) {
       await writeFile(file, JSON.stringify({ computerMaxScreenshots: bad }))
       expect((await readSystemConfig(file)).computerMaxScreenshots).toBeUndefined()

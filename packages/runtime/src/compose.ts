@@ -520,6 +520,8 @@ export interface ComputerCapabilitySpec {
   vision?: () => boolean | Promise<boolean>
   /** Prompt for no app (`auto`, default) or once per app (see `ToolComputerConfig.approval`). */
   approval?: ComputerApprovalMode
+  /** Number elements on screenshots (see `ToolComputerConfig.marks`). */
+  marks?: boolean
   /** How far the agent may go in each app (see `@tnega/computer-tiers`); unlisted apps are `full`. */
   apps?: Readonly<Record<string, ComputerTier>>
   /**
@@ -554,6 +556,7 @@ export const computerCapability: Plugin = {
       ...(spec.maxScreenshots !== undefined ? { maxScreenshots: spec.maxScreenshots } : {}),
       ...(spec.vision ? { vision: spec.vision } : {}),
       ...(spec.approval ? { approval: spec.approval } : {}),
+      ...(spec.marks ? { marks: true } : {}),
     })
   },
 }

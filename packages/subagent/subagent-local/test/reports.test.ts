@@ -6,7 +6,7 @@ import { Context } from '@tnega/core'
 import { agents, type AgentRegistry, type LLMAdapter } from '@tnega/agent'
 import type { ModelMessage } from '@tnega/session'
 import { tools } from '@tnega/tools'
-import { LocalSubagentService, listStoredSubagents, readSubagentEvents } from '../src/index.js'
+import { LocalSubagentService, listStoredSubagents, profileAllows, readSubagentEvents } from '../src/index.js'
 
 /** 仓库既有写法：`ctx.agents` 的类型由实时 Agent 注册表提供，测试里显式取用。 */
 const registryOf = (ctx: Context): AgentRegistry => (ctx as unknown as { agents: AgentRegistry }).agents
@@ -156,4 +156,55 @@ it('rejects invalid audiences and paging ranges at the service boundary', async 
   await settled(service)
   await expect(service.readResult('parent', child.id, { offset: -1 })).rejects.toThrow('offset')
   await expect(service.readResult('parent', child.id, { limit: 16001 })).rejects.toThrow('limit')
+})
+
+it('runs a profiled child on its own model with only its tools, and refuses the rest', async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'tnega-subagent-profile-'))
+  cleanup.push(() => rm(cwd, { recursive: true, force: true }))
+  const root = new Context()
+  await root.plugin(tools)
+  await root.plugin(agents)
+  for (const name of ['browser_find', 'browser_click', 'shell']) {
+    root.get('tools').register({ schema: { name, description: name, parameters: { type: 'object', properties: {} } }, execute: () => 'ran' })
+  }
+  const parentLlm: LLMAdapter = { async complete() { return { content: 'parent', finishReason: 'stop' } } }
+  const seen: { system: string | undefined; tools: string[] }[] = []
+  const worker: LLMAdapter = { async complete(messages, offered) {
+    seen.push({ system: messages.find(message => message.role === 'system')?.content, tools: offered.map(tool => tool.schema.name) })
+    return { content: 'found it', finishReason: 'stop' }
+  } }
+  const parent = await registryOf(root).create({ id: 'parent', file: join(cwd, 'parent.jsonl'), llm: parentLlm, manualStreaming: true })
+  cleanup.push(() => parent.dispose())
+  const service = new LocalSubagentService(root, {
+    cwd, llm: parentLlm,
+    profiles: { browser: { description: 'browses', system: 'You are a browser worker.', tools: ['browser_*'], llm: worker } },
+  })
+  cleanup.push(() => service.dispose())
+  expect(service.profiles()).toEqual([{ name: 'browser', description: 'browses' }])
+  await expect(service.start({ parentId: 'parent', task: 'x', profile: 'painter' })).rejects.toThrow(/unknown subagent profile painter; known: browser/)
+
+  const child = await service.start({ parentId: 'parent', task: 'find the price', profile: 'browser' })
+  expect(child.profile).toBe('browser')
+  await settled(service)
+  expect(seen[0]?.tools.sort()).toEqual(['browser_click', 'browser_find'])
+  expect(seen[0]?.system).toContain('You are a browser worker.')
+  expect(seen[0]?.system).toContain('you have no tool to message it')
+  expect((await service.list('parent'))[0]).toMatchObject({ profile: 'browser', lastOutput: 'found it' })
+  const refused = await root.get('tools').execute('shell', {}, { agentId: child.id })
+  expect(refused.ok).toBe(false)
+  expect(refused.error?.message).toMatch(/shell is not one of this subagent's tools/)
+  expect((await root.get('tools').execute('browser_find', {}, { agentId: child.id })).ok).toBe(true)
+  // In code mode run_code is the only door; each call inside it is guarded by name.
+  expect(profileAllows({ tools: ['browser_*'] }, 'run_code')).toBe(true)
+
+  // A run without that profile grants the child nothing and will not resume it.
+  await service.dispose()
+  const nextRoot = new Context()
+  await nextRoot.plugin(tools)
+  await nextRoot.plugin(agents)
+  const nextParent = await registryOf(nextRoot).resume({ id: 'parent', file: join(cwd, 'parent.jsonl'), llm: parentLlm, manualStreaming: true })
+  cleanup.push(() => nextParent.dispose())
+  const bare = new LocalSubagentService(nextRoot, { cwd, llm: parentLlm })
+  cleanup.push(() => bare.dispose())
+  await expect(bare.send('parent', child.id, 'go on')).rejects.toThrow(/needs profile browser, which this run does not offer/)
 })

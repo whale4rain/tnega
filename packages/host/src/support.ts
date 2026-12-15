@@ -5,13 +5,14 @@ import { llmAuthOptions } from '@tnega/auth-chatgpt'
 import type { LLMAdapter } from '@tnega/agent'
 import { availableModels, effectiveApiKey, effectiveLlmConfig, readSystemConfig, type EffectiveLlmConfig, type SystemConfig } from '@tnega/config'
 import { Context, type Plugin } from '@tnega/core'
-import { createLlmAdapter, modelCapabilities, openaiCompatAdapter } from '@tnega/llm'
+import { createLlmAdapter, DEFAULT_DEEPSEEK_MODEL, isDeepSeekApi, lookupModel, modelCapabilities, openaiCompatAdapter } from '@tnega/llm'
 import { PERMISSION_NOTICE_NAME, pendingPermission, type ModelSelection } from '@tnega/run-settings'
 import type { HotPluginHost, PluginWorkshop } from '@tnega/plugin-host'
 import type { PermissionMode } from '@tnega/approval-host'
 import { SessionLog, isModelAttachment, type ModelAttachment, type ModelMessage } from '@tnega/session'
 import type { SessionStore } from '@tnega/session-store'
-import { toolBrowser } from '@tnega/tool-browser'
+import { BROWSER_WORKER_PROFILE, toolBrowser } from '@tnega/tool-browser'
+import type { LocalSubagentProfile } from '@tnega/subagent-local'
 import { sessionSearchSqlite, type SqliteSessionIndex } from '@tnega/session-search-sqlite'
 import { toolSessionSearch } from '@tnega/tool-session-search'
 import { defaultWorkspace } from '@tnega/home'
@@ -79,8 +80,26 @@ export function computerSpec(
       ...(vision ? { vision } : {}),
       ...(config.computerDriverPath ? { driverPath: config.computerDriverPath } : {}),
       ...(config.computerMaxScreenshots !== undefined ? { maxScreenshots: config.computerMaxScreenshots } : {}),
+      ...(config.computerMarks ? { marks: true } : {}),
       ...(config.computerApproval ? { approval: config.computerApproval } : {}),
       ...(config.computerApps ? { apps: config.computerApps } : {}),
+    },
+  }
+}
+
+/** The browser worker profile for subagents, when this run has a browser. */
+export function browserWorkerProfiles(
+  browser: PlaywrightBrowserHost | undefined,
+  effective: EffectiveLlmConfig,
+  apiKey: string,
+): Record<string, LocalSubagentProfile> {
+  if (!browser) return {}
+  const route = browserWorkerRoute(effective)
+  return {
+    browser: {
+      ...BROWSER_WORKER_PROFILE,
+      llm: adapterFromConfig(route, apiKey),
+      ...(route.contextWindow !== undefined ? { contextWindow: route.contextWindow } : {}),
     },
   }
 }
@@ -117,6 +136,22 @@ export function adapterFromConfig(
   if (effective.temperature !== undefined) options.temperature = effective.temperature
   if (effective.reasoningEffort) options.reasoningEffort = effective.reasoningEffort
   return createLlmAdapter({ ...options, ...llmAuthOptions(effective) })
+}
+
+/**
+ * The route a browser worker runs on: DeepSeek's cheap Flash model when the
+ * run is on DeepSeek's own OpenAI-style API, else the run's own route. Its
+ * pages stay in its own context, so a smaller model is enough to find and report.
+ */
+export function browserWorkerRoute(effective: EffectiveLlmConfig): EffectiveLlmConfig {
+  // Only DeepSeek's own OpenAI-style route is known to serve Flash under this name.
+  if (!isDeepSeekApi(effective.baseUrl) || effective.protocol === 'anthropic' || effective.model === DEFAULT_DEEPSEEK_MODEL) return effective
+  const flash = lookupModel(DEFAULT_DEEPSEEK_MODEL)
+  // Flash's own window and vision, not the main model's.
+  const route: EffectiveLlmConfig = { ...effective, model: DEFAULT_DEEPSEEK_MODEL, vision: modelCapabilities(DEFAULT_DEEPSEEK_MODEL, 'openai').vision }
+  if (flash?.contextWindow !== undefined) route.contextWindow = flash.contextWindow
+  else delete route.contextWindow
+  return route
 }
 
 export function searchApiKey(effective: EffectiveLlmConfig, modelApiKey: string): string | undefined {

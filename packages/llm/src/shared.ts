@@ -22,15 +22,16 @@ export function combineSignal(
  * rest of the route (base URL, credentials, retries) stays owned by the
  * adapter's configuration.
  */
-export function withCallOverrides<T extends { maxTokens?: number; reasoning?: 'off' }>(
+export function withCallOverrides<T extends { maxTokens?: number; reasoning?: 'off'; maxToolImages?: number }>(
   config: T,
-  options: { maxTokens?: number; reasoning?: 'off' },
+  options: { maxTokens?: number; reasoning?: 'off'; maxToolImages?: number },
 ): T {
-  if (options.maxTokens === undefined && options.reasoning === undefined) return config
+  if (options.maxTokens === undefined && options.reasoning === undefined && options.maxToolImages === undefined) return config
   return {
     ...config,
     ...(options.maxTokens !== undefined ? { maxTokens: options.maxTokens } : {}),
     ...(options.reasoning !== undefined ? { reasoning: options.reasoning } : {}),
+    ...(options.maxToolImages !== undefined ? { maxToolImages: options.maxToolImages } : {}),
   }
 }
 
@@ -219,26 +220,36 @@ export function imageDataUrl(attachment: ModelAttachment): string {
 
 /**
  * Wire policy for images: keep the newest `maxImages` (none for a text-only
- * model) and replace the rest with a short note in the message text. This
- * shapes the request only; the Session keeps every attachment.
+ * model) and replace the rest with a short note in the message text. Images
+ * in tool results also count against `maxToolImages` when it is set, so a
+ * tool that takes many screenshots can keep few without dropping the images a
+ * person sent. This shapes the request only; the Session keeps every attachment.
  */
 export function prepareImages(
   messages: readonly ModelMessage[],
-  config: { model?: string; vision?: boolean; maxImages?: number },
+  config: { model?: string; vision?: boolean; maxImages?: number; maxToolImages?: number },
 ): ModelMessage[] {
   if (!messages.some(message => message.attachments?.length)) return [...messages]
   const vision = config.vision ?? supportsVision(config.model ?? '')
   let budget = vision ? Math.max(0, config.maxImages ?? DEFAULT_MAX_IMAGES) : 0
+  let toolBudget = config.maxToolImages === undefined ? Number.POSITIVE_INFINITY : Math.max(0, config.maxToolImages)
   const result = [...messages]
   for (let index = result.length - 1; index >= 0; index -= 1) {
     const message = result[index]!
     const attachments = message.attachments
     if (!attachments?.length) continue
-    const kept = budget > 0 ? attachments.slice(-budget) : []
+    const fromTool = message.role === 'tool'
+    const room = fromTool ? Math.min(budget, toolBudget) : budget
+    const kept = room > 0 ? attachments.slice(-room) : []
     budget -= kept.length
+    if (fromTool) toolBudget -= kept.length
     const omitted = attachments.length - kept.length
     if (!omitted) continue
-    const reason = vision ? 'older images are dropped to bound context' : 'this model does not accept images'
+    const reason = !vision
+      ? 'this model does not accept images'
+      : fromTool && budget > 0
+        ? 'older tool images are dropped to bound context'
+        : 'older images are dropped to bound context'
     const note = `[${omitted} image${omitted === 1 ? '' : 's'} omitted: ${reason}]`
     const next: ModelMessage = { ...message, content: message.content ? `${message.content}
 ${note}` : note }

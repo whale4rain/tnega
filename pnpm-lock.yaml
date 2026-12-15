@@ -645,6 +645,8 @@ importers:
         specifier: workspace:*
         version: link:../../web-kit
 
+  packages/computer/computer-image: {}
+
   packages/computer/computer-tiers:
     dependencies:
       '@tnega/computer':
@@ -656,9 +658,15 @@ importers:
 
   packages/computer/tool-computer:
     dependencies:
+      '@tnega/agent':
+        specifier: workspace:*
+        version: link:../../agent
       '@tnega/computer':
         specifier: workspace:*
         version: link:../computer
+      '@tnega/computer-image':
+        specifier: workspace:*
+        version: link:../computer-image
       '@tnega/core':
         specifier: workspace:*
         version: link:../../core
