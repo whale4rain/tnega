@@ -486,6 +486,8 @@ export function ProjectView({
           </div>)}
         </header>
 
+        {/* The work surface (docs/design/app.md, "Frame"): white and rounded on the warm frame, under the title bar. */}
+        <div className="work-surface">
         <div className="conv-scroll" ref={scroller} onScroll={() => {
           const el = scroller.current
           if (el) pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
@@ -548,6 +550,7 @@ export function ProjectView({
               autoFocusKey={replyTarget?.id ?? projectId}
             />
           </div>
+        </div>
         </div>
       </main>
       {panelSlot && panel && createPortal(panel, panelSlot)}

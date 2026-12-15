@@ -16,6 +16,7 @@ import './styles/tokens.css'
 import './styles/app.css'
 import './styles/project.css'
 import './styles/workbench.css'
+import './styles/frame.css'
 import './styles/phone.css'
 
 // Phones: the visible height and the keyboard, for styles/phone.css (lib/viewport.ts).

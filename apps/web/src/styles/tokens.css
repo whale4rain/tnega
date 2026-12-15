@@ -63,7 +63,7 @@
    * tightens or loosens together. The header matches the desktop title bar
    * (TITLE_BAR_HEIGHT), so the native window controls sit inside it.
    */
-  --header-h: 32px;
+  --header-h: 40px;
   /* Umbrella: the gap between the window ground and the panels floating on it. */
   --panel-gap: 12px;
   --toolbar-h: 28px;
@@ -91,7 +91,14 @@
   --nav-row-h: 34px;
   --nav-icon: 16px;
 
-  --sidebar-width: 264px;
+  --sidebar-width: 248px;
+  /* The frame (docs/design/app.md, "Frame"): one 40px title bar across the window, the warm frame
+     around the work surfaces, 8px between them, and 30px rows everywhere in the chrome. */
+  --titlebar-h: 40px;
+  --frame-gap: 8px;
+  --side-row-h: 30px;
+  --radius-surface: 12px;
+  --radius-row: 7px;
   --reading-width: 780px;
   /* The Workbench opens about as wide as the conversation it sits beside, until it is dragged. */
   --workbench-default: clamp(320px, 40vw, 760px);
@@ -159,6 +166,9 @@
   --warn-soft: #f9eedb;
   --danger: #bd3f3a;
   --danger-soft: #f9e5e4;
+  /* "Needs you" (docs/design/app.md): the only colour that asks for the person. Dots, the Home count, approvals. */
+  --attention: #b4410e;
+  --attention-soft: #f6ebe4;
 
   --code-bg: #f1f4f7;
   --code-border: #e0e5eb;
@@ -253,6 +263,8 @@
   --warn-soft: rgba(236, 188, 107, 0.13);
   --danger: #f28b82;
   --danger-soft: rgba(242, 139, 130, 0.13);
+  --attention: #e2834f;
+  --attention-soft: rgba(226, 131, 79, 0.14);
 
   --code-bg: #12161e;
   --code-border: #2a3240;
@@ -727,6 +739,92 @@
   --syntax-string: #84d4a2;
   --syntax-number: #eec070;
   --syntax-comment: #9d9da1;
+  --syntax-function: #a9c7e8;
+  --syntax-type: #f5a3c4;
+  --syntax-property: #80d0e8;
+}
+
+/* Paper (the 2026-12 interface design, docs/design/app.md): warm frame, white work surfaces, ink for the one
+   thing to press, and rust (--attention) only for "needs you". Dark is the same paper at night. */
+[data-palette="paper"][data-theme="light"] {
+  --bg: #f3f1ec;
+  --bg-sidebar: #f3f1ec;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-sunken: #f7f5f1;
+  --surface-hover: rgba(27, 27, 25, 0.05);
+  --surface-active: rgba(27, 27, 25, 0.085);
+  --border: #e4e0d8;
+  --border-strong: #cfcac0;
+  --border-focus: #1b1b19;
+
+  --text: #1b1b19;
+  --text-2: #57554f;
+  --text-3: #686660;
+  --text-inverse: #fbfaf8;
+
+  --accent: #1b1b19;
+  --accent-hover: #33322e;
+  --accent-soft: #ece9e3;
+  --accent-text: #1b1b19;
+
+  --success: #2f6b3f;
+  --success-soft: #e3eee5;
+  --warn: #85540c;
+  --warn-soft: #f4ead8;
+  --danger: #a3271f;
+  --danger-soft: #f6e1de;
+
+  --code-bg: #f7f5f1;
+  --code-border: #e6e3dc;
+  --selection: rgba(180, 65, 14, 0.14);
+
+  --syntax-keyword: #7f3470;
+  --syntax-string: #2f6b3f;
+  --syntax-number: #85540c;
+  --syntax-comment: #686660;
+  --syntax-function: #285480;
+  --syntax-type: #8c2a53;
+  --syntax-property: #13566e;
+}
+
+[data-palette="paper"][data-theme="dark"] {
+  --bg: #151412;
+  --bg-sidebar: #151412;
+  --surface: #1d1c19;
+  --surface-raised: #252420;
+  --surface-sunken: #191816;
+  --surface-hover: rgba(236, 233, 226, 0.055);
+  --surface-active: rgba(236, 233, 226, 0.09);
+  --border: #34322d;
+  --border-strong: #45433d;
+  --border-focus: #ece9e2;
+
+  --text: #ece9e2;
+  --text-2: #b3afa6;
+  --text-3: #99958c;
+  --text-inverse: #151412;
+
+  --accent: #ece9e2;
+  --accent-hover: #ffffff;
+  --accent-soft: rgba(236, 233, 226, 0.09);
+  --accent-text: #ece9e2;
+
+  --success: #8cc79a;
+  --success-soft: rgba(140, 199, 154, 0.12);
+  --warn: #e8bd72;
+  --warn-soft: rgba(232, 189, 114, 0.12);
+  --danger: #f08a7e;
+  --danger-soft: rgba(240, 138, 126, 0.12);
+
+  --code-bg: #191816;
+  --code-border: #2e2d29;
+  --selection: rgba(226, 131, 79, 0.22);
+
+  --syntax-keyword: #d6a8e8;
+  --syntax-string: #8cc79a;
+  --syntax-number: #e8bd72;
+  --syntax-comment: #99958c;
   --syntax-function: #a9c7e8;
   --syntax-type: #f5a3c4;
   --syntax-property: #80d0e8;

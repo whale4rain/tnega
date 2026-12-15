@@ -6032,19 +6032,19 @@ input[type="radio"]:focus-visible {
 }
 
 .desktop-chrome .dialog-scrim {
-  padding-top: calc(env(titlebar-area-height, 32px) + 8px);
+  padding-top: calc(env(titlebar-area-height, 40px) + 8px);
 }
 
 .desktop-chrome .dialog {
-  max-height: calc(100vh - env(titlebar-area-height, 32px) - 28px);
+  max-height: calc(100vh - env(titlebar-area-height, 40px) - 28px);
 }
 
 .desktop-chrome .image-viewer {
-  padding-top: calc(env(titlebar-area-height, 32px) + 16px);
+  padding-top: calc(env(titlebar-area-height, 40px) + 16px);
 }
 
 .desktop-chrome .image-viewer-close {
-  top: calc(env(titlebar-area-height, 32px) + 8px);
+  top: calc(env(titlebar-area-height, 40px) + 8px);
 }
 
 .desktop-chrome .sidebar-top button,

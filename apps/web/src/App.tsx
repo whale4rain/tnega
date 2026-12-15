@@ -3,14 +3,17 @@ import { Conversation } from './components/Conversation'
 import type { RunSettings } from './components/Composer'
 import { NewProjectDialog } from './components/project/NewProjectDialog'
 import { ProjectView } from './components/project/ProjectView'
-import { ProjectsPage } from './components/ProjectsPage'
+import { FolderPicker, HomeLists } from './components/Home'
+import { SearchWindow } from './components/SearchWindow'
 import { SettingsDialog, type SettingsSection } from './components/SettingsDialog'
-import { Sidebar, type PickedSession } from './components/Sidebar'
+import { Sidebar, type PickedSession, type SidebarView } from './components/Sidebar'
+import { useWorkLists } from './lib/work-lists'
+import { allWork, sessionKind, type WorkItem } from './lib/work-items'
 import { Workbench, WORKBENCH_MIN_WIDTH, type WorkbenchProject } from './components/workbench/Workbench'
 import { enterProject, openDoc, openSideChat, openTool, persisted, restore, toggle, type WorkbenchState } from './lib/workbench'
 import { useChangeCount } from './lib/hooks'
 import { desktopBrowser } from './lib/desktop-browser'
-import { browserAvailable, navigateBrowser } from './lib/browser-live'
+import { browserAvailable, insertIntoComposer, navigateBrowser } from './lib/browser-live'
 import { fileOpenKind, fileUrl } from './lib/file-open'
 import { FileActionsContext, type FileActions } from './components/FileMenu'
 import { SHEET_QUERY } from './components/Menu'
@@ -32,6 +35,8 @@ import type { AgentType, ApprovalMode, ConfigSnapshot, Permission, SessionSummar
 import { confirmDialog, noticeDialog } from './lib/dialogs'
 
 type Mode = 'sessions' | 'projects'
+
+const NO_WORKSPACES: string[] = []
 
 interface ProjectRoute {
   id?: string
@@ -84,8 +89,8 @@ export function App() {
   const [projectsFor, setProjectsFor] = useState<string | undefined>()
   const [selectedId, setSelectedId] = useState<string | undefined>(sessionFromHash)
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 860)
-  // Bumped by Ctrl+K to put the focus in the sidebar's search.
-  const [searchFocus, setSearchFocus] = useState(0)
+  // The search window (Ctrl+K, or the search button atop the sidebar).
+  const [searching, setSearching] = useState(false)
   const [dialog, setDialog] = useState<'settings' | 'workspace' | undefined>()
   const [settingsSection, setSettingsSection] = useState<SettingsSection>()
   // The Workbench: files, changes, terminal and browser, plus documents opened from the conversation.
@@ -309,6 +314,21 @@ export function App() {
     return () => clearInterval(timer)
   }, [workspace, refreshProjects, refreshSessions])
 
+  // Every folder's sessions and projects, for the sidebar, Home and search.
+  const work = useWorkLists({
+    workspaces: workspaces ?? NO_WORKSPACES,
+    workspace: workspace || undefined,
+    sessions,
+    projects,
+    ready: sessionsFor === workspace && projectsFor === workspace && !sessionsLoading && !projectsLoading,
+    onRefreshCurrent: () => { refreshSessions(); refreshProjects() },
+  })
+  const workItems = useMemo(() => allWork(work.lists), [work.lists])
+  const inProject = mode === 'projects' && Boolean(projectRoute.id)
+  const sidebarView: SidebarView = inProject && projectRoute.id
+    ? { kind: 'project', path: workspace, id: projectRoute.id, threadId: projectRoute.threadId }
+    : selectedId ? { kind: 'session', path: workspace, id: selectedId } : { kind: 'home' }
+
   // A project screen puts its own tabs (Board, Library, Routines, threads) at the
   // front of the same Workbench a session uses, and renders them into a slot.
   const [projectSlot, setProjectSlot] = useState<HTMLDivElement | null>(null)
@@ -325,6 +345,11 @@ export function App() {
   // Both side panels stay mounted once shown, so folding them slides instead of rebuilding their content.
   // The open session, which the temporary chat offers to read.
   const openSessionSummary = mode === 'sessions' && selectedId ? sessions.find(session => session.id === selectedId) : undefined
+  // Opening a task shows its kind of work in the sidebar, so the task is in the list beside it.
+  const openSessionKind = openSessionSummary && sessionKind(openSessionSummary)
+  useEffect(() => {
+    if (openSessionKind) setAgentType(openSessionKind)
+  }, [selectedId, openSessionKind, setAgentType])
   const openSessionTitle = openSessionSummary?.title
   const openSession = useMemo(() => (selectedId && openSessionTitle !== undefined ? { id: selectedId, title: openSessionTitle } : undefined), [selectedId, openSessionTitle])
   // On a phone the sidebar and the Workbench are sheets: Back folds them (lib/back-layers.ts).
@@ -362,6 +387,13 @@ export function App() {
     if (window.innerWidth <= 860) setSidebarOpen(false)
   }, [setMode])
 
+  /** Opens a task or a project thread from Home or search, in its own folder. */
+  const openItem = useCallback((item: WorkItem) => {
+    if (item.path !== workspace) setWorkspace(item.path)
+    if (item.project) openProject(item.project.id, item.threadId)
+    else select(item.sessionId)
+  }, [workspace, setWorkspace, openProject, select])
+
   useEffect(() => {
     const onHash = () => {
       const project = projectFromHash()
@@ -369,6 +401,7 @@ export function App() {
         setMode('projects')
         setProjectRoute(project)
       } else {
+        setMode('sessions')
         setSelectedId(sessionFromHash())
       }
     }
@@ -383,32 +416,25 @@ export function App() {
       const mod = event.ctrlKey || event.metaKey
       if (mod && event.shiftKey && event.key.toLowerCase() === 'o') {
         event.preventDefault()
-        if (mode === 'projects') setNewProject(true)
-        else {
-          // A new session starts in the default folder, like the sidebar's New session button.
-          if (defaultWorkspace) setWorkspace(defaultWorkspace)
-          select(undefined)
-        }
+        select(undefined)
       } else if (mod && !event.shiftKey && event.key.toLowerCase() === 'b') {
         event.preventDefault()
         setSidebarOpen(open => !open)
       } else if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k') {
         event.preventDefault()
-        setSidebarOpen(true)
-        setSearchFocus(count => count + 1)
+        setSearching(true)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [select, mode, defaultWorkspace, setWorkspace])
+  }, [select])
 
   // --- actions ---------------------------------------------------------------
 
   const chooseWorkspace = (path: string) => {
     if (path === workspace) return
     setWorkspace(path)
-    if (mode === 'projects') openProject(undefined)
-    else select(undefined)
+    select(undefined)
   }
 
   const removeWorkspace = async (path: string) => {
@@ -507,7 +533,7 @@ export function App() {
       await projectApi.remove(path, project.id)
       if (path !== workspace) return true
       setProjects(list => list.filter(item => item.id !== project.id))
-      if (mode === 'projects' && projectRoute.id === project.id) openProject(undefined)
+      if (mode === 'projects' && projectRoute.id === project.id) select(undefined)
       return true
     } catch (reason) {
       void noticeDialog('Something went wrong', errorText(reason))
@@ -549,41 +575,31 @@ export function App() {
       <Sidebar
         open={sidebarOpen}
         updates={updates}
-        workspaces={workspaces}
-        defaultWorkspace={defaultWorkspace}
+        lists={work.lists}
         workspace={workspace || undefined}
-        onAddWorkspace={() => setDialog('workspace')}
-        onRemoveWorkspace={path => void removeWorkspace(path)}
-        sessions={sessions}
-        sessionsLoading={sessionsLoading}
-        selectedId={selectedId}
+        kind={agentType}
+        onKindChange={setAgentType}
+        view={sidebarView}
+        onHome={() => select(undefined)}
+        onNewTask={() => select(undefined)}
+        onSearch={() => setSearching(true)}
         onSelectSession={(path, id) => { enterWorkspace(path); select(id) }}
-        onNewSession={path => { enterWorkspace(path); select(undefined) }}
+        onSelectProject={(path, id, threadId) => { enterWorkspace(path); openProject(id, threadId) }}
+        onNewProject={() => setNewProject(true)}
         onForkSession={(path, id) => void forkSession(path, id)}
         onDeleteSession={deleteSession}
         onDeleteSessions={deleteSessions}
-        onRefresh={() => { refreshSessions(); refreshProjects(); reloadSources() }}
-        focusSearch={searchFocus}
+        onArchiveProject={archiveProject}
+        onDeleteProject={deleteProject}
+        onRefresh={() => { work.refresh(); reloadSources() }}
         onOpenSettings={() => setDialog('settings')}
-        theme={theme}
-        onThemeChange={setTheme}
         onCollapse={() => setSidebarOpen(false)}
         sources={sources}
         onOpenServers={() => { setSettingsSection('servers'); setDialog('settings') }}
-        mode={mode}
-        projects={projects}
-        projectsLoading={projectsLoading}
-        listsReady={sessionsFor === workspace && projectsFor === workspace}
-        onArchiveProject={archiveProject}
-        onDeleteProject={deleteProject}
-        selectedProjectId={projectRoute.id}
-        onSelectProject={(path, id) => { enterWorkspace(path); openProject(id) }}
-        onNewProject={path => { enterWorkspace(path); setNewProject(true) }}
-        onOpenProjects={() => openProject(undefined)}
       />
 
       <HostContext.Provider value={viewHost}>
-      {workspace && mode === 'projects' && (projectRoute.id
+      {workspace && inProject && (projectRoute.id
         ? (
           <ProjectView
             key={projectRoute.id}
@@ -595,7 +611,7 @@ export function App() {
             onOpenThread={threadId => openProject(projectRoute.id, threadId)}
             onDeleted={() => {
               setProjects(list => list.filter(p => p.id !== projectRoute.id))
-              openProject(undefined)
+              select(undefined)
             }}
             onChanged={refreshProjects}
             sidebarOpen={sidebarOpen}
@@ -607,22 +623,9 @@ export function App() {
             titleSlot={titleSlot}
           />
         )
-        : (
-          <ProjectsPage
-            workspaces={workspaces}
-            workspace={workspace}
-            projects={projects}
-            onOpen={(path, id) => { enterWorkspace(path); openProject(id) }}
-            onNewProject={() => setNewProject(true)}
-            header={!sidebarOpen && (
-              <button type="button" className="text-button header-word" onClick={() => setSidebarOpen(true)} aria-label="Show sidebar" title="Show sidebar (Ctrl+B)">
-                Sidebar
-              </button>
-            )}
-          />
-        ))}
+        : null)}
 
-      {mode === 'projects' && workspace ? null : workspace
+      {inProject && workspace ? null : workspace
         ? (
           <Conversation
             onConfigSaved={setViewConfig}
@@ -640,8 +643,22 @@ export function App() {
               setSessions(list => list.filter(s => s.id !== id))
               select(undefined)
             }}
-            recentSessions={sessions}
-            onOpenSession={select}
+            home={
+              <>
+                <div className="home-where">
+                  <FolderPicker
+                    workspace={workspace}
+                    workspaces={workspaces}
+                    defaultWorkspace={defaultWorkspace}
+                    sources={sources}
+                    onChoose={chooseWorkspace}
+                    onAdd={() => setDialog('workspace')}
+                    onRemove={path => void removeWorkspace(path)}
+                  />
+                </div>
+                <HomeLists items={workItems} onOpen={openItem} />
+              </>
+            }
             onOpenSettings={() => setDialog('settings')}
             onOpenSubagent={(id, label) => setWorkbench(current => openDoc(current, { kind: 'subagent', id, label }))}
             onOpenFile={path => setWorkbench(current => openDoc(current, { kind: 'preview', path }))}
@@ -704,6 +721,18 @@ export function App() {
       )}
       </HostContext.Provider>
       <UpdatingOverlay updates={updates} />
+      {searching && (
+        <SearchWindow
+          lists={work.lists}
+          onClose={() => setSearching(false)}
+          onOpen={openItem}
+          onNewTask={text => {
+            select(undefined)
+            // The new task's composer mounts with this render; the words go in once it is there.
+            setTimeout(() => insertIntoComposer({ text }), 0)
+          }}
+        />
+      )}
       {dialog === 'settings' &&<SettingsDialog config={config} workspace={workspace} sessionId={mode === 'sessions' ? selectedId : undefined} updates={updates} theme={theme} onThemeChange={setTheme} display={display} onDisplayChange={setDisplay} onClose={() => { setDialog(undefined); setSettingsSection(undefined) }} onSaved={setConfig} initialSection={settingsSection} onServersChanged={reloadSources} {...(source && onServer ? { serverName: source.server.label } : {})} onOpenSession={session => {
         setDialog(undefined)
         if (session.kind === 'thread' && session.projectId) openProject(session.projectId, session.threadId)
