@@ -121,6 +121,16 @@ export function rejectMemorySecrets(text: string): void {
   if (looksLikeSecret(text)) throw new MemoryError('this looks like a credential; memory never stores secrets', 'MEMORY_INVALID')
 }
 
+/**
+ * The body a writer means: text below frontmatter the provider owns (a block
+ * with a `description:`) is the body; a body that only starts with a
+ * Markdown rule (`---`) is kept whole.
+ */
+export function memoryBodyOf(text: string): string {
+  const parsed = parseMemoryFile(text)
+  return parsed.body !== text && parsed.description ? parsed.body : text
+}
+
 /** The text a provider stores for a topic file: frontmatter it owns, then the body. */
 export function formatMemoryFile(topic: MemoryTopic): string {
   const lines = ['---', `description: ${topic.description}`]
@@ -252,18 +262,27 @@ function opString(value: object, key: string): string | undefined {
  * Unknown or malformed operations are dropped, never guessed at.
  */
 export function parseMemoryOps(reply: string): MemoryOp[] {
+  return readMemoryOps(reply) ?? []
+}
+
+/**
+ * The operations in a reply, or `undefined` when the reply is not a whole
+ * JSON object with an `ops` list (cut off, or prose), so a caller can tell a
+ * failed reply from `{"ops": []}`.
+ */
+export function readMemoryOps(reply: string): MemoryOp[] | undefined {
   const text = reply.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/, '$1').trim()
   const start = text.indexOf('{')
   const end = text.lastIndexOf('}')
-  if (start < 0 || end <= start) return []
+  if (start < 0 || end <= start) return undefined
   let parsed: unknown
   try {
     parsed = JSON.parse(text.slice(start, end + 1))
   } catch {
-    return []
+    return undefined
   }
   const list: unknown = typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'ops') : undefined
-  if (!Array.isArray(list)) return []
+  if (!Array.isArray(list)) return undefined
   const ops: MemoryOp[] = []
   for (const item of list.slice(0, MAX_MEMORY_OPS)) {
     if (typeof item !== 'object' || item === null) continue
@@ -305,14 +324,19 @@ export async function applyMemoryOps(memory: MemoryService, scope: MemoryScope, 
       if (op.op === 'write') {
         await memory.writeFile(scope, op.path, { description: op.description, body: op.content }, { author, unverified: !op.statedByUser })
       } else if (op.op === 'edit') {
-        await memory.editFile(scope, op.path, op.oldText, op.newText, { author, ...(op.statedByUser ? {} : { unverified: true }) })
-        // A wider description, so the index still says when to read the file.
-        const edited = op.description && op.path.replace(/^\/+/, '') !== MEMORY_CORE ? await memory.readFile(scope, op.path) : undefined
-        if (op.description && edited !== undefined) {
-          const topic = parseMemoryFile(edited)
-          if (topic.description !== op.description) {
-            await memory.writeFile(scope, op.path, { description: op.description, body: topic.body }, { author, unverified: topic.unverified === true })
-          }
+        const path = normalizeMemoryPath(op.path)
+        if (!op.description || path === MEMORY_CORE) {
+          await memory.editFile(scope, path, op.oldText, op.newText, { author, ...(op.statedByUser ? {} : { unverified: true }) })
+        } else {
+          // A wider description comes with the edit as one write, so the
+          // index still says when to read the file and nothing lands half.
+          const current = await memory.readFile(scope, path)
+          if (current === undefined) throw new MemoryError(`${path} does not exist`, 'MEMORY_NOT_FOUND')
+          const topic = parseMemoryFile(current)
+          const count = op.oldText ? topic.body.split(op.oldText).length - 1 : 0
+          if (count !== 1) throw new MemoryError(`the text to replace occurs ${count} times in ${path}; it must occur once`, 'MEMORY_INVALID')
+          const body = topic.body.replace(op.oldText, () => op.newText)
+          await memory.writeFile(scope, path, { description: op.description, body }, { author, unverified: op.statedByUser ? topic.unverified === true : true })
         }
       } else {
         await memory.deleteFile(scope, op.path, { author })

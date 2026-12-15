@@ -9,7 +9,10 @@ import { effectsPg } from '@tnega/effects-pg'
 import { sessionStoreJsonl } from '@tnega/session-store-jsonl'
 import { LOCAL_ACCOUNT_ID, ownedLocalWorkspaces, sessionStorePg } from '@tnega/session-store-pg'
 import type { IncomingMessage } from 'node:http'
+import { realpathSync } from 'node:fs'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
+import type { MemoryFolder } from '@tnega/memory'
+import { openPgMemory } from '@tnega/memory-pg'
 import type { NodeSpec } from './nodes.js'
 import { SecretVault } from '@tnega/secrets-local'
 import { openPgRememberedSecrets, parseMasterKey } from '@tnega/secrets-pg'
@@ -41,6 +44,43 @@ export function memberLoginOf(membersRoot: string, path: string): string | undef
   const rel = relative(resolve(membersRoot), resolve(path))
   if (!rel || rel.startsWith('..') || isAbsolute(rel)) return undefined
   return rel.split(sep)[0] || undefined
+}
+
+function canonical(path: string): string {
+  try {
+    return realpathSync.native(path)
+  } catch {
+    return resolve(path)
+  }
+}
+
+/** Server members' user memory: each member's own rows next to the state. */
+export interface MemberUserMemory {
+  /** The user memory of the member whose folder holds `workspace`; the owner's folders have none. */
+  forWorkspace(workspace: string): MemoryFolder | undefined
+  /** The user memory of one member, by login. */
+  forLogin(login: string): MemoryFolder
+  close(): Promise<void>
+}
+
+/**
+ * Member user memory for a server with sign-in and state on Postgres, else
+ * `undefined` (the tnega home serves the one person who runs the host). Paths
+ * are compared after resolving links, as the sign-in guard does, so a link in
+ * front of a member's folder cannot send their memory to the shared home.
+ */
+export function openMemberUserMemory(state: StateCapabilitySpec, membersRoot: string | undefined): MemberUserMemory | undefined {
+  if (!membersRoot || state.sessions.kind !== 'postgres') return undefined
+  const memory = openPgMemory({ url: state.sessions.url })
+  const forLogin = (login: string): MemoryFolder => memory.folder(`member:${login}`)
+  return {
+    forWorkspace: workspace => {
+      const login = memberLoginOf(canonical(membersRoot), canonical(workspace)) ?? memberLoginOf(membersRoot, workspace)
+      return login ? forLogin(login) : undefined
+    },
+    forLogin,
+    close: () => memory.close(),
+  }
 }
 
 /**

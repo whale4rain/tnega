@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { LLMAdapter } from '@tnega/agent'
 import { workspaceStateDir } from '@tnega/home'
-import { applyMemoryOps, MEMORY_OPS_FORMAT, memorySnapshot, parseMemoryOps, type MemoryService } from '@tnega/memory'
+import { applyMemoryOps, MEMORY_OPS_FORMAT, memorySnapshot, readMemoryOps, type MemoryService } from '@tnega/memory'
 import { SessionNotFoundError, type SessionEvent } from '@tnega/session'
 import type { SessionStore, SessionSummary } from '@tnega/session-store'
 
@@ -245,8 +245,9 @@ export async function dreamWorkspace(options: DreamOptions): Promise<DreamOutcom
     return finish({ status: 'failed', sessions: pending.length, reason: error instanceof Error ? error.message : 'dream request failed' })
   }
   if (!reply) return finish({ status: 'failed', sessions: pending.length, reason: 'empty reply' })
-  if (!/"ops"\s*:/.test(reply)) return finish({ status: 'failed', sessions: pending.length, reason: 'reply is not memory operations' })
-  const ops = parseMemoryOps(reply)
+  // A reply cut off or not in the format changes nothing and keeps the queue and the ledger.
+  const ops = readMemoryOps(reply)
+  if (!ops) return finish({ status: 'failed', sessions: pending.length, reason: 'reply is not memory operations' })
   const outcome = await applyMemoryOps(options.memory, 'project', ops, 'dream')
   // Candidates were weighed whether or not they were kept.
   await options.memory.clearCandidates('project', candidates.map(candidate => candidate.id))

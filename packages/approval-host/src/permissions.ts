@@ -51,9 +51,11 @@ const ALWAYS_ALLOWED = new Set([
   'tool_search',
 ])
 
-/** Whether a `memory` call changes a memory file rather than reads one. */
+const MEMORY_READS: ReadonlySet<unknown> = new Set(['list', 'read', 'search'])
+
+/** Whether a `memory` call may change something: anything but a known read. */
 function memoryActionWrites(input: Record<string, unknown>): boolean {
-  return input.command === 'write' || input.command === 'edit' || input.command === 'delete'
+  return !MEMORY_READS.has(input.command)
 }
 
 /** Whether a `skill` call writes (creates or installs) rather than reads. */
@@ -260,6 +262,9 @@ export function permissionGuard(
     if (request.name === 'skill' && !skillActionWrites(input)) return undefined
     // Memory: reading is always fine; writing its own folder is the workspace-write tier.
     if (request.name === 'memory' && !memoryActionWrites(input)) return undefined
+    // A Project's shared records are not the workspace: like `write_memory`,
+    // any thread may record a shared fact, read-only ones included.
+    if (request.name === 'memory' && input.scope === 'project') return undefined
     if (effective === 'workspace-write' && request.name === 'memory') return undefined
     if (ALWAYS_ALLOWED.has(request.name) && scoped
       && !(request.name === 'http_get' && unrestricted)) return undefined

@@ -93,7 +93,10 @@ export const memoryRoutes = {
             opened = await options.openMemory(workspace, req)
             sendJson(res, 200, await handle(opened.memory, url, req))
           } catch (error) {
-            sendError(res, statusOf(error), errorMessage(error))
+            const status = statusOf(error)
+            // A failure inside the store is logged here, not described to the caller.
+            if (status >= 500) console.warn('[memory-routes]', error)
+            sendError(res, status, status >= 500 ? 'memory is not available right now' : errorMessage(error))
           } finally {
             await opened?.dispose()
           }

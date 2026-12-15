@@ -7,6 +7,7 @@ import {
   MAX_MEMORY_FILES,
   MEMORY_CORE,
   MemoryError,
+  memoryBodyOf,
   normalizeMemoryDescription,
   normalizeMemoryPath,
   parseMemoryFile,
@@ -46,6 +47,11 @@ export async function bootstrapMemoryTables(sql: SqlClient): Promise<void> {
     await tx.query(`select pg_advisory_xact_lock(7104553571)`)
     for (const statement of TABLES) await tx.query(statement)
   })
+}
+
+/** An ISO time as `history` gives it; anything else names no change. */
+function validTime(at: unknown): at is string {
+  return typeof at === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/.test(at) && Number.isFinite(Date.parse(at))
 }
 
 function hash(value: string | null): string | null {
@@ -100,7 +106,9 @@ export function pgMemoryFolder(sql: SqlClient, owner: string, options: PgMemoryO
     next: (before: string | undefined, q: SqlQueryable) => Promise<{ text: string | null; op: MemoryHistoryEntry['op'] } | undefined>,
   ): Promise<void> => {
     await sql.transaction(async q => {
-      await q.query(`select pg_advisory_xact_lock(hashtext($1))`, [`memory:${owner}:${path}`])
+      // One owner's changes go one at a time: the file cap, the change times
+      // and the pruning all read across the owner's rows.
+      await q.query(`select pg_advisory_xact_lock(hashtext($1))`, [`memory:${owner}`])
       const before = await readRow(q, path)
       const decided = await next(before, q)
       if (!decided) return
@@ -150,7 +158,7 @@ export function pgMemoryFolder(sql: SqlClient, owner: string, options: PgMemoryO
 
   const topicText = (topic: { description?: string; body: string }, unverified: boolean): string => {
     const description = normalizeMemoryDescription(topic.description)
-    const body = parseMemoryFile(topic.body).body
+    const body = memoryBodyOf(topic.body)
     if (!body.trim()) throw new MemoryError('memory content is empty; delete the file instead', 'MEMORY_INVALID')
     rejectMemorySecrets(`${description}\n${body}`)
     const result = formatMemoryFile({ description, body, updated: today(), ...(unverified ? { unverified: true } : {}) })
@@ -183,7 +191,10 @@ export function pgMemoryFolder(sql: SqlClient, owner: string, options: PgMemoryO
     },
 
     async readFile(path: string): Promise<string | undefined> {
-      return readRow(sql, normalizeMemoryPath(path))
+      const normalized = normalizeMemoryPath(path)
+      const body = await readRow(sql, normalized)
+      // The core always exists, empty until written, as in a folder on disk.
+      return body ?? (normalized === MEMORY_CORE ? '' : undefined)
     },
 
     async writeFile(path: string, topic: { description?: string; body: string }, write: MemoryWriteOptions): Promise<void> {
@@ -249,6 +260,7 @@ export function pgMemoryFolder(sql: SqlClient, owner: string, options: PgMemoryO
 
     async previousVersion(path: string, at: string): Promise<string | null | undefined> {
       const normalized = normalizeMemoryPath(path)
+      if (!validTime(at)) return undefined
       const { rows } = await sql.query(
         `select previous, previous_kept, previous_missing from memory_change
          where owner = $1 and path = $2 and at = $3::timestamptz order by id desc limit 1`,
@@ -282,23 +294,43 @@ export interface PgMemory {
 }
 
 /**
- * Open memory on Postgres: `openPgMemory({ url: process.env.DATABASE_URL })`.
- * `close` ends a pool it opened.
+ * Memory on Postgres: `openPgMemory({ url: process.env.DATABASE_URL })`. The
+ * pool opens, and the tables are made, at the first query, so a host that
+ * fails to start before using memory leaves nothing open. `close` ends a pool
+ * it opened.
  */
-export async function openPgMemory(config: { url?: string; sql?: SqlClient; bootstrap?: boolean } & PgMemoryOptions): Promise<PgMemory> {
-  const pool = config.sql ? undefined : new pg.Pool({ connectionString: config.url, max: 4 })
-  pool?.on('error', error => console.warn(`[memory-pg] lost an idle Postgres connection: ${error.message}`))
-  const sql = config.sql ?? (pool ? poolClient(pool) : undefined)
-  if (!sql) throw new TypeError('memory-pg needs a url or a sql client')
-  try {
-    if (config.bootstrap !== false) await bootstrapMemoryTables(sql)
-  } catch (error) {
-    await pool?.end()
-    throw error
+export function openPgMemory(config: { url?: string; sql?: SqlClient; bootstrap?: boolean } & PgMemoryOptions): PgMemory {
+  if (!config.sql && !config.url) throw new TypeError('memory-pg needs a url or a sql client')
+  let pool: pg.Pool | undefined
+  let ready: Promise<SqlClient> | undefined
+  const open = (): Promise<SqlClient> => {
+    ready ??= (async () => {
+      let sql = config.sql
+      if (!sql) {
+        pool = new pg.Pool({ connectionString: config.url, max: 4 })
+        pool.on('error', error => console.warn(`[memory-pg] lost an idle Postgres connection: ${error.message}`))
+        sql = poolClient(pool)
+      }
+      if (config.bootstrap !== false) await bootstrapMemoryTables(sql)
+      return sql
+    })().catch(error => {
+      ready = undefined
+      throw error
+    })
+    return ready
+  }
+  const lazy: SqlClient = {
+    query: async (text, params) => (await open()).query(text, params),
+    transaction: async work => (await open()).transaction(work),
   }
   return {
-    folder: owner => pgMemoryFolder(sql, owner, config),
-    close: async () => { await pool?.end() },
+    folder: owner => pgMemoryFolder(lazy, owner, config),
+    close: async () => {
+      const opened = pool
+      pool = undefined
+      ready = undefined
+      await opened?.end()
+    },
   }
 }
 

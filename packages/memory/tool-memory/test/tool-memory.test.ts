@@ -85,6 +85,9 @@ it('writes user memory only during a turn with an explicit memory request', asyn
     const refused = await registry.execute('memory', save)
     expect(refused.ok).toBe(false)
     expect(await root.memory.list('global')).toEqual([])
+    // A task reminder is not a request to remember.
+    root.emit('agent/turn-start', { input: { text: 'Remember to run pnpm test before you push' }, messages: [], injected: new Map() })
+    expect((await registry.execute('memory', save)).ok).toBe(false)
     root.emit('agent/turn-start', { input: { text: '请记住我喜欢中文回复' }, messages: [], injected: new Map() })
     expect((await registry.execute('memory', save)).ok).toBe(true)
     expect(await root.memory.readFile('global', 'preferences.md')).toContain('- Prefers Chinese')
@@ -227,6 +230,8 @@ it('reads memory candidates from the end of an answer', () => {
   expect(memoryCandidatesIn('Done.\n\nMemory candidates:\n- TokenStore takes a Pool\n* Tests skip without DATABASE_URL\n\nThanks')).toEqual(['TokenStore takes a Pool', 'Tests skip without DATABASE_URL'])
   expect(memoryCandidatesIn('**Memory candidates:** none — the rules are already recorded.')).toEqual([])
   expect(memoryCandidatesIn('Memory candidates: Use pnpm 10')).toEqual(['Use pnpm 10'])
+  expect(memoryCandidatesIn('Done.\n\n## Memory candidates\n- Use pnpm 10')).toEqual(['Use pnpm 10'])
+  expect(memoryCandidatesIn('Memory candidates: Use pnpm 10\n')).toEqual(['Use pnpm 10'])
   expect(memoryCandidatesIn('No section here')).toEqual([])
 })
 

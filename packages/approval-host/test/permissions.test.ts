@@ -301,7 +301,11 @@ it('lets memory reads through and gates memory writes like workspace writes', as
   for (const command of ['write', 'edit', 'delete']) {
     expect(await readonly(request('memory', { command, scope: 'workspace' }))).toMatch(/approval/)
     expect(await writable(request('memory', { command, scope: 'workspace' }))).toBeUndefined()
+    // A Project's shared records are open to every thread, as write_memory was.
+    expect(await readonly(request('memory', { command, scope: 'project' }))).toBeUndefined()
   }
+  // An unknown command is treated as a write.
+  expect(await readonly(request('memory', { command: 'move', scope: 'workspace' }))).toMatch(/approval/)
 })
 
 it('tells the model when nobody answered an approval in time, apart from a refusal', async () => {

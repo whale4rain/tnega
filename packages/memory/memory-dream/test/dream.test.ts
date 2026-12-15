@@ -139,12 +139,17 @@ it('treats a session whose file time runs ahead of the clock as just written', a
 it('keeps the sessions pending when the request fails or the reply is not operations', async () => {
   const { workspace, memory, sessions, ledgerFile } = await setup()
   const id = await session(workspace, 'Prefs', log => log.append('user/message', { content: 'Answer in Chinese.' }).then(() => {}))
-  const llm = model([new Error('rate limited'), 'x'.repeat(5000), core('- Answer in Chinese.')])
+  // The third reply was cut off by the token limit: it names "ops" but is not whole JSON.
+  const llm = model([new Error('rate limited'), 'x'.repeat(5000), '{"ops": [{"op": "write", "path": "a.md", "descr', core('- Answer in Chinese.')])
 
   expect(await dreamWorkspace({ workspace, sessions, memory, llm, ledgerFile, now: later })).toMatchObject({ status: 'failed', reason: 'rate limited' })
   expect((await readDreamLedger(ledgerFile)).sessions[id]).toBeUndefined()
   expect(await dreamWorkspace({ workspace, sessions, memory, llm, ledgerFile, now: later })).toMatchObject({ status: 'failed' })
   expect(await memory.read('project')).toBe('')
+  await memory.addCandidates('project', 'subagent:a', ['Integration tests need DATABASE_URL'])
+  expect(await dreamWorkspace({ workspace, sessions, memory, llm, ledgerFile, now: later })).toMatchObject({ status: 'failed' })
+  expect((await readDreamLedger(ledgerFile)).sessions[id]).toBeUndefined()
+  expect(await memory.candidates('project')).toHaveLength(1)
 
   expect(await dreamWorkspace({ workspace, sessions, memory, llm, ledgerFile, now: later })).toMatchObject({ status: 'updated' })
   expect((await readDreamLedger(ledgerFile)).sessions[id]).toBeDefined()

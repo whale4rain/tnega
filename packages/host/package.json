@@ -27,7 +27,6 @@
     "@tnega/memory": "workspace:*",
     "@tnega/memory-dream": "workspace:*",
     "@tnega/memory-local": "workspace:*",
-    "@tnega/memory-pg": "workspace:*",
     "@tnega/memory-routes": "workspace:*",
     "@tnega/persona": "workspace:*",
     "@tnega/plugin-host": "workspace:*",

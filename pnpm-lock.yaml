@@ -1247,9 +1247,6 @@ importers:
       '@tnega/memory-local':
         specifier: workspace:*
         version: link:../memory/memory-local
-      '@tnega/memory-pg':
-        specifier: workspace:*
-        version: link:../memory/memory-pg
       '@tnega/memory-routes':
         specifier: workspace:*
         version: link:../memory/memory-routes
@@ -2415,6 +2412,9 @@ importers:
       '@tnega/memory-local':
         specifier: workspace:*
         version: link:../memory/memory-local
+      '@tnega/memory-pg':
+        specifier: workspace:*
+        version: link:../memory/memory-pg
       '@tnega/mtls':
         specifier: workspace:*
         version: link:../gateway/mtls

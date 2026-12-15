@@ -4,10 +4,11 @@ import {
   formatMemoryFile,
   MAX_MEMORY_FILE_CHARS,
   MAX_MEMORY_FILES,
+  MEMORY_CORE,
   MemoryError,
+  memoryBodyOf,
   normalizeMemoryDescription,
   normalizeMemoryPath,
-  parseMemoryFile,
   rejectMemorySecrets,
   type MemoryFileInfo,
   type MemoryFolder,
@@ -21,6 +22,7 @@ const FACT_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/
 /** The record id behind a path: `auto-memory+3f2a.md` is `auto-memory:3f2a`. */
 export function memoryFactId(path: string): string {
   const normalized = normalizeMemoryPath(path)
+  if (normalized === MEMORY_CORE) throw new MemoryError(`project memory has no ${MEMORY_CORE}; use a topic file`, 'MEMORY_INVALID')
   const id = normalized.slice(0, -'.md'.length).replaceAll('+', ':')
   if (!FACT_ID.test(id)) {
     throw new MemoryError(`project memory paths are one level deep and use only letters, digits, ".", "_", "-": ${path}`, 'MEMORY_INVALID')
@@ -74,8 +76,17 @@ function hash(text: string | null): string | null {
   return text === null ? null : createHash('sha256').update(text).digest('hex').slice(0, 12)
 }
 
-function iso(record: FactRecord): string {
-  return new Date(record.updatedAt).toISOString()
+/**
+ * Each version of a record with the time that names its change: its update
+ * time, moved a millisecond past the version before when two land in the
+ * same millisecond, so `at` always picks one version.
+ */
+function timeline(versions: readonly FactRecord[]): Array<{ record: FactRecord; at: string }> {
+  let last = -Infinity
+  return [...versions].sort((a, b) => a.version - b.version).map(record => {
+    last = Math.max(record.updatedAt, last + 1)
+    return { record, at: new Date(last).toISOString() }
+  })
 }
 
 function conflict(error: unknown, path: string): never {
@@ -122,20 +133,46 @@ export function blackboardMemoryFolder(board: BlackboardService): MemoryFolder {
   /** Each version of a record as a change, newest first. */
   const changes = (versions: readonly FactRecord[]): Array<{ entry: MemoryHistoryEntry; previous: string | null }> => {
     const out: Array<{ entry: MemoryHistoryEntry; previous: string | null }> = []
-    const ordered = [...versions].sort((a, b) => a.version - b.version)
+    const ordered = timeline(versions)
     for (let index = 0; index < ordered.length; index++) {
-      const record = ordered[index]
-      if (!record) continue
-      const prior = index > 0 ? ordered[index - 1] : undefined
+      const step = ordered[index]
+      if (!step) continue
+      const record = step.record
+      const prior = index > 0 ? ordered[index - 1]?.record : undefined
       const before = prior && !prior.deleted ? fileText(prior) : null
       const after = record.deleted ? null : fileText(record)
       const op: MemoryHistoryEntry['op'] = record.deleted ? 'delete' : before === null ? 'create' : 'write'
       out.push({
-        entry: { at: iso(record), by: record.author, op, path: memoryFactPath(record.id), before: hash(before), after: hash(after), restorable: true },
+        entry: { at: step.at, by: record.author, op, path: memoryFactPath(record.id), before: hash(before), after: hash(after), restorable: true },
         previous: before,
       })
     }
     return out.reverse()
+  }
+
+  /** Write a file's new text as a new version of `record`, the version this change read. */
+  const put = async (path: string, id: string, record: FactRecord | undefined, topic: { description?: string; body: string }, unverified: boolean, author: string): Promise<void> => {
+    if (typeof topic.body !== 'string') throw new MemoryError('memory content must be a string', 'MEMORY_INVALID')
+    const description = normalizeMemoryDescription(topic.description)
+    const body = memoryBodyOf(topic.body).replace(/^\n+/, '').replace(/\s+$/, '')
+    if (!body.trim()) throw new MemoryError('memory content is empty; delete the file instead', 'MEMORY_INVALID')
+    rejectMemorySecrets(`${description}\n${body}`)
+    if (formatMemoryFile({ description, body, updated: day(Date.now()), ...(unverified ? { unverified } : {}) }).length > MAX_MEMORY_FILE_CHARS) {
+      throw new MemoryError(`a memory file is limited to ${MAX_MEMORY_FILE_CHARS} characters; split it`, 'MEMORY_FULL')
+    }
+    const existing = live(record)
+    if (!existing && (await board.list('memory')).length >= MAX_MEMORY_FILES) {
+      throw new MemoryError(`a memory folder holds at most ${MAX_MEMORY_FILES} files; merge or delete some`, 'MEMORY_FULL')
+    }
+    const rest = existing ? dataOf(existing).rest : {}
+    if (!unverified) {
+      // A stated fact is no longer an automatic candidate.
+      delete rest.status
+      delete rest.authority
+    }
+    const before = existing ? dataOf(existing) : undefined
+    if (before && before.text === body && before.description === description && before.unverified === unverified) return
+    await commit(path, id, record, { ...rest, text: body, description, unverified }, author)
   }
 
   const folder: MemoryFolder = {
@@ -162,41 +199,22 @@ export function blackboardMemoryFolder(board: BlackboardService): MemoryFolder {
     },
 
     async writeFile(path: string, topic: { description?: string; body: string }, options: MemoryWriteOptions): Promise<void> {
-      if (typeof topic.body !== 'string') throw new MemoryError('memory content must be a string', 'MEMORY_INVALID')
-      const description = normalizeMemoryDescription(topic.description)
-      const body = parseMemoryFile(topic.body).body.replace(/^\n+/, '').replace(/\s+$/, '')
-      if (!body.trim()) throw new MemoryError('memory content is empty; delete the file instead', 'MEMORY_INVALID')
-      rejectMemorySecrets(`${description}\n${body}`)
-      const unverified = options.unverified === true
-      if (formatMemoryFile({ description, body, updated: day(Date.now()), ...(unverified ? { unverified } : {}) }).length > MAX_MEMORY_FILE_CHARS) {
-        throw new MemoryError(`a memory file is limited to ${MAX_MEMORY_FILE_CHARS} characters; split it`, 'MEMORY_FULL')
-      }
       const { id, record } = await current(path)
-      const existing = live(record)
-      if (!existing && (await board.list('memory')).length >= MAX_MEMORY_FILES) {
-        throw new MemoryError(`a memory folder holds at most ${MAX_MEMORY_FILES} files; merge or delete some`, 'MEMORY_FULL')
-      }
-      const rest = existing ? dataOf(existing).rest : {}
-      if (!unverified) {
-        // A stated fact is no longer an automatic candidate.
-        delete rest.status
-        delete rest.authority
-      }
-      const before = existing ? dataOf(existing) : undefined
-      if (before && before.text === body && before.description === description && before.unverified === unverified) return
-      await commit(path, id, record, { ...rest, text: body, description, unverified }, options.author)
+      await put(path, id, record, topic, options.unverified === true, options.author)
     },
 
     async editFile(path: string, oldText: string, newText: string, options: MemoryWriteOptions): Promise<void> {
       if (typeof oldText !== 'string' || !oldText) throw new MemoryError('the text to replace is empty', 'MEMORY_INVALID')
       if (typeof newText !== 'string') throw new MemoryError('the replacement must be a string', 'MEMORY_INVALID')
-      const existing = live((await current(path)).record)
+      const { id, record } = await current(path)
+      const existing = live(record)
       if (!existing) throw new MemoryError(`${normalizeMemoryPath(path)} does not exist`, 'MEMORY_NOT_FOUND')
       const data = dataOf(existing)
       const count = data.text.split(oldText).length - 1
       if (count !== 1) throw new MemoryError(`the text to replace occurs ${count} times in ${normalizeMemoryPath(path)}; it must occur once`, 'MEMORY_INVALID')
       const body = data.text.replace(oldText, () => newText)
-      await folder.writeFile(path, { description: data.description, body }, { ...options, unverified: options.unverified ?? data.unverified })
+      // Committed against the version read here: a change in between fails.
+      await put(path, id, existing, { description: data.description, body }, options.unverified ?? data.unverified, options.author)
     },
 
     async deleteFile(path: string, options: MemoryWriteOptions): Promise<void> {
@@ -223,12 +241,11 @@ export function blackboardMemoryFolder(board: BlackboardService): MemoryFolder {
 
     async restore(path: string, at: string, options: MemoryWriteOptions): Promise<void> {
       const id = memoryFactId(path)
-      const versions = await board.history('memory', id)
-      const ordered = [...versions].sort((a, b) => a.version - b.version)
-      const index = ordered.findIndex(record => iso(record) === at)
+      const ordered = timeline(await board.history('memory', id))
+      const index = ordered.findIndex(step => step.at === at)
       if (index < 0) throw new MemoryError(`no restorable change of ${normalizeMemoryPath(path)} at ${at}`, 'MEMORY_NOT_FOUND')
-      const prior = index > 0 ? ordered[index - 1] : undefined
-      const latest = ordered[ordered.length - 1]
+      const prior = index > 0 ? ordered[index - 1]?.record : undefined
+      const latest = ordered[ordered.length - 1]?.record
       if (!prior || prior.deleted) {
         if (latest && !latest.deleted) await commit(path, id, latest, undefined, options.author)
         return

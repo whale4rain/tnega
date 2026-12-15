@@ -90,3 +90,37 @@ it('turns a concurrent change into a memory error', async () => {
   vi.spyOn(bb, 'commit').mockRejectedValueOnce(new BlackboardError('stale', 'BLACKBOARD_CONFLICT'))
   await expect(folder.writeFile('plan.md', { description: 'The plan', body: 'Mine.' }, agent)).rejects.toMatchObject({ code: 'MEMORY_INVALID' })
 })
+
+it('commits an edit against the version it read', async () => {
+  const bb = await board()
+  const folder = blackboardMemoryFolder(bb)
+  await folder.writeFile('plan.md', { description: 'The plan', body: 'Ship M3.' }, agent)
+  const original = bb.commit.bind(bb)
+  // Another thread writes between this edit's read and its commit.
+  vi.spyOn(bb, 'commit').mockImplementationOnce(async input => {
+    await original({ kind: 'memory', id: 'plan', data: { text: 'Theirs.', description: 'The plan' }, author: 'other', expectedVersion: 1 })
+    return original(input)
+  })
+  await expect(folder.editFile('plan.md', 'M3', 'M4', agent)).rejects.toMatchObject({ code: 'MEMORY_INVALID' })
+  expect(parseMemoryFile((await folder.readFile('plan.md')) ?? '').body).toContain('Theirs.')
+})
+
+it('names each change apart when versions land in the same millisecond', async () => {
+  const bb = await board()
+  const folder = blackboardMemoryFolder(bb)
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 15, 12))
+  await folder.writeFile('plan.md', { description: 'The plan', body: 'One.' }, agent)
+  await folder.writeFile('plan.md', { description: 'The plan', body: 'Two.' }, agent)
+  const history = await folder.history(10, 'plan.md')
+  expect(new Set(history.map(entry => entry.at)).size).toBe(2)
+  const latest = history[0]
+  if (!latest) throw new Error('no history')
+  await folder.restore('plan.md', latest.at, agent)
+  expect(parseMemoryFile((await folder.readFile('plan.md')) ?? '').body).toContain('One.')
+  vi.restoreAllMocks()
+})
+
+it('has no MEMORY.md', async () => {
+  const folder = blackboardMemoryFolder(await board())
+  await expect(folder.writeFile('MEMORY.md', { description: 'd', body: 'x' }, agent)).rejects.toMatchObject({ code: 'MEMORY_INVALID' })
+})

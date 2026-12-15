@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@tnega/core'
 import { MemoryError, type MemoryFolder } from '@tnega/memory'
 import { memoryLocal } from '../src/index.js'
@@ -190,6 +190,99 @@ describe('user memory kept elsewhere', () => {
       expect(readFileSync(join(cwd, '.tnega', 'MEMORY.md'), 'utf8')).toBe('- Use pnpm\n')
     } finally {
       await ctx.fiber.dispose()
+      await rm(cwd, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('links', () => {
+  // Making links needs a privilege on Windows.
+  it.skipIf(process.platform === 'win32')('refuses memory paths that go through a link, for reading, writing and listing', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'tnega-memory-link-'))
+    const outside = await mkdtemp(join(tmpdir(), 'tnega-memory-outside-'))
+    const ctx = new Context()
+    try {
+      await writeFile(join(outside, 'secret.md'), '---\ndescription: host secret\n---\ntoken\n')
+      await mkdir(join(cwd, '.tnega', 'memory'), { recursive: true })
+      await symlink(join(outside, 'secret.md'), join(cwd, '.tnega', 'memory', 'leak.md'))
+      await symlink(outside, join(cwd, '.tnega', 'memory', 'dir'))
+      await ctx.plugin(memoryLocal, { cwd, globalFile: join(cwd, 'home', 'MEMORY.md') })
+      await expect(ctx.memory.readFile('project', 'leak.md')).rejects.toMatchObject({ code: 'MEMORY_INVALID' })
+      await expect(ctx.memory.writeFile('project', 'leak.md', { description: 'd', body: 'x' }, { author: 'agent' })).rejects.toMatchObject({ code: 'MEMORY_INVALID' })
+      await expect(ctx.memory.writeFile('project', 'dir/new.md', { description: 'd', body: 'x' }, { author: 'agent' })).rejects.toMatchObject({ code: 'MEMORY_INVALID' })
+      await expect(ctx.memory.deleteFile('project', 'leak.md', { author: 'agent' })).rejects.toMatchObject({ code: 'MEMORY_INVALID' })
+      expect(readFileSync(join(outside, 'secret.md'), 'utf8')).toContain('token')
+      // Links never show in the list.
+      expect(await ctx.memory.list('project')).toEqual([])
+      // A linked core is refused too.
+      await symlink(join(outside, 'secret.md'), join(cwd, '.tnega', 'MEMORY.md'))
+      await expect(ctx.memory.read('project')).rejects.toMatchObject({ code: 'MEMORY_INVALID' })
+      await expect(ctx.memory.writeProject('- x')).rejects.toMatchObject({ code: 'MEMORY_INVALID' })
+    } finally {
+      await ctx.fiber.dispose()
+      await rm(cwd, { recursive: true, force: true })
+      await rm(outside, { recursive: true, force: true })
+    }
+  })
+
+  it.skipIf(process.platform === 'win32')('refuses a linked .tnega folder', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'tnega-memory-link-'))
+    const outside = await mkdtemp(join(tmpdir(), 'tnega-memory-outside-'))
+    const ctx = new Context()
+    try {
+      await symlink(outside, join(cwd, '.tnega'))
+      await ctx.plugin(memoryLocal, { cwd, globalFile: join(cwd, 'home', 'MEMORY.md') })
+      await expect(ctx.memory.writeFile('project', 'a.md', { description: 'd', body: 'x' }, { author: 'agent' })).rejects.toMatchObject({ code: 'MEMORY_INVALID' })
+      await expect(ctx.memory.list('project')).rejects.toMatchObject({ code: 'MEMORY_INVALID' })
+    } finally {
+      await ctx.fiber.dispose()
+      await rm(cwd, { recursive: true, force: true })
+      await rm(outside, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('edits at the same time', () => {
+  it('keeps both of two edits made together, and a body that starts with a rule', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'tnega-memory-race-'))
+    const ctx = new Context()
+    try {
+      await ctx.plugin(memoryLocal, { cwd, globalFile: join(cwd, 'home', 'MEMORY.md') })
+      await ctx.memory.writeFile('project', 'notes.md', { description: 'Notes', body: '- one\n- two' }, { author: 'agent' })
+      await Promise.all([
+        ctx.memory.editFile('project', 'notes.md', '- one', '- ONE', { author: 'agent' }),
+        ctx.memory.editFile('project', 'notes.md', '- two', '- TWO', { author: 'dream' }),
+      ])
+      const text = await ctx.memory.readFile('project', 'notes.md')
+      expect(text).toContain('- ONE')
+      expect(text).toContain('- TWO')
+      await ctx.memory.writeFile('project', 'ruled.md', { description: 'Ruled', body: '---\nA section\n---\nMore' }, { author: 'agent' })
+      expect(await ctx.memory.readFile('project', 'ruled.md')).toContain('---\nA section\n---\nMore')
+    } finally {
+      await ctx.fiber.dispose()
+      await rm(cwd, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('change times', () => {
+  it('names each change apart across providers writing in one millisecond', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'tnega-memory-at-'))
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.UTC(2026, 11, 15, 12))
+    const first = new Context()
+    const second = new Context()
+    try {
+      await first.plugin(memoryLocal, { cwd, globalFile: join(cwd, 'home', 'MEMORY.md') })
+      await second.plugin(memoryLocal, { cwd, globalFile: join(cwd, 'home', 'MEMORY.md') })
+      await first.memory.writeFile('project', 'a.md', { description: 'A', body: 'One.' }, { author: 'agent' })
+      await second.memory.writeFile('project', 'a.md', { description: 'A', body: 'Two.' }, { author: 'user' })
+      const history = await first.memory.history('project', 10, 'a.md')
+      expect(new Set(history.map(entry => entry.at)).size).toBe(2)
+    } finally {
+      vi.useRealTimers()
+      await first.fiber.dispose()
+      await second.fiber.dispose()
       await rm(cwd, { recursive: true, force: true })
     }
   })

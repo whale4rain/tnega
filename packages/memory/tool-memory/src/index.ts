@@ -51,8 +51,8 @@ export async function consolidateProjectMemory(
  * answer, one per bullet. "None" yields nothing.
  */
 export function memoryCandidatesIn(output: string): string[] {
-  const match = /(?:^|\n)\s*\**memory candidates\**\s*:?\**\s*(?:\n|$)([\s\S]*)$/i.exec(output)
-    ?? /(?:^|\n)\s*\**memory candidates\**\s*:\**\s*(.+)$/i.exec(output)
+  const match = /(?:^|\n)\s*(?:#{1,6}\s*)?\**memory candidates\**\s*:?\**[ \t]*(?:\n|$)([\s\S]*)$/i.exec(output)
+    ?? /(?:^|\n)\s*(?:#{1,6}\s*)?\**memory candidates\**\s*:\**[ \t]*([^\n]+)\s*$/i.exec(output)
   if (!match) return []
   const lines: string[] = []
   for (const raw of match[1]!.split('\n')) {
@@ -71,7 +71,7 @@ function userRequestedMemory(event: AgentTurnStartEvent): boolean {
   const lastUser = [...messages].reverse().find(message => message.role === 'user')
   if (lastUser?.name?.startsWith('agent:')) return false
   const text = event.input.text ?? lastUser?.content ?? ''
-  return /(?:记住|记下来|记住我的|保存.{0,8}(?:记忆|偏好)|别忘了|remember (?:that|my|this|i|we|to)|save (?:this|my|that) (?:to |in )?memory|don't forget)/i.test(text)
+  return /(?:记住|记下来|记住我的|保存.{0,8}(?:记忆|偏好)|别忘了|remember (?:that|my|this|i|we)\b|save (?:this|my|that) (?:to |in )?memory\b|don't forget\b)/i.test(text)
 }
 
 /** Index lines per scope in the frame; past this the most recently updated files are shown. */
@@ -167,7 +167,13 @@ export const toolMemory = {
       const id = event.agentId ?? ''
       if (!id || !isChild(id)) return
       const found = memoryCandidatesIn(event.result.output)
-      if (found.length) await memory.addCandidates('project', `subagent:${id}`, found)
+      if (!found.length) return
+      // The run has finished: a queue that cannot be written must not fail it.
+      try {
+        await memory.addCandidates('project', `subagent:${id}`, found)
+      } catch (error) {
+        console.warn(`[memory] could not queue memory candidates from ${id}: ${error instanceof Error ? error.message : String(error)}`)
+      }
     })
 
     if (config.writeTool === false) return
@@ -214,11 +220,14 @@ export const toolMemory = {
           }
         }
         const path = field(input, 'path') ?? ''
-        const author = { author: 'agent' }
+        // On the Project's shared records, the thread is the author.
+        const author = { author: scope === 'shared' && agentId ? agentId : 'agent' }
+        const hasCore = scope !== 'shared'
         switch (command) {
           case 'list': {
             const files = await memory.list(scope)
             const lines = files.map(file => `${file.path}: ${file.description || '(no description)'}${file.updated ? ` (updated ${file.updated})` : ''}${file.unverified ? ' (unverified)' : ''}`)
+            if (!hasCore) return lines.length ? lines.join('\n') : 'No files yet.'
             return lines.length ? `${MEMORY_CORE} (core)\n${lines.join('\n')}` : `${MEMORY_CORE} (core) only; no topic files yet.`
           }
           case 'read': {
@@ -229,7 +238,7 @@ export const toolMemory = {
           case 'search': {
             const query = (field(input, 'query') ?? '').trim().toLowerCase()
             if (!query) throw new TypeError('search needs a query')
-            const paths = [MEMORY_CORE, ...(await memory.list(scope)).map(file => file.path)]
+            const paths = [...(hasCore ? [MEMORY_CORE] : []), ...(await memory.list(scope)).map(file => file.path)]
             const hits: string[] = []
             for (const file of paths) {
               const content = await memory.readFile(scope, file)

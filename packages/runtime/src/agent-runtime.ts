@@ -89,7 +89,7 @@ export async function createAgentRuntime(
       sessionId: sessionKey(merged.sessionFile),
       tools: merged.toolPolicy ?? {},
       builtin: builtinConfig,
-      memory: true,
+      memory: merged.userMemory ? { user: merged.userMemory } : true,
       summary: true,
       ...(merged.office !== undefined ? { office: merged.office } : {}),
       ...(merged.secrets ? { secrets: merged.secrets } : {}),

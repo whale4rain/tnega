@@ -139,6 +139,7 @@ export async function handleRun(
       sandboxNetwork: sandboxNetworkFrom(context.configFile),
       office: agentType === 'work' ? true : 'auto',
       ...(context.secrets ? { secrets: { vault: context.secrets, sessionId: id } } : {}),
+      ...userMemoryOf(context, workspace),
       ...computerSpec(config, route.vision),
       // The web and desktop clients render sent files and agent UI.
       reply: true,
