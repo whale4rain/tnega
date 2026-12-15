@@ -1,0 +1,2564 @@
+[
+ {
+  "task": "export",
+  "label": "event",
+  "model": "deepseek-flash",
+  "think": true,
+  "effort": "low",
+  "arm": "event",
+  "speak": null,
+  "steps": 5,
+  "secs": 14.5,
+  "afterSpeech": 14.5,
+  "speechSecs": 0,
+  "startWork": 0,
+  "hit": 13824,
+  "miss": 959,
+  "out": 344,
+  "reasoningChars": 287,
+  "toolChars": 549,
+  "toolMs": 10129,
+  "modelMs": 4345,
+  "streamTail": 64,
+  "early": 0,
+  "blocked": 0,
+  "costUsd": 0.000392,
+  "ok": true,
+  "answer": "I started the export on http://127.0.0.1:37939/export and waited for it to complete (\"Export finished. Download code: EX",
+  "timeline": [
+   {
+    "at": 0,
+    "first": 831,
+    "answerStart": 831,
+    "end": 963,
+    "ready": [
+     948
+    ],
+    "calls": [
+     "browser_navigate"
+    ],
+    "tools": [
+     2891
+    ]
+   },
+   {
+    "at": 3854,
+    "first": 722,
+    "answerStart": 803,
+    "end": 894,
+    "ready": [
+     871
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     248
+    ]
+   },
+   {
+    "at": 4996,
+    "first": 427,
+    "answerStart": 566,
+    "end": 644,
+    "ready": [
+     631
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     6990
+    ]
+   },
+   {
+    "at": 12630,
+    "first": 600,
+    "answerStart": 600,
+    "end": 646,
+    "ready": [],
+    "calls": [],
+    "tools": []
+   },
+   {
+    "at": 13276,
+    "first": 801,
+    "answerStart": 1042,
+    "end": 1198,
+    "ready": [
+     1185
+    ],
+    "calls": [
+     "answer"
+    ],
+    "tools": [
+     0
+    ]
+   }
+  ]
+ },
+ {
+  "task": "deploy",
+  "label": "event",
+  "model": "deepseek-flash",
+  "think": true,
+  "effort": "low",
+  "arm": "event",
+  "speak": null,
+  "steps": 9,
+  "secs": 15,
+  "afterSpeech": 15,
+  "speechSecs": 0,
+  "startWork": 0,
+  "hit": 27264,
+  "miss": 1637,
+  "out": 544,
+  "reasoningChars": 254,
+  "toolChars": 1238,
+  "toolMs": 8392,
+  "modelMs": 6650,
+  "streamTail": 142,
+  "early": 0,
+  "blocked": 0,
+  "costUsd": 0.000654,
+  "ok": true,
+  "answer": "Release 2.4 was deployed from http://127.0.0.1:34549/deploy. I clicked Deploy, the build completed, I approved the relea",
+  "timeline": [
+   {
+    "at": 0,
+    "first": 642,
+    "answerStart": 642,
+    "end": 760,
+    "ready": [
+     750
+    ],
+    "calls": [
+     "browser_navigate"
+    ],
+    "tools": [
+     264
+    ]
+   },
+   {
+    "at": 1024,
+    "first": 410,
+    "answerStart": 470,
+    "end": 562,
+    "ready": [
+     545
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     209
+    ]
+   },
+   {
+    "at": 1795,
+    "first": 503,
+    "answerStart": 612,
+    "end": 787,
+    "ready": [
+     786
+    ],
+    "calls": [
+     "browser_wait_for"
+    ],
+    "tools": [
+     3014
+    ]
+   },
+   {
+    "at": 5596,
+    "first": 793,
+    "answerStart": 901,
+    "end": 958,
+    "ready": [
+     934
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     1314
+    ]
+   },
+   {
+    "at": 7868,
+    "first": 538,
+    "answerStart": 538,
+    "end": 626,
+    "ready": [
+     600
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     202
+    ]
+   },
+   {
+    "at": 8697,
+    "first": 638,
+    "answerStart": 638,
+    "end": 689,
+    "ready": [
+     669
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     3382
+    ]
+   },
+   {
+    "at": 12768,
+    "first": 466,
+    "answerStart": 466,
+    "end": 638,
+    "ready": [],
+    "calls": [],
+    "tools": []
+   },
+   {
+    "at": 13406,
+    "first": 480,
+    "answerStart": 733,
+    "end": 766,
+    "ready": [
+     746
+    ],
+    "calls": [
+     "browser_snapshot"
+    ],
+    "tools": [
+     7
+    ]
+   },
+   {
+    "at": 14179,
+    "first": 582,
+    "answerStart": 582,
+    "end": 864,
+    "ready": [
+     840
+    ],
+    "calls": [
+     "answer"
+    ],
+    "tools": [
+     0
+    ]
+   }
+  ]
+ },
+ {
+  "task": "support",
+  "label": "event",
+  "model": "deepseek-flash",
+  "think": true,
+  "effort": "low",
+  "arm": "event",
+  "speak": null,
+  "steps": 10,
+  "secs": 17.1,
+  "afterSpeech": 17.1,
+  "speechSecs": 0,
+  "startWork": 0,
+  "hit": 31616,
+  "miss": 2004,
+  "out": 601,
+  "reasoningChars": 376,
+  "toolChars": 1665,
+  "toolMs": 9640,
+  "modelMs": 7464,
+  "streamTail": 145,
+  "early": 0,
+  "blocked": 0,
+  "costUsd": 0.000756,
+  "ok": true,
+  "answer": "The support bot said: your refund code for order 4796 is RF-8779.",
+  "timeline": [
+   {
+    "at": 0,
+    "first": 602,
+    "answerStart": 679,
+    "end": 751,
+    "ready": [
+     733
+    ],
+    "calls": [
+     "browser_navigate"
+    ],
+    "tools": [
+     244
+    ]
+   },
+   {
+    "at": 995,
+    "first": 698,
+    "answerStart": 895,
+    "end": 1014,
+    "ready": [
+     999
+    ],
+    "calls": [
+     "browser_type"
+    ],
+    "tools": [
+     207
+    ]
+   },
+   {
+    "at": 2216,
+    "first": 397,
+    "answerStart": 589,
+    "end": 615,
+    "ready": [
+     598
+    ],
+    "calls": [
+     "browser_snapshot"
+    ],
+    "tools": [
+     10
+    ]
+   },
+   {
+    "at": 2841,
+    "first": 429,
+    "answerStart": 527,
+    "end": 612,
+    "ready": [
+     593
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     213
+    ]
+   },
+   {
+    "at": 3666,
+    "first": 718,
+    "answerStart": 789,
+    "end": 838,
+    "ready": [
+     825
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     4163
+    ]
+   },
+   {
+    "at": 8667,
+    "first": 409,
+    "answerStart": 507,
+    "end": 624,
+    "ready": [
+     596
+    ],
+    "calls": [
+     "browser_type"
+    ],
+    "tools": [
+     186
+    ]
+   },
+   {
+    "at": 9477,
+    "first": 868,
+    "answerStart": 868,
+    "end": 941,
+    "ready": [
+     930
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     195
+    ]
+   },
+   {
+    "at": 10613,
+    "first": 527,
+    "answerStart": 527,
+    "end": 573,
+    "ready": [
+     560
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     4422
+    ]
+   },
+   {
+    "at": 15608,
+    "first": 582,
+    "answerStart": 644,
+    "end": 710,
+    "ready": [],
+    "calls": [],
+    "tools": []
+   },
+   {
+    "at": 16318,
+    "first": 501,
+    "answerStart": 679,
+    "end": 786,
+    "ready": [
+     775
+    ],
+    "calls": [
+     "answer"
+    ],
+    "tools": [
+     0
+    ]
+   }
+  ]
+ },
+ {
+  "task": "catalog",
+  "label": "event",
+  "model": "deepseek-flash",
+  "think": true,
+  "effort": "low",
+  "arm": "event",
+  "speak": null,
+  "steps": 14,
+  "secs": 29.2,
+  "afterSpeech": 29.2,
+  "speechSecs": 0,
+  "startWork": 0,
+  "hit": 47744,
+  "miss": 2579,
+  "out": 850,
+  "reasoningChars": 585,
+  "toolChars": 2190,
+  "toolMs": 18114,
+  "modelMs": 11118,
+  "streamTail": 180,
+  "early": 0,
+  "blocked": 0,
+  "costUsd": 0.00104,
+  "ok": true,
+  "answer": "The Copper Kettle costs $23.70.",
+  "timeline": [
+   {
+    "at": 0,
+    "first": 539,
+    "answerStart": 539,
+    "end": 604,
+    "ready": [
+     592
+    ],
+    "calls": [
+     "browser_navigate"
+    ],
+    "tools": [
+     269
+    ]
+   },
+   {
+    "at": 873,
+    "first": 465,
+    "answerStart": 465,
+    "end": 599,
+    "ready": [
+     583
+    ],
+    "calls": [
+     "browser_type"
+    ],
+    "tools": [
+     183
+    ]
+   },
+   {
+    "at": 1655,
+    "first": 532,
+    "answerStart": 611,
+    "end": 695,
+    "ready": [
+     670
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     218
+    ]
+   },
+   {
+    "at": 2569,
+    "first": 780,
+    "answerStart": 780,
+    "end": 985,
+    "ready": [
+     985
+    ],
+    "calls": [
+     "browser_wait_for"
+    ],
+    "tools": [
+     15002
+    ]
+   },
+   {
+    "at": 18556,
+    "first": 722,
+    "answerStart": 722,
+    "end": 726,
+    "ready": [
+     722
+    ],
+    "calls": [
+     "browser_snapshot"
+    ],
+    "tools": [
+     9
+    ]
+   },
+   {
+    "at": 19291,
+    "first": 386,
+    "answerStart": 696,
+    "end": 878,
+    "ready": [
+     878
+    ],
+    "calls": [
+     "browser_type"
+    ],
+    "tools": [
+     178
+    ]
+   },
+   {
+    "at": 20347,
+    "first": 522,
+    "answerStart": 522,
+    "end": 736,
+    "ready": [
+     735
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     206
+    ]
+   },
+   {
+    "at": 21289,
+    "first": 573,
+    "answerStart": 573,
+    "end": 587,
+    "ready": [
+     573
+    ],
+    "calls": [
+     "browser_snapshot"
+    ],
+    "tools": [
+     8
+    ]
+   },
+   {
+    "at": 21884,
+    "first": 570,
+    "answerStart": 680,
+    "end": 796,
+    "ready": [
+     765
+    ],
+    "calls": [
+     "browser_wait_for"
+    ],
+    "tools": [
+     1817
+    ]
+   },
+   {
+    "at": 24497,
+    "first": 1303,
+    "answerStart": 1384,
+    "end": 1440,
+    "ready": [
+     1418
+    ],
+    "calls": [
+     "browser_find"
+    ],
+    "tools": [
+     11
+    ]
+   },
+   {
+    "at": 25948,
+    "first": 513,
+    "answerStart": 646,
+    "end": 734,
+    "ready": [
+     721
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     204
+    ]
+   },
+   {
+    "at": 26886,
+    "first": 557,
+    "answerStart": 557,
+    "end": 569,
+    "ready": [
+     557
+    ],
+    "calls": [
+     "browser_snapshot"
+    ],
+    "tools": [
+     9
+    ]
+   },
+   {
+    "at": 27464,
+    "first": 541,
+    "answerStart": 541,
+    "end": 572,
+    "ready": [],
+    "calls": [],
+    "tools": []
+   },
+   {
+    "at": 28036,
+    "first": 861,
+    "answerStart": 1154,
+    "end": 1197,
+    "ready": [
+     1167
+    ],
+    "calls": [
+     "answer"
+    ],
+    "tools": [
+     0
+    ]
+   }
+  ]
+ },
+ {
+  "task": "verify",
+  "label": "event",
+  "model": "deepseek-flash",
+  "think": true,
+  "effort": "low",
+  "arm": "event",
+  "speak": null,
+  "steps": 13,
+  "secs": 13.1,
+  "afterSpeech": 13.1,
+  "speechSecs": 0,
+  "startWork": 0,
+  "hit": 44672,
+  "miss": 2716,
+  "out": 817,
+  "reasoningChars": 1039,
+  "toolChars": 2577,
+  "toolMs": 3501,
+  "modelMs": 9589,
+  "streamTail": 231,
+  "early": 0,
+  "blocked": 0,
+  "costUsd": 0.001032,
+  "ok": true,
+  "answer": "Verified ada@example.com via the emailed code (625098). The reference returned is VR-90911.",
+  "timeline": [
+   {
+    "at": 0,
+    "first": 436,
+    "answerStart": 532,
+    "end": 599,
+    "ready": [
+     587
+    ],
+    "calls": [
+     "browser_navigate"
+    ],
+    "tools": [
+     256
+    ]
+   },
+   {
+    "at": 855,
+    "first": 428,
+    "answerStart": 489,
+    "end": 584,
+    "ready": [
+     565
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     228
+    ]
+   },
+   {
+    "at": 1667,
+    "first": 627,
+    "answerStart": 829,
+    "end": 831,
+    "ready": [
+     829
+    ],
+    "calls": [
+     "browser_snapshot"
+    ],
+    "tools": [
+     8
+    ]
+   },
+   {
+    "at": 2506,
+    "first": 442,
+    "answerStart": 559,
+    "end": 623,
+    "ready": [
+     608
+    ],
+    "calls": [
+     "browser_wait_for"
+    ],
+    "tools": [
+     16
+    ]
+   },
+   {
+    "at": 3145,
+    "first": 565,
+    "answerStart": 565,
+    "end": 575,
+    "ready": [
+     565
+    ],
+    "calls": [
+     "browser_snapshot"
+    ],
+    "tools": [
+     10
+    ]
+   },
+   {
+    "at": 3730,
+    "first": 412,
+    "answerStart": 746,
+    "end": 746,
+    "ready": [
+     746
+    ],
+    "calls": [
+     "browser_network_requests"
+    ],
+    "tools": [
+     0
+    ]
+   },
+   {
+    "at": 4476,
+    "first": 414,
+    "answerStart": 825,
+    "end": 917,
+    "ready": [
+     833,
+     915
+    ],
+    "calls": [
+     "browser_console_messages",
+     "browser_evaluate"
+    ],
+    "tools": [
+     1,
+     3
+    ]
+   },
+   {
+    "at": 5397,
+    "first": 492,
+    "answerStart": 676,
+    "end": 775,
+    "ready": [
+     748
+    ],
+    "calls": [
+     "browser_wait_for"
+    ],
+    "tools": [
+     1807
+    ]
+   },
+   {
+    "at": 7979,
+    "first": 499,
+    "answerStart": 855,
+    "end": 986,
+    "ready": [
+     955
+    ],
+    "calls": [
+     "browser_steps"
+    ],
+    "tools": [
+     375
+    ]
+   },
+   {
+    "at": 9340,
+    "first": 527,
+    "answerStart": 527,
+    "end": 613,
+    "ready": [
+     594
+    ],
+    "calls": [
+     "browser_wait_for"
+    ],
+    "tools": [
+     797
+    ]
+   },
+   {
+    "at": 10750,
+    "first": 520,
+    "answerStart": 660,
+    "end": 703,
+    "ready": [],
+    "calls": [],
+    "tools": []
+   },
+   {
+    "at": 11453,
+    "first": 488,
+    "answerStart": 671,
+    "end": 672,
+    "ready": [],
+    "calls": [],
+    "tools": []
+   },
+   {
+    "at": 12125,
+    "first": 622,
+    "answerStart": 860,
+    "end": 965,
+    "ready": [
+     953
+    ],
+    "calls": [
+     "answer"
+    ],
+    "tools": [
+     0
+    ]
+   }
+  ]
+ },
+ {
+  "task": "export",
+  "label": "event",
+  "model": "deepseek-flash",
+  "think": true,
+  "effort": "low",
+  "arm": "event",
+  "speak": null,
+  "steps": 5,
+  "secs": 11.1,
+  "afterSpeech": 11.1,
+  "speechSecs": 0,
+  "startWork": 0,
+  "hit": 13824,
+  "miss": 968,
+  "out": 306,
+  "reasoningChars": 162,
+  "toolChars": 549,
+  "toolMs": 7200,
+  "modelMs": 3856,
+  "streamTail": 33,
+  "early": 0,
+  "blocked": 0,
+  "costUsd": 0.00037,
+  "ok": true,
+  "answer": "Started the export on http://127.0.0.1:43287/export; it finished and displayed: \"Export finished. Download code: EXP-828",
+  "timeline": [
+   {
+    "at": 0,
+    "first": 590,
+    "answerStart": 590,
+    "end": 735,
+    "ready": [
+     712
+    ],
+    "calls": [
+     "browser_navigate"
+    ],
+    "tools": [
+     260
+    ]
+   },
+   {
+    "at": 995,
+    "first": 463,
+    "answerStart": 539,
+    "end": 737,
+    "ready": [
+     737
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     208
+    ]
+   },
+   {
+    "at": 1940,
+    "first": 736,
+    "answerStart": 736,
+    "end": 813,
+    "ready": [
+     803
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     6732
+    ]
+   },
+   {
+    "at": 9485,
+    "first": 472,
+    "answerStart": 616,
+    "end": 660,
+    "ready": [],
+    "calls": [],
+    "tools": []
+   },
+   {
+    "at": 10145,
+    "first": 398,
+    "answerStart": 534,
+    "end": 911,
+    "ready": [
+     911
+    ],
+    "calls": [
+     "answer"
+    ],
+    "tools": [
+     0
+    ]
+   }
+  ]
+ },
+ {
+  "task": "deploy",
+  "label": "event",
+  "model": "deepseek-flash",
+  "think": true,
+  "effort": "low",
+  "arm": "event",
+  "speak": null,
+  "steps": 9,
+  "secs": 15.3,
+  "afterSpeech": 15.3,
+  "speechSecs": 0,
+  "startWork": 0,
+  "hit": 27392,
+  "miss": 1971,
+  "out": 513,
+  "reasoningChars": 159,
+  "toolChars": 1434,
+  "toolMs": 9002,
+  "modelMs": 6347,
+  "streamTail": 117,
+  "early": 0,
+  "blocked": 0,
+  "costUsd": 0.000686,
+  "ok": true,
+  "answer": "Release 2.4 was deployed from http://127.0.0.1:40149/deploy. After clicking \"Deploy\" it queued and built, then prompted ",
+  "timeline": [
+   {
+    "at": 0,
+    "first": 561,
+    "answerStart": 561,
+    "end": 685,
+    "ready": [
+     661
+    ],
+    "calls": [
+     "browser_navigate"
+    ],
+    "tools": [
+     272
+    ]
+   },
+   {
+    "at": 957,
+    "first": 438,
+    "answerStart": 518,
+    "end": 729,
+    "ready": [
+     729
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     205
+    ]
+   },
+   {
+    "at": 1891,
+    "first": 490,
+    "answerStart": 490,
+    "end": 535,
+    "ready": [
+     522
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     2600
+    ]
+   },
+   {
+    "at": 5026,
+    "first": 556,
+    "answerStart": 556,
+    "end": 609,
+    "ready": [
+     583
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     2343
+    ]
+   },
+   {
+    "at": 7978,
+    "first": 859,
+    "answerStart": 935,
+    "end": 1023,
+    "ready": [
+     1011
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     194
+    ]
+   },
+   {
+    "at": 9195,
+    "first": 578,
+    "answerStart": 578,
+    "end": 627,
+    "ready": [
+     615
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     3380
+    ]
+   },
+   {
+    "at": 13202,
+    "first": 484,
+    "answerStart": 484,
+    "end": 496,
+    "ready": [
+     484
+    ],
+    "calls": [
+     "browser_snapshot"
+    ],
+    "tools": [
+     8
+    ]
+   },
+   {
+    "at": 13706,
+    "first": 538,
+    "answerStart": 624,
+    "end": 750,
+    "ready": [],
+    "calls": [],
+    "tools": []
+   },
+   {
+    "at": 14456,
+    "first": 521,
+    "answerStart": 644,
+    "end": 893,
+    "ready": [
+     875
+    ],
+    "calls": [
+     "answer"
+    ],
+    "tools": [
+     0
+    ]
+   }
+  ]
+ },
+ {
+  "task": "support",
+  "label": "event",
+  "model": "deepseek-flash",
+  "think": true,
+  "effort": "low",
+  "arm": "event",
+  "speak": null,
+  "steps": 12,
+  "secs": 20.8,
+  "afterSpeech": 20.8,
+  "speechSecs": 0,
+  "startWork": 0,
+  "hit": 40192,
+  "miss": 2315,
+  "out": 825,
+  "reasoningChars": 674,
+  "toolChars": 2121,
+  "toolMs": 9662,
+  "modelMs": 11127,
+  "streamTail": 198,
+  "early": 0,
+  "blocked": 0,
+  "costUsd": 0.000963,
+  "ok": true,
+  "answer": "The support bot gave the refund code for order 4096: RF-2776.",
+  "timeline": [
+   {
+    "at": 0,
+    "first": 499,
+    "answerStart": 499,
+    "end": 898,
+    "ready": [
+     898
+    ],
+    "calls": [
+     "browser_navigate"
+    ],
+    "tools": [
+     288
+    ]
+   },
+   {
+    "at": 1186,
+    "first": 815,
+    "answerStart": 919,
+    "end": 1085,
+    "ready": [
+     1085
+    ],
+    "calls": [
+     "browser_type"
+    ],
+    "tools": [
+     186
+    ]
+   },
+   {
+    "at": 2457,
+    "first": 410,
+    "answerStart": 564,
+    "end": 670,
+    "ready": [
+     626
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     211
+    ]
+   },
+   {
+    "at": 3338,
+    "first": 485,
+    "answerStart": 485,
+    "end": 561,
+    "ready": [
+     547
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     276
+    ]
+   },
+   {
+    "at": 4175,
+    "first": 1014,
+    "answerStart": 1132,
+    "end": 1154,
+    "ready": [
+     1141
+    ],
+    "calls": [
+     "browser_snapshot"
+    ],
+    "tools": [
+     9
+    ]
+   },
+   {
+    "at": 5338,
+    "first": 394,
+    "answerStart": 597,
+    "end": 641,
+    "ready": [
+     627
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     3375
+    ]
+   },
+   {
+    "at": 9354,
+    "first": 456,
+    "answerStart": 611,
+    "end": 707,
+    "ready": [
+     705
+    ],
+    "calls": [
+     "browser_type"
+    ],
+    "tools": [
+     180
+    ]
+   },
+   {
+    "at": 10241,
+    "first": 904,
+    "answerStart": 904,
+    "end": 982,
+    "ready": [
+     974
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     208
+    ]
+   },
+   {
+    "at": 11431,
+    "first": 909,
+    "answerStart": 909,
+    "end": 993,
+    "ready": [
+     980
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     4922
+    ]
+   },
+   {
+    "at": 17346,
+    "first": 939,
+    "answerStart": 1212,
+    "end": 1236,
+    "ready": [
+     1223
+    ],
+    "calls": [
+     "browser_snapshot"
+    ],
+    "tools": [
+     7
+    ]
+   },
+   {
+    "at": 18589,
+    "first": 771,
+    "answerStart": 771,
+    "end": 915,
+    "ready": [],
+    "calls": [],
+    "tools": []
+   },
+   {
+    "at": 19504,
+    "first": 1205,
+    "answerStart": 1205,
+    "end": 1285,
+    "ready": [
+     1208
+    ],
+    "calls": [
+     "answer"
+    ],
+    "tools": [
+     0
+    ]
+   }
+  ]
+ },
+ {
+  "task": "catalog",
+  "label": "event",
+  "model": "deepseek-flash",
+  "think": true,
+  "effort": "low",
+  "arm": "event",
+  "speak": null,
+  "steps": 13,
+  "secs": 28.7,
+  "afterSpeech": 28.7,
+  "speechSecs": 0,
+  "startWork": 0,
+  "hit": 43904,
+  "miss": 2662,
+  "out": 963,
+  "reasoningChars": 711,
+  "toolChars": 2040,
+  "toolMs": 18391,
+  "modelMs": 10341,
+  "streamTail": 107,
+  "early": 0,
+  "blocked": 0,
+  "costUsd": 0.001109,
+  "ok": true,
+  "answer": "The Copper Kettle is priced at $29.49.\n\nNote: searching the exact term \"kettles\" returned 0 results on the catalog page,",
+  "timeline": [
+   {
+    "at": 0,
+    "first": 640,
+    "answerStart": 640,
+    "end": 723,
+    "ready": [
+     723
+    ],
+    "calls": [
+     "browser_navigate"
+    ],
+    "tools": [
+     281
+    ]
+   },
+   {
+    "at": 1004,
+    "first": 522,
+    "answerStart": 522,
+    "end": 732,
+    "ready": [
+     732
+    ],
+    "calls": [
+     "browser_type"
+    ],
+    "tools": [
+     184
+    ]
+   },
+   {
+    "at": 1920,
+    "first": 423,
+    "answerStart": 608,
+    "end": 615,
+    "ready": [
+     608
+    ],
+    "calls": [
+     "browser_snapshot"
+    ],
+    "tools": [
+     10
+    ]
+   },
+   {
+    "at": 2545,
+    "first": 583,
+    "answerStart": 583,
+    "end": 681,
+    "ready": [
+     649
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     195
+    ]
+   },
+   {
+    "at": 3421,
+    "first": 561,
+    "answerStart": 561,
+    "end": 784,
+    "ready": [
+     784
+    ],
+    "calls": [
+     "browser_wait_for"
+    ],
+    "tools": [
+     15001
+    ]
+   },
+   {
+    "at": 19206,
+    "first": 658,
+    "answerStart": 658,
+    "end": 670,
+    "ready": [
+     658
+    ],
+    "calls": [
+     "browser_snapshot"
+    ],
+    "tools": [
+     9
+    ]
+   },
+   {
+    "at": 19885,
+    "first": 542,
+    "answerStart": 844,
+    "end": 976,
+    "ready": [
+     963
+    ],
+    "calls": [
+     "browser_type"
+    ],
+    "tools": [
+     188
+    ]
+   },
+   {
+    "at": 21049,
+    "first": 813,
+    "answerStart": 813,
+    "end": 884,
+    "ready": [
+     870
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     186
+    ]
+   },
+   {
+    "at": 22119,
+    "first": 637,
+    "answerStart": 637,
+    "end": 713,
+    "ready": [
+     713
+    ],
+    "calls": [
+     "browser_wait_for"
+    ],
+    "tools": [
+     2316
+    ]
+   },
+   {
+    "at": 25148,
+    "first": 486,
+    "answerStart": 1059,
+    "end": 1063,
+    "ready": [
+     1063
+    ],
+    "calls": [
+     "browser_find"
+    ],
+    "tools": [
+     8
+    ]
+   },
+   {
+    "at": 26219,
+    "first": 559,
+    "answerStart": 559,
+    "end": 604,
+    "ready": [
+     592
+    ],
+    "calls": [
+     "browser_read"
+    ],
+    "tools": [
+     10
+    ]
+   },
+   {
+    "at": 26833,
+    "first": 458,
+    "answerStart": 614,
+    "end": 711,
+    "ready": [
+     697
+    ],
+    "calls": [
+     "browser_evaluate"
+    ],
+    "tools": [
+     3
+    ]
+   },
+   {
+    "at": 27547,
+    "first": 928,
+    "answerStart": 928,
+    "end": 1185,
+    "ready": [
+     1182
+    ],
+    "calls": [
+     "answer"
+    ],
+    "tools": [
+     0
+    ]
+   }
+  ]
+ },
+ {
+  "task": "verify",
+  "label": "event",
+  "model": "deepseek-flash",
+  "think": true,
+  "effort": "low",
+  "arm": "event",
+  "speak": null,
+  "steps": 10,
+  "secs": 14.4,
+  "afterSpeech": 14.4,
+  "speechSecs": 0,
+  "startWork": 0,
+  "hit": 31104,
+  "miss": 2026,
+  "out": 529,
+  "reasoningChars": 129,
+  "toolChars": 1497,
+  "toolMs": 7467,
+  "modelMs": 6952,
+  "streamTail": 139,
+  "early": 0,
+  "blocked": 0,
+  "costUsd": 0.000715,
+  "ok": true,
+  "answer": "Verified ada@example.com with code 170446; the reference is VR-54197.",
+  "timeline": [
+   {
+    "at": 0,
+    "first": 453,
+    "answerStart": 540,
+    "end": 608,
+    "ready": [
+     594
+    ],
+    "calls": [
+     "browser_navigate"
+    ],
+    "tools": [
+     312
+    ]
+   },
+   {
+    "at": 920,
+    "first": 767,
+    "answerStart": 913,
+    "end": 1074,
+    "ready": [
+     1074
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     212
+    ]
+   },
+   {
+    "at": 2206,
+    "first": 508,
+    "answerStart": 508,
+    "end": 601,
+    "ready": [
+     572
+    ],
+    "calls": [
+     "browser_wait_for"
+    ],
+    "tools": [
+     16
+    ]
+   },
+   {
+    "at": 2823,
+    "first": 560,
+    "answerStart": 560,
+    "end": 577,
+    "ready": [
+     561
+    ],
+    "calls": [
+     "browser_snapshot"
+    ],
+    "tools": [
+     8
+    ]
+   },
+   {
+    "at": 3408,
+    "first": 464,
+    "answerStart": 569,
+    "end": 626,
+    "ready": [
+     601
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     4956
+    ]
+   },
+   {
+    "at": 8990,
+    "first": 472,
+    "answerStart": 593,
+    "end": 679,
+    "ready": [
+     664
+    ],
+    "calls": [
+     "browser_type"
+    ],
+    "tools": [
+     175
+    ]
+   },
+   {
+    "at": 9844,
+    "first": 475,
+    "answerStart": 475,
+    "end": 554,
+    "ready": [
+     540
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     206
+    ]
+   },
+   {
+    "at": 10604,
+    "first": 886,
+    "answerStart": 886,
+    "end": 942,
+    "ready": [
+     921
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     1582
+    ]
+   },
+   {
+    "at": 13128,
+    "first": 486,
+    "answerStart": 486,
+    "end": 627,
+    "ready": [],
+    "calls": [],
+    "tools": []
+   },
+   {
+    "at": 13755,
+    "first": 557,
+    "answerStart": 557,
+    "end": 664,
+    "ready": [
+     659
+    ],
+    "calls": [
+     "answer"
+    ],
+    "tools": [
+     0
+    ]
+   }
+  ]
+ },
+ {
+  "task": "export",
+  "label": "event",
+  "model": "deepseek-flash",
+  "think": true,
+  "effort": "low",
+  "arm": "event",
+  "speak": null,
+  "steps": 5,
+  "secs": 11.3,
+  "afterSpeech": 11.3,
+  "speechSecs": 0,
+  "startWork": 0,
+  "hit": 13824,
+  "miss": 916,
+  "out": 262,
+  "reasoningChars": 206,
+  "toolChars": 549,
+  "toolMs": 7743,
+  "modelMs": 3512,
+  "streamTail": 66,
+  "early": 0,
+  "blocked": 0,
+  "costUsd": 0.000336,
+  "ok": true,
+  "answer": "Export finished. Download code: EXP-4111",
+  "timeline": [
+   {
+    "at": 0,
+    "first": 381,
+    "answerStart": 521,
+    "end": 589,
+    "ready": [
+     573
+    ],
+    "calls": [
+     "browser_navigate"
+    ],
+    "tools": [
+     301
+    ]
+   },
+   {
+    "at": 890,
+    "first": 788,
+    "answerStart": 854,
+    "end": 947,
+    "ready": [
+     931
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     205
+    ]
+   },
+   {
+    "at": 2042,
+    "first": 438,
+    "answerStart": 590,
+    "end": 637,
+    "ready": [
+     626
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     7237
+    ]
+   },
+   {
+    "at": 9916,
+    "first": 460,
+    "answerStart": 460,
+    "end": 496,
+    "ready": [],
+    "calls": [],
+    "tools": []
+   },
+   {
+    "at": 10412,
+    "first": 590,
+    "answerStart": 765,
+    "end": 843,
+    "ready": [
+     820
+    ],
+    "calls": [
+     "answer"
+    ],
+    "tools": [
+     0
+    ]
+   }
+  ]
+ },
+ {
+  "task": "deploy",
+  "label": "event",
+  "model": "deepseek-flash",
+  "think": true,
+  "effort": "low",
+  "arm": "event",
+  "speak": null,
+  "steps": 9,
+  "secs": 15.6,
+  "afterSpeech": 15.6,
+  "speechSecs": 0,
+  "startWork": 0,
+  "hit": 27392,
+  "miss": 1563,
+  "out": 461,
+  "reasoningChars": 77,
+  "toolChars": 1259,
+  "toolMs": 9056,
+  "modelMs": 6513,
+  "streamTail": 282,
+  "early": 0,
+  "blocked": 0,
+  "costUsd": 0.000593,
+  "ok": true,
+  "answer": "Deployed release 2.4: clicked Deploy, it went queued → building → \"waiting for approval\", I clicked \"Approve release\", i",
+  "timeline": [
+   {
+    "at": 0,
+    "first": 532,
+    "answerStart": 532,
+    "end": 658,
+    "ready": [
+     646
+    ],
+    "calls": [
+     "browser_navigate"
+    ],
+    "tools": [
+     290
+    ]
+   },
+   {
+    "at": 948,
+    "first": 468,
+    "answerStart": 541,
+    "end": 628,
+    "ready": [
+     608
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     225
+    ]
+   },
+   {
+    "at": 1801,
+    "first": 407,
+    "answerStart": 556,
+    "end": 613,
+    "ready": [
+     588
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     2350
+    ]
+   },
+   {
+    "at": 4764,
+    "first": 492,
+    "answerStart": 492,
+    "end": 534,
+    "ready": [
+     522
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     2602
+    ]
+   },
+   {
+    "at": 7900,
+    "first": 431,
+    "answerStart": 557,
+    "end": 659,
+    "ready": [
+     634
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     208
+    ]
+   },
+   {
+    "at": 8767,
+    "first": 493,
+    "answerStart": 493,
+    "end": 689,
+    "ready": [
+     526
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     3375
+    ]
+   },
+   {
+    "at": 12832,
+    "first": 1432,
+    "answerStart": 1432,
+    "end": 1444,
+    "ready": [
+     1432
+    ],
+    "calls": [
+     "browser_snapshot"
+    ],
+    "tools": [
+     6
+    ]
+   },
+   {
+    "at": 14282,
+    "first": 448,
+    "answerStart": 448,
+    "end": 531,
+    "ready": [],
+    "calls": [],
+    "tools": []
+   },
+   {
+    "at": 14813,
+    "first": 409,
+    "answerStart": 561,
+    "end": 757,
+    "ready": [
+     744
+    ],
+    "calls": [
+     "answer"
+    ],
+    "tools": [
+     0
+    ]
+   }
+  ]
+ },
+ {
+  "task": "support",
+  "label": "event",
+  "model": "deepseek-flash",
+  "think": true,
+  "effort": "low",
+  "arm": "event",
+  "speak": null,
+  "steps": 11,
+  "secs": 14,
+  "afterSpeech": 14,
+  "speechSecs": 0,
+  "startWork": 0,
+  "hit": 35712,
+  "miss": 2213,
+  "out": 698,
+  "reasoningChars": 423,
+  "toolChars": 1577,
+  "toolMs": 6456,
+  "modelMs": 7566,
+  "streamTail": 129,
+  "early": 0,
+  "blocked": 0,
+  "costUsd": 0.000858,
+  "ok": true,
+  "answer": "The support bot's refund code for order 4496 is RF-3720.",
+  "timeline": [
+   {
+    "at": 0,
+    "first": 586,
+    "answerStart": 586,
+    "end": 714,
+    "ready": [
+     702
+    ],
+    "calls": [
+     "browser_navigate"
+    ],
+    "tools": [
+     235
+    ]
+   },
+   {
+    "at": 949,
+    "first": 406,
+    "answerStart": 591,
+    "end": 756,
+    "ready": [
+     741
+    ],
+    "calls": [
+     "browser_type"
+    ],
+    "tools": [
+     192
+    ]
+   },
+   {
+    "at": 1897,
+    "first": 397,
+    "answerStart": 572,
+    "end": 656,
+    "ready": [
+     633
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     200
+    ]
+   },
+   {
+    "at": 2753,
+    "first": 613,
+    "answerStart": 613,
+    "end": 805,
+    "ready": [
+     805
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     280
+    ]
+   },
+   {
+    "at": 3838,
+    "first": 505,
+    "answerStart": 679,
+    "end": 704,
+    "ready": [
+     692
+    ],
+    "calls": [
+     "browser_snapshot"
+    ],
+    "tools": [
+     8
+    ]
+   },
+   {
+    "at": 4550,
+    "first": 384,
+    "answerStart": 500,
+    "end": 575,
+    "ready": [
+     563
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     1821
+    ]
+   },
+   {
+    "at": 6946,
+    "first": 428,
+    "answerStart": 600,
+    "end": 707,
+    "ready": [
+     694
+    ],
+    "calls": [
+     "browser_steps"
+    ],
+    "tools": [
+     347
+    ]
+   },
+   {
+    "at": 8000,
+    "first": 592,
+    "answerStart": 592,
+    "end": 666,
+    "ready": [
+     656
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     3373
+    ]
+   },
+   {
+    "at": 12039,
+    "first": 517,
+    "answerStart": 517,
+    "end": 595,
+    "ready": [],
+    "calls": [],
+    "tools": []
+   },
+   {
+    "at": 12634,
+    "first": 542,
+    "answerStart": 542,
+    "end": 622,
+    "ready": [],
+    "calls": [],
+    "tools": []
+   },
+   {
+    "at": 13256,
+    "first": 492,
+    "answerStart": 671,
+    "end": 766,
+    "ready": [
+     734
+    ],
+    "calls": [
+     "answer"
+    ],
+    "tools": [
+     0
+    ]
+   }
+  ]
+ },
+ {
+  "task": "catalog",
+  "label": "event",
+  "model": "deepseek-flash",
+  "think": true,
+  "effort": "low",
+  "arm": "event",
+  "speak": null,
+  "steps": 13,
+  "secs": 17.2,
+  "afterSpeech": 17.2,
+  "speechSecs": 0,
+  "startWork": 0,
+  "hit": 43136,
+  "miss": 2511,
+  "out": 849,
+  "reasoningChars": 566,
+  "toolChars": 1734,
+  "toolMs": 7292,
+  "modelMs": 9874,
+  "streamTail": 203,
+  "early": 0,
+  "blocked": 0,
+  "costUsd": 0.001015,
+  "ok": true,
+  "answer": "The Copper Kettle costs $35.77.",
+  "timeline": [
+   {
+    "at": 0,
+    "first": 550,
+    "answerStart": 550,
+    "end": 797,
+    "ready": [
+     797
+    ],
+    "calls": [
+     "browser_navigate"
+    ],
+    "tools": [
+     249
+    ]
+   },
+   {
+    "at": 1046,
+    "first": 520,
+    "answerStart": 520,
+    "end": 661,
+    "ready": [
+     637
+    ],
+    "calls": [
+     "browser_type"
+    ],
+    "tools": [
+     186
+    ]
+   },
+   {
+    "at": 1893,
+    "first": 621,
+    "answerStart": 711,
+    "end": 799,
+    "ready": [
+     771
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     227
+    ]
+   },
+   {
+    "at": 2919,
+    "first": 592,
+    "answerStart": 592,
+    "end": 631,
+    "ready": [
+     592
+    ],
+    "calls": [
+     "browser_snapshot"
+    ],
+    "tools": [
+     8
+    ]
+   },
+   {
+    "at": 3558,
+    "first": 423,
+    "answerStart": 546,
+    "end": 622,
+    "ready": [
+     580
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     2853
+    ]
+   },
+   {
+    "at": 7033,
+    "first": 463,
+    "answerStart": 750,
+    "end": 934,
+    "ready": [
+     931
+    ],
+    "calls": [
+     "browser_type"
+    ],
+    "tools": [
+     177
+    ]
+   },
+   {
+    "at": 8144,
+    "first": 536,
+    "answerStart": 536,
+    "end": 613,
+    "ready": [
+     600
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     184
+    ]
+   },
+   {
+    "at": 8941,
+    "first": 537,
+    "answerStart": 537,
+    "end": 578,
+    "ready": [
+     565
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     3387
+    ]
+   },
+   {
+    "at": 12906,
+    "first": 584,
+    "answerStart": 817,
+    "end": 933,
+    "ready": [],
+    "calls": [],
+    "tools": []
+   },
+   {
+    "at": 13839,
+    "first": 494,
+    "answerStart": 718,
+    "end": 776,
+    "ready": [
+     760
+    ],
+    "calls": [
+     "browser_find"
+    ],
+    "tools": [
+     11
+    ]
+   },
+   {
+    "at": 14626,
+    "first": 802,
+    "answerStart": 802,
+    "end": 843,
+    "ready": [
+     833
+    ],
+    "calls": [
+     "browser_read"
+    ],
+    "tools": [
+     6
+    ]
+   },
+   {
+    "at": 15475,
+    "first": 873,
+    "answerStart": 873,
+    "end": 987,
+    "ready": [
+     983
+    ],
+    "calls": [
+     "browser_evaluate"
+    ],
+    "tools": [
+     4
+    ]
+   },
+   {
+    "at": 16466,
+    "first": 514,
+    "answerStart": 640,
+    "end": 700,
+    "ready": [
+     689
+    ],
+    "calls": [
+     "answer"
+    ],
+    "tools": [
+     0
+    ]
+   }
+  ]
+ },
+ {
+  "task": "verify",
+  "label": "event",
+  "model": "deepseek-flash",
+  "think": true,
+  "effort": "low",
+  "arm": "event",
+  "speak": null,
+  "steps": 10,
+  "secs": 18.2,
+  "afterSpeech": 18.2,
+  "speechSecs": 0,
+  "startWork": 0,
+  "hit": 31232,
+  "miss": 2111,
+  "out": 501,
+  "reasoningChars": 147,
+  "toolChars": 1826,
+  "toolMs": 10716,
+  "modelMs": 7468,
+  "streamTail": 141,
+  "early": 0,
+  "blocked": 0,
+  "costUsd": 0.000711,
+  "ok": true,
+  "answer": "Verified ada@example.com with the inbox code 912760. The confirmation reference is VR-81654.",
+  "timeline": [
+   {
+    "at": 0,
+    "first": 735,
+    "answerStart": 848,
+    "end": 922,
+    "ready": [
+     897
+    ],
+    "calls": [
+     "browser_navigate"
+    ],
+    "tools": [
+     238
+    ]
+   },
+   {
+    "at": 1160,
+    "first": 547,
+    "answerStart": 547,
+    "end": 770,
+    "ready": [
+     757
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     211
+    ]
+   },
+   {
+    "at": 2141,
+    "first": 397,
+    "answerStart": 498,
+    "end": 554,
+    "ready": [
+     530
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     8042
+    ]
+   },
+   {
+    "at": 10737,
+    "first": 618,
+    "answerStart": 618,
+    "end": 629,
+    "ready": [
+     618
+    ],
+    "calls": [
+     "browser_snapshot"
+    ],
+    "tools": [
+     8
+    ]
+   },
+   {
+    "at": 11374,
+    "first": 566,
+    "answerStart": 566,
+    "end": 683,
+    "ready": [
+     663
+    ],
+    "calls": [
+     "browser_type"
+    ],
+    "tools": [
+     176
+    ]
+   },
+   {
+    "at": 12233,
+    "first": 493,
+    "answerStart": 493,
+    "end": 574,
+    "ready": [
+     561
+    ],
+    "calls": [
+     "browser_click"
+    ],
+    "tools": [
+     205
+    ]
+   },
+   {
+    "at": 13012,
+    "first": 560,
+    "answerStart": 560,
+    "end": 602,
+    "ready": [
+     591
+    ],
+    "calls": [
+     "browser_watch"
+    ],
+    "tools": [
+     1827
+    ]
+   },
+   {
+    "at": 15441,
+    "first": 1157,
+    "answerStart": 1243,
+    "end": 1254,
+    "ready": [
+     1243
+    ],
+    "calls": [
+     "browser_snapshot"
+    ],
+    "tools": [
+     9
+    ]
+   },
+   {
+    "at": 16704,
+    "first": 598,
+    "answerStart": 598,
+    "end": 713,
+    "ready": [],
+    "calls": [],
+    "tools": []
+   },
+   {
+    "at": 17417,
+    "first": 568,
+    "answerStart": 658,
+    "end": 767,
+    "ready": [
+     754
+    ],
+    "calls": [
+     "answer"
+    ],
+    "tools": [
+     0
+    ]
+   }
+  ]
+ }
+]

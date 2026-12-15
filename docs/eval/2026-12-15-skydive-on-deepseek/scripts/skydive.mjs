@@ -9,7 +9,8 @@
 //              wait starts work when the user stops talking, early lets the
 //              model look (navigate, find, read) while the user still talks
 //
-//   MODEL=deepseek-flash|deepseek-v4-pro   THINK=off turns reasoning off
+//   MODEL=deepseek-flash|deepseek-v4-pro   EFFORT=low|high|max (default low)
+//   THINK=off turns reasoning off
 //   TASKS=async|web|all   ONLY=<task id>
 //
 //   node skydive.b.mjs <label> <reps> <out.json>
@@ -24,6 +25,7 @@ import { startAsyncApp, ASYNC_TASKS } from './asyncapp.mjs'
 const PRICES = { 'deepseek-flash': [0.003, 0.15, 0.6], 'deepseek-v4-pro': [0.022, 0.66, 1.98] }
 const MODEL = process.env.MODEL ?? 'deepseek-flash'
 const THINK = process.env.THINK !== 'off'
+const EFFORT = process.env.EFFORT ?? 'low'
 const ARM = process.env.ARM ?? 'poll'
 const SPEAK = process.env.SPEAK
 const WORDS_PER_SECOND = 2.5
@@ -45,7 +47,7 @@ async function chat(messages, toolDefs) {
       const response = await fetch('https://api.deepseek.com/chat/completions', {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: 'Bearer proxy' },
-        body: JSON.stringify({ model: MODEL, messages, tools: toolDefs, temperature: 0, stream: true, stream_options: { include_usage: true }, ...(THINK ? {} : { thinking: { type: 'disabled' } }) }),
+        body: JSON.stringify({ model: MODEL, messages, tools: toolDefs, temperature: 0, stream: true, stream_options: { include_usage: true }, ...(THINK ? { reasoning_effort: EFFORT } : { thinking: { type: 'disabled' } }) }),
       })
       if (!response.ok) throw new Error(`${response.status} ${(await response.text()).slice(0, 200)}`)
       const msg = { content: '', reasoning: '', calls: [] }
@@ -205,7 +207,7 @@ async function run(task) {
     const cost = (u.hit * price[0] + u.miss * price[1] + u.out * price[2]) / 1e6
     const doneAt = Date.now() - t0
     return {
-      task: task.id, label: process.argv[2], model: MODEL, think: THINK, arm: ARM, speak: SPEAK ?? null,
+      task: task.id, label: process.argv[2], model: MODEL, think: THINK, effort: EFFORT, arm: ARM, speak: SPEAK ?? null,
       steps: steps.length, secs: +(doneAt / 1000).toFixed(1), afterSpeech: +((doneAt - speechMs) / 1000).toFixed(1), speechSecs: +(speechMs / 1000).toFixed(1), startWork,
       ...u, costUsd: +cost.toFixed(6), ok: !!(answer && task.check(answer, app.state)), answer: answer?.slice(0, 120), timeline: steps,
     }
