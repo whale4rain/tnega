@@ -1,3 +1,4 @@
+import { PullRequestCard } from './github/PullRequestCard'
 import { completionObserver, notifyDesktopWaiting } from '../lib/desktop-completion'
 import { Check, ChevronDown, MoreHorizontal, PanelRight, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -77,6 +78,7 @@ export function Conversation({
   onOpenFile,
   onOpenPath,
   onOpenChange,
+  onOpenPullRequest,
   onToggleWorkbench,
   onTemporaryChat,
   onAside,
@@ -104,6 +106,8 @@ export function Conversation({
   onOpenPath?: (path: string) => void
   /** Show one changed file in the Workbench's Changes view. */
   onOpenChange?: (path: string) => void
+  /** Open the side panel's Pull request tab. */
+  onOpenPullRequest?: () => void
   /** Show or hide the Workbench (files, changes, terminal, browser). */
   onToggleWorkbench?: () => void
   /** Opens a temporary chat in the side panel; offered in the header of a new session. */
@@ -1051,6 +1055,9 @@ export function Conversation({
             sky={sky}
           />
           </LinkContext.Provider>
+          {overview?.pullRequest && onOpenPullRequest && (
+            <PullRequestCard workspace={workspace} url={overview.pullRequest} onOpen={onOpenPullRequest} />
+          )}
           {remoteRunning && !streamingHere && (
             <div className="notice notice-info remote-run">
               <span>This session is running elsewhere<span className="status-dots" aria-hidden /> Updates appear automatically.</span>

@@ -175,7 +175,29 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
 - **Settings, Memory** lists every file of a scope, makes a new one, and shows the whole history.
   Undo puts a file back as it was before that change; later changes stay.
 
+## GitHub
+
+A pull request lives in the task that opened it (boards 21-24). The seam is `packages/github/`
+(`ctx.pulls`, the GitHub provider and `/api/pulls` routes); every call uses the person's own key
+(a saved `GITHUB_TOKEN`; on their own machine also `GITHUB_TOKEN` / `GH_TOKEN` or `gh auth token`).
+
+- **Pull request tab** in the side panel, after Changes, only while the task has a pull request
+  (the last GitHub pull request link in its tool output or replies). Header: title, `#N on GitHub`,
+  state word, `head → base` in mono, files and +/-. **Checks**: one row each (check or x mark, name,
+  time); a failing row has Log and "Ask tnega to fix". **Review**: open comments as filled tiles
+  with "Ask tnega to address", Reply and Resolve; resolved ones are one grey line.
+- **Merge box** pinned at the panel foot, a filled tile: rust dot + "Not ready to merge" + grey
+  reasons, or "Ready to merge". Squash and merge (disabled until ready), "Merge when ready" (turns
+  on GitHub's auto-merge and asks tnega to fix checks and comments), Close PR.
+- **Chat card**: one per task, under the transcript: `PR #N · title`, a grey line (checks, open
+  comments), a rust dot when it needs you. It opens the tab.
+- **Home**: "Pull requests · N" above the work lists, with Needs you / Mine / To review / All as a
+  radio group; each row has a rust dot when it needs you and at most one action (Ask tnega to fix,
+  Review, Merge, or a grey "Merge when ready" while it waits). Hidden without a key.
+- "Ask tnega to …" puts the request in the composer for the person to send; tnega never merges,
+  closes, replies or posts a review by itself.
+
 ## Still to come
 
-GitHub support (boards 21-24: the Pull request tab, review mode, Pull requests on Home, merge
-from the phone) is the next step; it adds its section here.
+Review mode for someone else's pull request (draft notes, verdict, Submit review) and the phone's
+merge sheet (boards 22 and 24).

@@ -1,3 +1,4 @@
+import { PullRequestList } from './components/github/PullRequestList'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Conversation } from './components/Conversation'
 import type { RunSettings } from './components/Composer'
@@ -655,6 +656,7 @@ export function App() {
                     onRemove={path => void removeWorkspace(path)}
                   />
                 </div>
+                <PullRequestList workspace={workspace} />
                 <HomeLists items={workItems} onOpen={openItem} />
               </>
             }
@@ -663,6 +665,7 @@ export function App() {
             onOpenFile={path => setWorkbench(current => openDoc(current, { kind: 'preview', path }))}
             onOpenPath={openPath}
             onOpenChange={path => setWorkbench(current => openTool(current, 'changes', path))}
+            onOpenPullRequest={() => setWorkbench(current => openTool(current, 'pull'))}
             {...(browserReady ? { onBrowserActivity: showBrowser } : {})}
             onToggleWorkbench={() => setWorkbench(toggle)}
             onTemporaryChat={() => setWorkbench(current => openSideChat(current))}

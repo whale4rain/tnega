@@ -22,6 +22,9 @@ import { SqliteSessionIndex } from '@tnega/session-search-sqlite'
 import type { MemoryFolder } from '@tnega/memory'
 import { memoryLocal } from '@tnega/memory-local'
 import { memoryRoutes } from '@tnega/memory-routes'
+import { githubPulls } from '@tnega/pulls-github'
+import { pullsRoutes } from '@tnega/pulls-routes'
+import { execFile } from 'node:child_process'
 import { defaultWorkspace } from '@tnega/home'
 import { dedupe } from '@tnega/web-kit'
 import { adapterFromConfig, compactionAdapter, resolveSessionLlm } from './support.js'
@@ -145,6 +148,16 @@ export function runsServerMachine(role: string | undefined, boxes: boolean): boo
 /** A folder's remembered GitHub key, read when needed so a key saved later counts. */
 function githubToken(vault: SecretVault, workspace: string): () => Promise<string | undefined> {
   return async () => (await vault.remembered(workspace))[GITHUB_TOKEN_SECRET]
+}
+
+/** The token `gh` is signed in with on this machine, if it is installed and signed in. */
+function ghAuthToken(): Promise<string | undefined> {
+  return new Promise(done => {
+    execFile('gh', ['auth', 'token'], { timeout: 5_000, windowsHide: true }, (error, stdout) => {
+      const token = String(stdout).trim()
+      done(error || !token ? undefined : token)
+    })
+  })
 }
 
 /**
@@ -498,6 +511,16 @@ export async function startWebServer(
     openMemory: (workspace: string, req: IncomingMessage) => {
       const principal = web.attributes(req).principal
       return openMemory(workspace, memberMemory && principal?.role === 'member' ? memberMemory.forLogin(principal.login) : undefined)
+    },
+  })
+  // Pull requests for the side panel and Home. On a server only the member's own saved key is used;
+  // on a person's machine also their environment's key or their gh login.
+  await root.plugin(githubPulls)
+  await root.plugin(pullsRoutes, {
+    token: async (workspace: string) => {
+      const saved = await githubToken(secretVault.vault, threadCloneOwner(workspace) ?? workspace)().catch(() => undefined)
+      if (saved || options.accounts) return saved
+      return process.env.GITHUB_TOKEN || process.env.GH_TOKEN || ghAuthToken()
     },
   })
   registerApiRoutes(context.web, options.version ? { version: options.version } : {})

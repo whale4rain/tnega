@@ -58,6 +58,13 @@ try {
         await page.getByRole('button', { name: /^Permissions:/ }).click()
         await page.getByRole('option', { name: 'Full access' }).waitFor()
       }],
+      ['pull', '#session-work', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
+        await page.getByRole('tab', { name: 'Pull request' }).click()
+        await page.getByText('Not ready to merge').waitFor()
+      }],
+      ['home-pulls', '', async page => page.getByRole('region', { name: 'Pull requests' }).waitFor()],
       ['memory', '#session-work', async page => {
         await page.locator('.agent-body').first().waitFor()
         if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()

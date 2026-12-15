@@ -76,7 +76,7 @@ const sessionEvents = [
 
 /** A coding task with steps, a plan, a helper and changed files: the chat and the side panel's Overview. */
 export const workSession = { id: 'session-work', title: 'Fix Safari export button', workspace, createdAt: at, updatedAt: at,
-  eventCount: 12, agentType: 'coding', mode: 'auto', permission: 'workspace-write', approvalMode: 'manual' }
+  eventCount: 16, agentType: 'coding', mode: 'auto', permission: 'workspace-write', approvalMode: 'manual' }
 const helperId = '0f8f6c1e-3b0a-4a39-9d7e-7f1d2a3b4c5d'
 const workEvents = [
   { id: 'w1', seq: 1, ts: at - 300_000, type: 'turn/start', payload: { turn: 1 } },
@@ -97,6 +97,44 @@ const workEvents = [
   { id: 'w8', seq: 8, ts: at - 100_000, type: 'meta', payload: { kind: 'files/edited', files: [{ path: 'src/download.ts', additions: 48, deletions: 9 }, { path: 'src/download.test.ts', additions: 12, deletions: 0 }] } },
   { id: 'w9', seq: 9, ts: at - 60_000, type: 'assistant/message', payload: { content: 'Fixed: the link is created before the blob is ready, so Safari keeps the click.' } },
   { id: 'w10', seq: 10, ts: at - 60_000, type: 'turn/end', payload: { turn: 1, finishReason: 'stop' } },
+  { id: 'w11', seq: 11, ts: at - 50_000, type: 'turn/start', payload: { turn: 2 } },
+  { id: 'w12', seq: 12, ts: at - 50_000, type: 'user/message', payload: { content: 'Run the Safari e2e tests, then open the PR.' } },
+  { id: 'w13', seq: 13, ts: at - 40_000, type: 'assistant/message', payload: { content: '', toolCalls: [{ id: 'c4', name: 'shell', arguments: { command: 'gh pr create --fill' } }] } },
+  { id: 'w14', seq: 14, ts: at - 39_000, type: 'tool/result', payload: { toolCallId: 'c4', name: 'shell', ok: true, output: 'https://github.com/example/site/pull/131', durationMs: 2000 } },
+  { id: 'w15', seq: 15, ts: at - 30_000, type: 'assistant/message', payload: { content: 'CI failed on the webkit job and dana asked for a finally block. Both are in the Pull request tab.' } },
+  { id: 'w16', seq: 16, ts: at - 30_000, type: 'turn/end', payload: { turn: 2, finishReason: 'stop' } },
+]
+
+/** The pull request the coding task opened: one failing check, one open comment, changes requested. */
+export const pullDetail = {
+  url: 'https://github.com/example/site/pull/131', repo: 'example/site', number: 131, title: 'fix(web): keep the click gesture in Safari export',
+  author: 'you', state: 'open', head: 'claude/safari-export', base: 'main', files: 2, additions: 64, deletions: 9, mine: true,
+  checks: [
+    { name: 'typecheck', status: 'passed', seconds: 42 },
+    { name: 'lint', status: 'passed', seconds: 18 },
+    { name: 'unit tests', status: 'passed', seconds: 110 },
+    { name: 'build', status: 'passed', seconds: 62 },
+    { name: 'e2e (webkit)', status: 'failed', seconds: 180, summary: 'export works in Safari', url: 'https://github.com/example/site/actions/runs/1' },
+  ],
+  threads: [
+    { id: 'T1', path: 'download.ts', line: 43, resolved: false, comments: [{ id: 9, author: 'dana', body: 'Should link.remove() run in a finally, so a failed click still cleans up?', at: new Date(at - 1_200_000).toISOString() }] },
+    { id: 'T2', path: 'download.ts', line: 12, resolved: true, comments: [] },
+    { id: 'T3', path: 'download.test.ts', line: 3, resolved: true, comments: [] },
+  ],
+  reviews: [{ author: 'dana', state: 'changes', at: new Date(at - 1_200_000).toISOString() }],
+  requested: [],
+  readiness: { ready: false, reasons: ['1 check failing', 'Changes requested'] },
+  autoMerge: false,
+}
+const pullItem = (over) => ({ url: pullDetail.url, repo: 'example/site', number: 131, title: 'Safari export fix', author: 'you', state: 'open', relation: 'mine',
+  updatedAt: new Date(at).toISOString(), checks: { failed: 1, running: 0, total: 5 }, changesRequestedBy: 'dana', approved: false, autoMerge: false,
+  readiness: { ready: false, reasons: ['1 check failing', 'Changes requested'] }, ...over })
+export const pullList = [
+  pullItem({}),
+  pullItem({ url: 'https://github.com/example/gateway/pull/140', repo: 'example/gateway', number: 140, title: 'Retry with backoff', author: 'sam', relation: 'review', checks: { failed: 0, running: 0, total: 3 }, changesRequestedBy: undefined, readiness: { ready: false, reasons: ['Needs approval'] } }),
+  pullItem({ url: 'https://github.com/example/site/pull/129', number: 129, title: 'Slow shutdown fix', checks: { failed: 0, running: 0, total: 4 }, changesRequestedBy: undefined, approved: true, readiness: { ready: true, reasons: [] } }),
+  pullItem({ url: 'https://github.com/example/site/pull/135', number: 135, title: 'Project board redesign', checks: { failed: 0, running: 1, total: 4 }, changesRequestedBy: undefined, autoMerge: true, readiness: { ready: false, reasons: ['1 check running'] } }),
+  pullItem({ url: 'https://github.com/example/virga/pull/22', repo: 'example/virga', number: 22, title: 'Desk Slack source', checks: { failed: 0, running: 0, total: 0 }, changesRequestedBy: undefined, readiness: { ready: false, reasons: ['Needs approval'] } }),
 ]
 const composition = (system, tools, user, injected, assistant, results) => ({ system, tools, user, injected, assistant, results })
 const workContext = { title: workSession.title, model: 'fixture', window: 128_000, compactAt: 0.8,
@@ -132,9 +170,12 @@ export async function installFixtures(context) {
     if (path === '/api/browser/viewport' && method === 'POST') return json({})
     const reaction = /^\/api\/projects\/project\/messages\/([^/]+)\/reactions$/.exec(path)
     if (reaction && method === 'POST') { reactions.push({ messageId: reaction[1], ...request.postDataJSON() }); return json({ reaction: null }) }
+    if (path.startsWith('/api/pulls/') && method === 'POST') return json({ ok: true })
     if (method === 'GET') {
       if (path === '/api/config') return json(config)
       if (path === '/api/memory') return json({ scopes: memoryScopes })
+      if (path === '/api/pulls') return json({ pulls: pullList })
+      if (path === '/api/pulls/view') return json(pullDetail)
       if (path === '/api/memory/history') {
         const file = url.searchParams.get('path')
         return json({ entries: memoryHistory.filter(entry => !file || entry.path === file) })

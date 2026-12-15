@@ -18,6 +18,7 @@ packages:
   - packages/secrets/*
   - packages/accounts/*
   - packages/memory/*
+  - packages/github/*
   - packages/subagent/*
   - packages/jobs/*
   - packages/project/*
