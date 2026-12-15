@@ -60,6 +60,16 @@ describe('permissionGuard', () => {
     expect(broker.granted('session', 'computer:app:Notepad')).toBe(true)
   })
 
+  it('allows one call without keeping its grant when the person answers once', async () => {
+    const broker = new ApprovalBroker()
+    broker.attach('session', event => queueMicrotask(() => broker.decide(String(event.id), 'session', true, true)))
+    const guard = permissionGuard('workspace-write', 'session', broker, { workspace: process.cwd() })
+    const next = request('computer_click', {})
+    next.tool.grant = () => ({ scope: 'computer:app:Notepad', label: 'use Notepad' })
+    expect(await guard(next)).toBeUndefined()
+    expect(broker.granted('session', 'computer:app:Notepad')).toBe(false)
+  })
+
   it('lets a tool waive the prompt in workspace-write, but never in read-only', async () => {
     const broker = new ApprovalBroker()
     const asked: Array<Record<string, unknown>> = []

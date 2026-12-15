@@ -358,10 +358,10 @@ export function ProjectView({
     }
   }
 
-  const answer = async (approvalId: string, allow: boolean) => {
+  const answer = async (approvalId: string, allow: boolean, once = false) => {
     setState(current => current && { ...current, approvals: current.approvals.filter(a => a.id !== approvalId) })
     try {
-      await projectApi.approve(workspace, projectId, approvalId, allow)
+      await projectApi.approve(workspace, projectId, approvalId, allow, once)
     } catch (reason) {
       setError(errorText(reason))
     }
@@ -527,7 +527,7 @@ export function ProjectView({
               />
             ))}
             {state.approvals.map(approval => (
-              <ApprovalCard key={approval.id} approval={approval} onAnswer={allow => void answer(approval.id, allow)} />
+              <ApprovalCard key={approval.id} approval={approval} onAnswer={(allow, once) => void answer(approval.id, allow, once)} />
             ))}
             {replyTarget && (
               <div className="reply-bar">

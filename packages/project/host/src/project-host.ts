@@ -1007,8 +1007,8 @@ export class ProjectHost {
   }
 
   /** 授权决定：把某个待批准的越权调用放行或拒绝。 */
-  decide(projectId: string, approvalId: string, allow: boolean): boolean {
-    return this.options.approvals.decide(approvalId, projectId, allow)
+  decide(projectId: string, approvalId: string, allow: boolean, once = false): boolean {
+    return this.options.approvals.decide(approvalId, projectId, allow, once)
   }
 
   /** The user picked an option on a decision card; the asking Agent hears it as their message. */

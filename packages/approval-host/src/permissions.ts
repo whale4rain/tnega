@@ -106,8 +106,11 @@ async function approvalOf(request: ToolRequest): Promise<ToolApproval | undefine
   }
 }
 
-/** How an approval request ended. */
-export type ApprovalOutcome = 'allow' | 'deny' | 'timeout' | 'cancelled'
+/**
+ * How an approval request ended. `allow` also keeps the scope the card offered
+ * (its grant) for the rest of the Session; `allow-once` covers this call only.
+ */
+export type ApprovalOutcome = 'allow' | 'allow-once' | 'deny' | 'timeout' | 'cancelled'
 
 /** How long a person has to answer an approval request. */
 export const APPROVAL_TIMEOUT_MS = 120_000
@@ -158,9 +161,10 @@ export class ApprovalBroker {
     return [...this.pending.values()].flatMap(approval => approval.key === key && approval.frame ? [approval.frame] : [])
   }
 
-  decide(id: string, key: string, allow: boolean): boolean {
+  /** Answer a request. `once` allows this call without keeping the scope its card offered. */
+  decide(id: string, key: string, allow: boolean, once = false): boolean {
     if (this.pending.get(id)?.key !== key) return false
-    this.settle(id, allow ? 'allow' : 'deny')
+    this.settle(id, allow ? (once ? 'allow-once' : 'allow') : 'deny')
     return true
   }
 
@@ -173,7 +177,7 @@ export class ApprovalBroker {
   }
 
   async request(key: string, request: ToolRequest, options: { fullInput?: boolean } = {}): Promise<boolean> {
-    return await this.ask(key, request, options) === 'allow'
+    return allowed(await this.ask(key, request, options))
   }
 
   /**
@@ -313,7 +317,7 @@ export function permissionGuard(
     if (typeof mode === 'function' && await mode() !== parentMode) return 'Tool permission changed during approval'
     // Only a person's answer covers the scope; an automatic allow stays per call.
     if (outcome === 'allow' && asked && grant) approvals.grant(key, grant.scope)
-    if (outcome === 'allow') {
+    if (allowed(outcome)) {
       request.options.approvedElevation = true
       return undefined
     }
@@ -325,13 +329,17 @@ export function permissionGuard(
     const outcome = await approvals.ask(key, request, { reason })
     if (request.options.signal?.aborted) return 'Tool approval cancelled'
     if (typeof mode === 'function' && await mode() !== parentMode) return 'Tool permission changed during approval'
-    if (outcome === 'allow') {
+    if (allowed(outcome)) {
       request.options.approvedElevation = true
       return undefined
     }
     if (outcome === 'timeout') return unanswered(request)
     return `The user did not allow ${request.name} (${reason}). Do not retry it; find another way, or ask the user in your reply.`
   }
+}
+
+function allowed(outcome: ApprovalOutcome): boolean {
+  return outcome === 'allow' || outcome === 'allow-once'
 }
 
 function unanswered(request: ToolRequest): string {
