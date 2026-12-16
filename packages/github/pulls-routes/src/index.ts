@@ -54,7 +54,13 @@ function commentsOf(value: unknown): PullDraftComment[] {
     const path: unknown = typeof each === 'object' && each !== null ? Reflect.get(each, 'path') : undefined
     const line: unknown = typeof each === 'object' && each !== null ? Reflect.get(each, 'line') : undefined
     const body: unknown = typeof each === 'object' && each !== null ? Reflect.get(each, 'body') : undefined
-    if (typeof path !== 'string' || typeof line !== 'number' || typeof body !== 'string') throw new HttpError(400, 'each comment needs path, line and body')
+    if (
+      typeof path !== 'string' || !path.trim()
+      || typeof line !== 'number' || !Number.isSafeInteger(line) || line <= 0
+      || typeof body !== 'string' || !body.trim()
+    ) {
+      throw new HttpError(400, 'each comment needs a non-empty path, positive integer line, and body')
+    }
     return { path, line, body }
   })
 }
@@ -76,7 +82,7 @@ export const pullsRoutes = {
     const route = (
       method: 'GET' | 'POST',
       path: string,
-      handle: (pulls: PullsService, auth: PullAuth, url: URL, body: Record<string, unknown>) => Promise<unknown>,
+      handle: (pulls: PullsService, auth: PullAuth, url: URL, body: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>,
     ): void => {
       ctx.fiber.effect(() => ctx.webServer.register({
         kind: 'exact',
@@ -85,23 +91,32 @@ export const pullsRoutes = {
         handler: async (req: IncomingMessage, res: ServerResponse, url: URL) => {
           const workspace = workspaceParam(url)
           if (!workspace) { sendError(res, 400, 'workspace query parameter is required'); return }
+          const abort = new AbortController()
+          const cancel = () => { if (!res.writableEnded) abort.abort() }
+          req.once('close', cancel)
+          res.once('close', cancel)
           try {
             const body = method === 'POST' ? await readJsonBody(req) : {}
             const token = await options.token(workspace, req)
-            if (!token) { sendError(res, 401, NO_TOKEN); return }
-            sendJson(res, 200, (await handle(ctx.pulls, { token }, url, body)) ?? { ok: true })
+            // Use 412 (not 401): server-links treats upstream 401 as a revoked tnega session token.
+            if (!token) { sendError(res, 412, NO_TOKEN); return }
+            sendJson(res, 200, (await handle(ctx.pulls, { token }, url, body, abort.signal)) ?? { ok: true })
           } catch (error) {
+            if (abort.signal.aborted && res.writableEnded) return
             const status = statusOf(error)
             if (status >= 500) console.warn('[pulls-routes]', error)
             sendError(res, status, status === 500 ? 'GitHub is not reachable right now' : errorMessage(error))
+          } finally {
+            req.off('close', cancel)
+            res.off('close', cancel)
           }
         },
       }))
     }
 
-    route('GET', '/api/pulls', async (pulls, auth) => ({ pulls: await pulls.list(auth) }))
-    route('GET', '/api/pulls/view', async (pulls, auth, url) => pulls.view(auth, urlOf(url.searchParams.get('url'))))
-    route('GET', '/api/pulls/files', async (pulls, auth, url) => ({ files: await pulls.files(auth, urlOf(url.searchParams.get('url'))) }))
+    route('GET', '/api/pulls', async (pulls, auth, _url, _body, signal) => ({ pulls: await pulls.list(auth, signal) }))
+    route('GET', '/api/pulls/view', async (pulls, auth, url, _body, signal) => pulls.view(auth, urlOf(url.searchParams.get('url')), signal))
+    route('GET', '/api/pulls/files', async (pulls, auth, url, _body, signal) => ({ files: await pulls.files(auth, urlOf(url.searchParams.get('url')), signal) }))
     route('POST', '/api/pulls/merge', async (pulls, auth, _url, body) => {
       await pulls.merge(auth, urlOf(body.url), methodOf(body.method))
     })
@@ -113,15 +128,22 @@ export const pullsRoutes = {
     })
     route('POST', '/api/pulls/reply', async (pulls, auth, _url, body) => {
       const commentId = body.commentId
-      if (typeof commentId !== 'number') throw new HttpError(400, 'commentId must be a number')
+      if (typeof commentId !== 'number' || !Number.isSafeInteger(commentId) || commentId <= 0) {
+        throw new HttpError(400, 'commentId must be a positive integer')
+      }
       await pulls.reply(auth, urlOf(body.url), commentId, stringOf(body, 'body'))
     })
     route('POST', '/api/pulls/resolve', async (pulls, auth, _url, body) => {
       await pulls.resolve(auth, urlOf(body.url), stringOf(body, 'threadId'), body.resolved !== false)
     })
     route('POST', '/api/pulls/review', async (pulls, auth, _url, body) => {
-      const text = body.body
-      await pulls.review(auth, urlOf(body.url), { verdict: verdictOf(body.verdict), body: typeof text === 'string' ? text : '', comments: commentsOf(body.comments) })
+      const verdict = verdictOf(body.verdict)
+      const text = typeof body.body === 'string' ? body.body : ''
+      const comments = commentsOf(body.comments)
+      if (verdict !== 'approve' && !text.trim() && comments.length === 0) {
+        throw new HttpError(400, 'review requires a summary or at least one comment')
+      }
+      await pulls.review(auth, urlOf(body.url), { verdict, body: text, comments })
     })
   },
 }

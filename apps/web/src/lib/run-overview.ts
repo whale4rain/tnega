@@ -75,8 +75,11 @@ export function overviewOf(key: string, entries: readonly Entry[], running: bool
       } else if (block.kind === 'tool') {
         pullRequest = lastPullUrl(outputText(block.tool.output)) ?? pullRequest
         if (block.tool.name === 'draft_review' && block.tool.status === 'ok') {
-          review = draftReviewOf(block.tool.args) ?? review
-          if (review) pullRequest = review.url
+          const next = draftReviewOf(block.tool.args)
+          if (next) {
+            review = next
+            pullRequest = next.url
+          }
         }
         if (block.tool.name === 'send_file') outputs.push(...sentPaths(block.tool))
         if (needsAttention(block.tool)) {

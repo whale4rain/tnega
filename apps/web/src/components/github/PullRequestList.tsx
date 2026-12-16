@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { GitPullRequest } from 'lucide-react'
+import { ApiError } from '../../lib/api'
 import { insertIntoComposer } from '../../lib/browser-live'
 import { pullLine, pullNeedsYou, pullsApi, type PullListItem } from '../../lib/pulls-api'
 import { Signal } from '../Signal'
@@ -27,11 +28,28 @@ export function PullRequestList({ workspace }: { workspace: string }) {
   const [busy, setBusy] = useState<string>()
   const [error, setError] = useState<string>()
 
+  const loadSeq = useRef(0)
+
+  useEffect(() => {
+    setItems(undefined)
+    setError(undefined)
+  }, [workspace])
+
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current
     try {
-      setItems((await pullsApi.list(workspace)).pulls)
-    } catch {
-      setItems(undefined)
+      const next = (await pullsApi.list(workspace)).pulls
+      if (seq !== loadSeq.current) return
+      setItems(next)
+      setError(undefined)
+    } catch (failure) {
+      if (seq !== loadSeq.current) return
+      if (failure instanceof ApiError && failure.status === 412) {
+        setItems(undefined)
+        setError(undefined)
+      } else {
+        setError(failure instanceof Error ? failure.message : String(failure))
+      }
     }
   }, [workspace])
 

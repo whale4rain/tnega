@@ -295,15 +295,20 @@ export class GitHubPullsService extends PullsService {
     return parsed
   }
 
-  private async graphql(auth: PullAuth, query: string, variables: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+  private async graphql(auth: PullAuth, query: string, variables: Record<string, unknown>, signal?: AbortSignal, allowPartial = false): Promise<unknown> {
     const answer = await this.call(auth, '/graphql', { method: 'POST', body: { query, variables }, signal })
     const errors = list(answer, 'errors')
-    if (errors.length) {
+    const data = at(answer, 'data')
+    if (errors.length && !(allowPartial && data !== undefined && data !== null)) {
       const message = text(errors[0], 'message') ?? 'GitHub could not answer'
       const type = text(errors[0], 'type')
-      throw new PullsError(message, type === 'NOT_FOUND' ? 'PULLS_NOT_FOUND' : type === 'FORBIDDEN' ? 'PULLS_FORBIDDEN' : 'PULLS_INVALID')
+      const code = type === 'NOT_FOUND' ? 'PULLS_NOT_FOUND'
+        : type === 'FORBIDDEN' ? 'PULLS_FORBIDDEN'
+        : type === 'UNPROCESSABLE' || type === 'VALIDATION_FAILED' ? 'PULLS_INVALID'
+        : 'PULLS_UNAVAILABLE'
+      throw new PullsError(message, code)
     }
-    return at(answer, 'data')
+    return data
   }
 
   private parts(url: string): { owner: string; repo: string; number: number } {
@@ -322,7 +327,7 @@ export class GitHubPullsService extends PullsService {
 
   async list(auth: PullAuth, signal?: AbortSignal): Promise<PullListItem[]> {
     const search = async (q: string, relation: PullRelation) => {
-      const data = await this.graphql(auth, SEARCH, { q }, signal)
+      const data = await this.graphql(auth, SEARCH, { q }, signal, true)
       return list(data, 'search', 'nodes').flatMap(node => listItemOf(node, relation) ?? [])
     }
     const [mine, review] = await Promise.all([
@@ -380,11 +385,12 @@ export class GitHubPullsService extends PullsService {
 
   async review(auth: PullAuth, url: string, review: { verdict: PullVerdict; body: string; comments: PullDraftComment[] }): Promise<void> {
     const { owner, repo, number } = this.parts(url)
+    const bodyText = review.body.trim() || (review.verdict === 'request-changes' && review.comments.length > 0 ? 'See inline comments.' : '')
     await this.call(auth, `/repos/${owner}/${repo}/pulls/${number}/reviews`, {
       method: 'POST',
       body: {
         event: VERDICTS[review.verdict],
-        ...(review.body ? { body: review.body } : {}),
+        ...(bodyText ? { body: bodyText } : {}),
         comments: review.comments.map(comment => ({ path: comment.path, line: comment.line, side: 'RIGHT', body: comment.body })),
       },
     })

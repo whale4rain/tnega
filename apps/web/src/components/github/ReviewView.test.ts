@@ -58,6 +58,25 @@ it('shows tnega’s drafts beside the diff and posts only what the person kept a
     comments: [{ path: 'src/retry.ts', line: 13, body: 'Add jitter.' }, { path: 'src/retry.ts', line: 15, body: 'Why e?' }],
   }))
   expect(await view.findByText(/submitted/)).toBeTruthy()
+  expect(localStorage.getItem(`tnega.review.${URL_140}`)).toBeNull()
+})
+
+it('preserves pending comments when cancelling an edit and requires comments for Request changes', async () => {
+  vi.spyOn(pullsApi, 'files').mockResolvedValue({ files: [{ path: 'src/retry.ts', status: 'modified', additions: 3, deletions: 1, patch }] })
+  const view = render(createElement(ReviewView, { workspace: '/w', detail, draft: undefined }))
+  fireEvent.click(await view.findByRole('button', { name: 'Comment on line 15' }))
+  fireEvent.change(view.getByRole('textbox', { name: 'Comment on line 15' }), { target: { value: 'Keep me' } })
+  fireEvent.click(view.getByRole('button', { name: 'Add comment' }))
+  fireEvent.click(view.getByRole('button', { name: 'Edit' }))
+  fireEvent.change(view.getByRole('textbox', { name: 'Comment on line 15' }), { target: { value: 'Discarded edit' } })
+  fireEvent.click(view.getByRole('button', { name: 'Cancel' }))
+  expect(view.getByText('Keep me')).toBeTruthy()
+
+  fireEvent.click(view.getByRole('button', { name: 'Delete' }))
+  fireEvent.click(view.getByRole('radio', { name: 'Request changes' }))
+  expect(view.getByRole('button', { name: 'Submit review' }).hasAttribute('disabled')).toBe(true)
+  fireEvent.click(view.getByRole('radio', { name: 'Approve' }))
+  expect(view.getByRole('button', { name: 'Submit review' }).hasAttribute('disabled')).toBe(false)
 })
 
 it('keeps the person’s choices across a reload of the panel', async () => {

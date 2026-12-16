@@ -33,7 +33,7 @@ export const DEFAULT_PROGRESS_TOOLS: readonly string[] = [
   // Names that MCP servers and other tool sets commonly use for edits.
   'edit_file', 'apply_patch',
   'office_create', 'office_edit', 'skill',
-  'publish_artifact', 'update_checklist', 'update_goal',
+  'publish_artifact', 'update_checklist',
   'write_memory', 'memory',
   'send_project_message', 'send_thread_message', 'send_agent_message', 'spawn_thread', 'spawn_subagent',
   'react_to_message', 'ask_user_question',

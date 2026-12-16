@@ -110,3 +110,17 @@ it('lists changed files with their hunks and reads the description’s first par
   ])
   expect((await pulls.view({ token: 't' }, 'https://github.com/acme/app/pull/131')).summary).toBe('Stops agents in parallel, see the test.')
 })
+
+it('rejects dot segments and zero PR numbers, keeps partial search results, and sends a body for inline-only request-changes', async () => {
+  const { fetcher, calls } = fake(path => path === '/graphql'
+    ? { errors: [{ type: 'FORBIDDEN', message: 'SAML required for one org' }], data: { search: { nodes: [PR] } } }
+    : {})
+  const pulls = await service(fetcher)
+  await expect(pulls.view({ token: 't' }, 'https://github.com/../etc/pull/1')).rejects.toMatchObject({ code: 'PULLS_INVALID' })
+  await expect(pulls.view({ token: 't' }, 'https://github.com/acme/app/pull/0')).rejects.toMatchObject({ code: 'PULLS_INVALID' })
+  expect((await pulls.list({ token: 't' })).map(each => each.number)).toEqual([131])
+  await pulls.review({ token: 't' }, 'https://github.com/acme/app/pull/131', {
+    verdict: 'request-changes', body: '', comments: [{ path: 'a.ts', line: 3, body: 'Fix' }],
+  })
+  expect(calls.at(-1)?.body).toMatchObject({ event: 'REQUEST_CHANGES', body: 'See inline comments.' })
+})

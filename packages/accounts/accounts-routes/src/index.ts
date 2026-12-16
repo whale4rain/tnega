@@ -76,6 +76,7 @@ const MEMBER_WORKSPACE_ROUTES = [
   '/api/workspace-prompt',
   '/api/secrets',
   '/api/context',
+  '/api/pulls',
   // Browsing and making folders, for opening a workspace inside their own folder.
   '/api/folders',
 ]

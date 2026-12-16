@@ -139,7 +139,12 @@ export class PullsError extends Error {
 export function parsePullUrl(url: string): { owner: string; repo: string; number: number } | undefined {
   const match = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)(?:[/?#].*)?$/iu.exec(url.trim())
   if (!match?.[1] || !match[2] || !match[3]) return undefined
-  return { owner: match[1], repo: match[2], number: Number(match[3]) }
+  const owner = match[1]
+  const repo = match[2]
+  if (owner === '.' || owner === '..' || repo === '.' || repo === '..') return undefined
+  const number = Number(match[3])
+  if (!Number.isSafeInteger(number) || number <= 0) return undefined
+  return { owner, repo, number }
 }
 
 /**

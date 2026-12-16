@@ -44,10 +44,10 @@ async function serve(token: string | undefined) {
   return { call, seen }
 }
 
-it('asks for a GitHub key before doing anything', async () => {
+it('asks for a GitHub key before doing anything without returning 401', async () => {
   const { call, seen } = await serve(undefined)
   const answer = await call('GET', '/api/pulls')
-  expect(answer.status).toBe(401)
+  expect(answer.status).toBe(412)
   expect(answer.body.error).toBe(NO_TOKEN)
   expect(seen).toHaveLength(0)
 })
@@ -57,6 +57,10 @@ it('checks the link and the choices before calling GitHub', async () => {
   expect((await call('POST', '/api/pulls/merge', { url: 'https://example.com/1' })).status).toBe(400)
   expect((await call('POST', '/api/pulls/merge', { url: 'https://github.com/a/b/pull/1', method: 'fast' })).status).toBe(400)
   expect((await call('POST', '/api/pulls/review', { url: 'https://github.com/a/b/pull/1', verdict: 'lgtm' })).status).toBe(400)
+  expect((await call('POST', '/api/pulls/review', { url: 'https://github.com/a/b/pull/1', verdict: 'request-changes', body: '', comments: [] })).status).toBe(400)
+  expect((await call('POST', '/api/pulls/review', { url: 'https://github.com/a/b/pull/1', verdict: 'comment', comments: [{ path: 'a.ts', line: 0, body: 'x' }] })).status).toBe(400)
+  expect((await call('POST', '/api/pulls/reply', { url: 'https://github.com/a/b/pull/1', commentId: 0, body: 'x' })).status).toBe(400)
+  expect((await call('POST', '/api/pulls/reply', { url: 'https://github.com/a/b/pull/1', commentId: 1.5, body: 'x' })).status).toBe(400)
   expect(seen).toHaveLength(0)
   expect((await call('POST', '/api/pulls/merge', { url: 'https://github.com/a/b/pull/1' })).status).toBe(200)
   expect(seen[0]).toMatchObject({ path: 'https://api.github.com/repos/a/b/pulls/1/merge', body: { merge_method: 'squash' } })

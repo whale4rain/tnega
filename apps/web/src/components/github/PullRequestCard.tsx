@@ -14,6 +14,7 @@ export function PullRequestCard({ workspace, url, onOpen }: { workspace: string;
   const [detail, setDetail] = useState<PullDetail>()
   useEffect(() => {
     let live = true
+    setDetail(undefined)
     const load = () => pullsApi.view(workspace, url).then(next => { if (live) setDetail(next) }, () => undefined)
     void load()
     const timer = window.setInterval(() => void load(), REFRESH_MS)
@@ -23,8 +24,8 @@ export function PullRequestCard({ workspace, url, onOpen }: { workspace: string;
   const number = /\/pull\/(\d+)/u.exec(url)?.[1] ?? ''
   const title = detail ? `PR #${detail.number} · ${detail.title}` : `PR #${number}`
   const line = detail ? cardLine(detail) : url.replace(/^https:\/\/github\.com\//u, '')
-  const needsYou = detail !== undefined && detail.state !== 'merged' && detail.state !== 'closed'
-    && (detail.readiness.ready || detail.checks.some(check => check.status === 'failed') || detail.threads.some(thread => !thread.resolved))
+  const needsYou = detail !== undefined && detail.state !== 'merged' && detail.state !== 'closed' && !detail.autoMerge
+    && (!detail.mine || detail.readiness.ready || detail.checks.some(check => check.status === 'failed') || detail.threads.some(thread => !thread.resolved && thread.comments.length > 0))
   return (
     <button type="button" className="pull-card" onClick={onOpen} aria-label={`Open pull request: ${title}${needsYou ? ', needs you' : ''}`}>
       <GitPullRequest size={14} className="pull-card-icon" aria-hidden />

@@ -34,7 +34,7 @@ const ALWAYS_ALLOWED = new Set([
   'recall',
   // 插件开发模式的只读入口；plugin_write / plugin_remove 在宿主进程里执行代码，始终要批准。
   'plugin_list', 'plugin_read',
-  'get_goal', 'update_goal', 'list_subagent', 'send_agent_message',
+  'list_subagent', 'send_agent_message',
   'read_project', 'list_threads', 'read_artifact', 'office_inspect', 'office_read',
   // Project 内部
   'spawn_thread', 'send_thread_message', 'send_project_message', 'react_to_message', 'update_checklist', 'decide_thread_approval',
@@ -43,8 +43,8 @@ const ALWAYS_ALLOWED = new Set([
   'write_memory', 'publish_artifact', 'index_resource',
   // 编排入口不自行执行宿主操作，子工具仍经过同一道守卫。
   'run_code', 'ask_user_question',
-  // 答复里的文件与界面：send_file 只认工作区内的路径、不读内容，show_ui 不碰宿主。
-  'send_file', 'show_ui',
+  // 答复里的文件与界面：send_file 只认工作区内的路径、不读内容，show_ui 与 draft_review 不碰宿主。
+  'send_file', 'show_ui', 'draft_review',
   // 后台任务的读取与停止不碰宿主；启动走 shell 的 runInBackground，照样过 shell 那道守卫。
   'job_list', 'job_output', 'job_kill',
   // 只把工具定义读进对话；加载后的工具照样各自过这道守卫。

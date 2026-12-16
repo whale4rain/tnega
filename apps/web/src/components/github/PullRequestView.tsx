@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, X } from 'lucide-react'
 import { insertIntoComposer } from '../../lib/browser-live'
 import { useMediaQuery } from '../../lib/panels'
@@ -21,12 +21,22 @@ export function PullRequestView({ workspace, url, visible, draft }: { workspace:
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState<string>()
 
+  const loadSeq = useRef(0)
+
+  useEffect(() => {
+    setDetail(undefined)
+    setError(undefined)
+  }, [workspace, url])
+
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current
     try {
-      setDetail(await pullsApi.view(workspace, url))
+      const next = await pullsApi.view(workspace, url)
+      if (seq !== loadSeq.current) return
+      setDetail(next)
       setError(undefined)
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure))
+      if (seq === loadSeq.current) setError(failure instanceof Error ? failure.message : String(failure))
     }
   }, [workspace, url])
 
@@ -37,13 +47,15 @@ export function PullRequestView({ workspace, url, visible, draft }: { workspace:
     return () => window.clearInterval(timer)
   }, [visible, load])
 
-  const act = async (name: string, run: () => Promise<unknown>) => {
+  const act = async (name: string, run: () => Promise<unknown>): Promise<boolean> => {
     setBusy(name)
     try {
       await run()
       await load()
+      return true
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
+      return false
     } finally {
       setBusy(undefined)
     }
@@ -61,7 +73,7 @@ export function PullRequestView({ workspace, url, visible, draft }: { workspace:
 
   const settledEarly = detail.state === 'merged' || detail.state === 'closed'
   // Someone else's pull request opens as a review; tnega's notes wait beside the diff.
-  if (!detail.mine && !settledEarly) return <ReviewView workspace={workspace} detail={detail} draft={draft} />
+  if (!detail.mine && !settledEarly) return <ReviewView key={detail.url} workspace={workspace} detail={detail} draft={draft} />
   if (phone && detail.mine && !settledEarly) {
     return <PhoneMerge detail={detail} busy={busy} error={error} onMerge={method => void act('merge', () => pullsApi.merge(workspace, detail.url, method))} />
   }
@@ -111,7 +123,11 @@ export function PullRequestView({ workspace, url, visible, draft }: { workspace:
               thread={thread}
               busy={busy === thread.id}
               onAddress={() => ask(`Address ${thread.comments[0]?.author ?? 'the reviewer'}’s comment on ${thread.path ?? 'the pull request'}${thread.line ? `:${thread.line}` : ''} in ${detail.url}: “${thread.comments[0]?.body ?? ''}”. Push the fix and reply on the thread.`)}
-              onReply={body => act(thread.id, () => pullsApi.reply(workspace, detail.url, thread.comments.at(-1)?.id ?? 0, body))}
+              onReply={body => {
+                const lastId = thread.comments.at(-1)?.id
+                if (!lastId) return Promise.resolve(false)
+                return act(thread.id, () => pullsApi.reply(workspace, detail.url, lastId, body))
+              }}
               onResolve={() => act(thread.id, () => pullsApi.resolve(workspace, detail.url, thread.id))}
             />
           ))}
@@ -254,7 +270,7 @@ function ThreadTile({ thread, busy, onAddress, onReply, onResolve }: {
   thread: PullThread
   busy: boolean
   onAddress: () => void
-  onReply: (body: string) => Promise<void>
+  onReply: (body: string) => Promise<boolean>
   onResolve: () => void
 }) {
   const [replying, setReplying] = useState(false)
@@ -275,7 +291,9 @@ function ThreadTile({ thread, busy, onAddress, onReply, onResolve }: {
         <form className="pull-reply" onSubmit={event => {
           event.preventDefault()
           if (!text.trim()) return
-          void onReply(text.trim()).then(() => { setText(''); setReplying(false) })
+          void onReply(text.trim()).then(ok => {
+            if (ok) { setText(''); setReplying(false) }
+          })
         }}>
           <textarea className="pull-reply-input" aria-label="Reply" value={text} onChange={event => setText(event.target.value)} rows={2} autoFocus />
           <div className="pull-thread-actions">

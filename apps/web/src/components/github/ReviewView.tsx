@@ -66,14 +66,14 @@ export function ReviewView({ workspace, detail, draft }: { workspace: string; de
   const [error, setError] = useState<string>()
   const [state, setState] = useState<ReviewState>(() => loadState(detail.url))
   const [selected, setSelected] = useState<string>()
-  const [writing, setWriting] = useState<{ path: string; line: number; body: string }>()
+  const [writing, setWriting] = useState<{ path: string; line: number; body: string; editingId?: number }>()
   const [submitted, setSubmitted] = useState(false)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     let live = true
     pullsApi.files(workspace, detail.url).then(
-      answer => { if (live) setFiles(answer.files) },
+      answer => { if (live) { setFiles(answer.files); setError(undefined) } },
       failure => { if (live) setError(failure instanceof Error ? failure.message : String(failure)) },
     )
     return () => { live = false }
@@ -81,18 +81,24 @@ export function ReviewView({ workspace, detail, draft }: { workspace: string; de
 
   useEffect(() => {
     try {
-      localStorage.setItem(storageKey(detail.url), JSON.stringify(state))
+      const empty = Object.keys(state.notes).length === 0 && state.mine.length === 0 && state.viewed.length === 0 && state.verdict === 'comment'
+      if (empty) localStorage.removeItem(storageKey(detail.url))
+      else localStorage.setItem(storageKey(detail.url), JSON.stringify(state))
     } catch {
       // Storage full or off: the review still works for this visit.
     }
   }, [detail.url, state])
 
-  const notes = useMemo(() => (draft?.url === detail.url ? draft.notes : []).map((note, index) => ({ ...note, key: `${note.path}:${note.line}:${index}` })), [draft, detail.url])
+  const draftMatches = draft?.url.toLowerCase() === detail.url.toLowerCase()
+  const notes = useMemo(() => (draftMatches ? draft.notes : []).map((note, index) => ({ ...note, key: `${note.path}:${note.line}:${index}` })), [draft, draftMatches])
   const current = files?.find(file => file.path === selected) ?? files?.[0]
   const kept = notes.filter(note => state.notes[note.key]?.keep && !state.notes[note.key]?.drop)
   const total = kept.length + state.mine.length
 
-  const update = (change: (previous: ReviewState) => ReviewState) => setState(previous => change(previous))
+  const update = (change: (previous: ReviewState) => ReviewState) => {
+    setSubmitted(false)
+    setState(previous => change(previous))
+  }
   const decide = (key: string, patch: Partial<ReviewState['notes'][string]>) =>
     update(previous => ({ ...previous, notes: { ...previous.notes, [key]: { ...(previous.notes[key] ?? { keep: false, drop: false }), ...patch } } }))
   const toggleViewed = (path: string) =>
@@ -146,7 +152,7 @@ export function ReviewView({ workspace, detail, draft }: { workspace: string; de
               </div>
             )
           })}
-          {draft?.url === detail.url && draft.summary && (
+          {draftMatches && draft.summary && (
             <section className="review-read" aria-label="tnega’s read">
               <h4 className="pull-head">tnega’s read</h4>
               <p>{draft.summary}</p>
@@ -190,16 +196,13 @@ export function ReviewView({ workspace, detail, draft }: { workspace: string; de
                         </td></tr>
                       )
                     }),
-                    ...own.map(comment => (
+                    ...own.filter(comment => comment.id !== writing?.editingId).map(comment => (
                       <tr key={`m${comment.id}`} className="review-note-row"><td colSpan={3}>
                         <article className="review-note is-mine" aria-label="Your pending comment">
                           <p className="review-note-head"><strong>You</strong> · pending</p>
                           <p className="review-note-body">{comment.body}</p>
                           <div className="pull-thread-actions">
-                            <button type="button" className="button ghost small" onClick={() => {
-                              setWriting({ path: comment.path, line: comment.line, body: comment.body })
-                              update(previous => ({ ...previous, mine: previous.mine.filter(each => each.id !== comment.id) }))
-                            }}>Edit</button>
+                            <button type="button" className="button ghost small" onClick={() => setWriting({ path: comment.path, line: comment.line, body: comment.body, editingId: comment.id })}>Edit</button>
                             <button type="button" className="button ghost small" onClick={() => update(previous => ({ ...previous, mine: previous.mine.filter(each => each.id !== comment.id) }))}>Delete</button>
                           </div>
                         </article>
@@ -211,12 +214,17 @@ export function ReviewView({ workspace, detail, draft }: { workspace: string; de
                           event.preventDefault()
                           if (!writing?.body.trim()) return
                           const body = writing.body.trim()
-                          update(previous => ({ ...previous, mine: [...previous.mine, { id: Date.now(), path: writing.path, line: writing.line, body }] }))
+                          update(previous => ({
+                            ...previous,
+                            mine: writing.editingId !== undefined
+                              ? previous.mine.map(each => each.id === writing.editingId ? { ...each, body } : each)
+                              : [...previous.mine, { id: Date.now(), path: writing.path, line: writing.line, body }],
+                          }))
                           setWriting(undefined)
                         }}>
                           <textarea className="pull-reply-input" aria-label={`Comment on line ${line}`} rows={2} autoFocus value={writing.body} onChange={event => setWriting({ ...writing, body: event.target.value })} />
                           <div className="pull-thread-actions">
-                            <button type="submit" className="button secondary small" disabled={!writing.body.trim()}>Add comment</button>
+                            <button type="submit" className="button secondary small" disabled={!writing.body.trim()}>{writing.editingId !== undefined ? 'Save' : 'Add comment'}</button>
                             <button type="button" className="button ghost small" onClick={() => setWriting(undefined)}>Cancel</button>
                           </div>
                         </form>
@@ -241,7 +249,7 @@ export function ReviewView({ workspace, detail, draft }: { workspace: string; de
             </button>
           ))}
         </div>
-        <button type="button" className="button primary small" disabled={busy || (state.verdict === 'comment' && total === 0)} onClick={() => void submit()}>Submit review</button>
+        <button type="button" className="button primary small" disabled={busy || (state.verdict !== 'approve' && total === 0)} onClick={() => void submit()}>Submit review</button>
       </div>
     </div>
   )

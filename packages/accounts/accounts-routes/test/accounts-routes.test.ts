@@ -167,6 +167,8 @@ describe('what a member may reach', () => {
     // Their memory folder, but not dreaming, which runs the host's model.
     expect((await call('GET', `/api/memory/file?workspace=${encodeURIComponent(home)}`, { token: mia })).status).toBe(200)
     expect((await call('GET', `/api/memory?workspace=${encodeURIComponent(join(root, 'members', 'ben'))}`, { token: mia })).status).toBe(403)
+    expect((await call('GET', `/api/pulls?workspace=${encodeURIComponent(home)}`, { token: mia })).status).toBe(200)
+    expect((await call('GET', `/api/pulls?workspace=${encodeURIComponent(join(root, 'members', 'ben'))}`, { token: mia })).status).toBe(403)
     for (const path of ['/api/memory/dream', '/api/terminals', '/api/plugins', '/api/folder-picker', '/api/auth/users']) {
       expect((await call('GET', `${path}?workspace=${encodeURIComponent(home)}`, { token: mia })).status, path).toBe(403)
     }

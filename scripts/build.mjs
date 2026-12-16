@@ -133,6 +133,10 @@ const packageDirs = {
   'tool-ptc': 'packages/ptc/tool-ptc',
   'user-questions': 'packages/questions/user-questions',
   'tool-question': 'packages/questions/tool-question',
+  pulls: 'packages/github/pulls',
+  'pulls-github': 'packages/github/pulls-github',
+  'pulls-routes': 'packages/github/pulls-routes',
+  'tool-pull-review': 'packages/github/tool-pull-review',
 }
 
 const packageDir = (name) => packageDirs[name] ?? `packages/${name}`
