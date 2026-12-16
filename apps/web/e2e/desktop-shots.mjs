@@ -62,7 +62,18 @@ try {
         await page.locator('.agent-body').first().waitFor()
         if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
         await page.getByRole('tab', { name: 'Pull request' }).click()
-        await page.getByText('Not ready to merge').waitFor()
+        await page.locator('.pull-merge, .pull-sheet').first().waitFor()
+      }],
+      ['review', '#session-review', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
+        await page.getByRole('tab', { name: 'Pull request' }).click()
+        await page.getByText('tnega suggests').first().waitFor()
+        await page.getByRole('button', { name: 'Keep' }).first().click()
+        await page.getByRole('button', { name: 'Comment on line 19' }).click()
+        await page.getByRole('textbox', { name: 'Comment on line 19' }).fill('Only retry 429 and 5xx here; a 400 will never succeed.')
+        await page.getByRole('button', { name: 'Add comment' }).click()
+        await page.getByRole('radio', { name: 'Request changes' }).click()
       }],
       ['home-pulls', '', async page => page.getByRole('region', { name: 'Pull requests' }).waitFor()],
       ['memory', '#session-work', async page => {

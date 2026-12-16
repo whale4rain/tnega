@@ -212,6 +212,26 @@ try {
       await workbench.getByRole('button', { name: 'Close workbench' }).tap()
     })
 
+    await check(`${theme}: a pull request shows what blocks a merge and a thumb-sized merge sheet`, async () => {
+      await page.goto(`${origin}/#session-work`)
+      await page.locator('.agent-body').first().waitFor()
+      await page.getByRole('button', { name: 'Show side panel' }).tap()
+      const workbench = page.getByRole('complementary', { name: 'Workbench' })
+      await workbench.getByRole('tab', { name: 'Pull request' }).tap()
+      await workbench.getByRole('list', { name: 'Ready to merge' }).waitFor()
+      await workbench.getByText('1 check failing', { exact: true }).waitFor()
+      for (const name of ['Squash and merge', 'Merge commit']) {
+        const box = await onScreen(workbench.getByRole('button', { name }), name)
+        assert(box.height >= 44, `${name} is thumb-sized: ${box.height}`)
+      }
+      await onScreen(workbench.getByRole('link', { name: 'Open on GitHub' }), 'Open on GitHub')
+      await noOverflow(page)
+      await page.screenshot({ path: resolve(artifacts, `pull-${theme}.png`) })
+      await workbench.getByRole('button', { name: 'Close workbench' }).tap()
+      await page.goto(`${origin}/#session-fixture`)
+      await page.locator('.agent-body').first().waitFor()
+    })
+
     await check(`${theme}: with the keyboard up the composer sits right above it and the header stays`, async () => {
       // iOS keeps the page's height and pans it; lib/viewport.ts turns that into --app-height and
       // --vv-top. Set them as Safari would report a 330 px keyboard after panning by 120.

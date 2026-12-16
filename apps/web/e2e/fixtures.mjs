@@ -105,9 +105,37 @@ const workEvents = [
   { id: 'w16', seq: 16, ts: at - 30_000, type: 'turn/end', payload: { turn: 2, finishReason: 'stop' } },
 ]
 
+/** A task reviewing someone else's pull request: tnega's draft notes wait beside the diff. */
+export const reviewSession = { id: 'session-review', title: 'Review #140 Retry with backoff', workspace, createdAt: at, updatedAt: at,
+  eventCount: 6, agentType: 'coding', permission: 'workspace-write', approvalMode: 'manual' }
+const REVIEW_URL = 'https://github.com/example/gateway/pull/140'
+const reviewEvents = [
+  { id: 'v1', seq: 1, ts: at - 200_000, type: 'turn/start', payload: { turn: 1 } },
+  { id: 'v2', seq: 2, ts: at - 200_000, type: 'user/message', payload: { content: 'Review sam’s retry PR, #140.' } },
+  { id: 'v3', seq: 3, ts: at - 150_000, type: 'assistant/message', payload: { content: '', toolCalls: [{ id: 'r1', name: 'draft_review', arguments: { url: REVIEW_URL,
+    summary: 'Sound change. One real risk (no jitter), one nit. Tests cover the happy path only.',
+    notes: [
+      { path: 'packages/client/src/retry.ts', line: 13, body: 'No jitter: every client that failed together retries together. Add a random 0-20% spread.' },
+      { path: 'packages/client/src/retry.ts', line: 19, body: 'Nit: name the 5 in tries = 5.' },
+    ] } }] } },
+  { id: 'v4', seq: 4, ts: at - 149_000, type: 'tool/result', payload: { toolCallId: 'r1', name: 'draft_review', ok: true, output: { drafted: 2, posted: false }, durationMs: 10 } },
+  { id: 'v5', seq: 5, ts: at - 140_000, type: 'assistant/message', payload: { content: 'I read it and left two draft notes on the right. They are not posted: keep, edit or drop them, then submit the review as yours.' } },
+  { id: 'v6', seq: 6, ts: at - 140_000, type: 'turn/end', payload: { turn: 1, finishReason: 'stop' } },
+]
+const reviewDetail = { url: REVIEW_URL, repo: 'example/gateway', number: 140, title: 'Retry with backoff', summary: 'Retries failed requests with exponential backoff.',
+  author: 'sam', state: 'open', head: 'sam/retry', base: 'main', files: 4, additions: 118, deletions: 6, mine: false,
+  checks: [{ name: 'test', status: 'passed', seconds: 70 }], threads: [], reviews: [], requested: ['you'], readiness: { ready: false, reasons: ['Needs approval'] }, autoMerge: false }
+const reviewFiles = [
+  { path: 'packages/client/src/retry.ts', status: 'modified', additions: 38, deletions: 2,
+    patch: '@@ -12,4 +12,9 @@ export function retryDelay(attempt: number) {\n export function retryDelay(attempt: number) {\n-  return 1000 * attempt\n+  return Math.min(30_000, 500 * 2 ** attempt)\n }\n \n+export async function withRetry(fn: () => Promise<unknown>, tries = 5) {\n+  for (let i = 0; ; i++) {\n+    try { return await fn() } catch (e) {\n+      if (i + 1 >= tries) throw e\n+      await sleep(retryDelay(i))' },
+  { path: 'packages/client/test/retry.test.ts', status: 'added', additions: 71, deletions: 0, patch: '@@ -0,0 +1,2 @@\n+import { it } from \'vitest\'\n+it(\'retries\', () => {})' },
+  { path: 'packages/client/src/client.ts', status: 'modified', additions: 6, deletions: 4, patch: '@@ -1,2 +1,2 @@\n-import a\n+import b\n x' },
+  { path: 'README.md', status: 'modified', additions: 3, deletions: 0, patch: '@@ -1,1 +1,2 @@\n # gateway\n+Retries use backoff.' },
+]
+
 /** The pull request the coding task opened: one failing check, one open comment, changes requested. */
 export const pullDetail = {
-  url: 'https://github.com/example/site/pull/131', repo: 'example/site', number: 131, title: 'fix(web): keep the click gesture in Safari export',
+  url: 'https://github.com/example/site/pull/131', repo: 'example/site', number: 131, title: 'fix(web): keep the click gesture in Safari export', summary: 'Creates the link before the blob is ready, so Safari keeps the click gesture.',
   author: 'you', state: 'open', head: 'claude/safari-export', base: 'main', files: 2, additions: 64, deletions: 9, mine: true,
   checks: [
     { name: 'typecheck', status: 'passed', seconds: 42 },
@@ -175,7 +203,13 @@ export async function installFixtures(context) {
       if (path === '/api/config') return json(config)
       if (path === '/api/memory') return json({ scopes: memoryScopes })
       if (path === '/api/pulls') return json({ pulls: pullList })
-      if (path === '/api/pulls/view') return json(pullDetail)
+      if (path === '/api/pulls/view') return json(url.searchParams.get('url') === REVIEW_URL ? reviewDetail : pullDetail)
+      if (path === '/api/pulls/files') return json({ files: url.searchParams.get('url') === REVIEW_URL ? reviewFiles : [] })
+      if (path === '/api/sessions/session-review') return json({ summary: reviewSession, events: reviewEvents, surface: reviewEvents,
+        context: { tokens: 20_000, limit: 128_000, ratio: 0.16 }, metrics: totals, usage: totals, running: false })
+      if (path === '/api/sessions/session-review/jobs') return json({ jobs: [] })
+      if (path === '/api/sessions/session-review/questions') return json({ questions: [] })
+      if (path === '/api/sessions/session-review/coding/commands') return json({ commands: [] })
       if (path === '/api/memory/history') {
         const file = url.searchParams.get('path')
         return json({ entries: memoryHistory.filter(entry => !file || entry.path === file) })
@@ -194,7 +228,7 @@ export async function installFixtures(context) {
       if (path === '/api/computer/setup') return json({ driver: 'installed', install: { command: '', url: '' } })
       if (path === '/api/workspaces') return json({ workspaces: [workspace] })
       if (path === '/api/servers') return json({ servers: [] })
-      if (path === '/api/sessions') return json({ sessions: [session, workSession] })
+      if (path === '/api/sessions') return json({ sessions: [session, workSession, reviewSession] })
       if (path === '/api/sessions/session-fixture') return json({ summary: session, events: sessionEvents, surface: sessionEvents,
         context: { tokens: 40, limit: 10000, ratio: 0.004 }, metrics: totals, usage: totals, running: false })
       if (path === '/api/sessions/session-fixture/jobs') return json({ jobs: [] })

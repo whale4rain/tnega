@@ -34,6 +34,7 @@ import { toolRecall } from '@tnega/tool-recall'
 import { toolMemory } from '@tnega/tool-memory'
 import { toolPtc } from '@tnega/tool-ptc'
 import { toolSendFile } from '@tnega/tool-send-file'
+import { toolPullReview } from '@tnega/tool-pull-review'
 import { toolUi } from '@tnega/tool-ui'
 import { toolSearch } from '@tnega/tool-search'
 import { toolSecrets } from '@tnega/tool-secrets'
@@ -593,6 +594,8 @@ export const replyCapability: Plugin = {
     // daemon cannot show one yet; it keeps the agent-rendered interfaces.
     if (spec.local !== false) await ctx.plugin(toolSendFile, { cwd: spec.workspace })
     await ctx.plugin(toolUi)
+    // Draft review notes the app's review screen shows beside a pull request's diff; never posted by tnega.
+    await ctx.plugin(toolPullReview)
   },
 }
 

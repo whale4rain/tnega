@@ -8,6 +8,7 @@ import {
   type PullCheck,
   type PullDetail,
   type PullDraftComment,
+  type PullFile,
   type PullListItem,
   type PullMergeMethod,
   type PullRelation,
@@ -65,7 +66,7 @@ const CHECKS = `
 const VIEW = `query($owner: String!, $name: String!, $number: Int!) {
   viewer { login }
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-    id url number title isDraft state merged headRefName baseRefName changedFiles additions deletions
+    id url number title body isDraft state merged headRefName baseRefName changedFiles additions deletions
     author { login } reviewDecision mergeable autoMergeRequest { enabledAt }
     repository { nameWithOwner }
     ${CHECKS}
@@ -186,6 +187,7 @@ export function detailOf(node: unknown, viewer: string | undefined): PullDetail 
     repo: text(node, 'repository', 'nameWithOwner') ?? '',
     number,
     title: text(node, 'title') ?? '',
+    summary: firstParagraph(text(node, 'body') ?? ''),
     author,
     state,
     head: text(node, 'headRefName') ?? '',
@@ -230,6 +232,25 @@ export function listItemOf(node: unknown, relation: PullRelation): PullListItem 
     autoMerge: at(node, 'autoMergeRequest') !== null && at(node, 'autoMergeRequest') !== undefined,
     readiness: readiness(node, state, checks),
   }
+}
+
+/** The first paragraph of a Markdown description, without HTML comments, headings or markup marks. */
+export function firstParagraph(body: string): string {
+  const paragraphs = body.replace(/<!--[\s\S]*?-->/gu, '').split(/\n\s*\n/u)
+    .map(each => each.trim())
+    .filter(each => each && !/^#{1,6}\s/u.test(each) && !/^_.*_$/u.test(each))
+  const first = paragraphs[0] ?? ''
+  const plain = first.replace(/\*\*|__|`/gu, '').replace(/\[([^\]]+)\]\([^)]*\)/gu, '$1').replace(/\s+/gu, ' ')
+  return plain.length > 400 ? `${plain.slice(0, 399)}…` : plain
+}
+
+function fileOf(value: unknown): PullFile | undefined {
+  const path = text(value, 'filename')
+  if (!path) return undefined
+  const raw = text(value, 'status')
+  const status: PullFile['status'] = raw === 'added' || raw === 'removed' || raw === 'renamed' ? raw : 'modified'
+  const patch = text(value, 'patch')
+  return { path, status, additions: count(value, 'additions') ?? 0, deletions: count(value, 'deletions') ?? 0, ...(patch ? { patch } : {}) }
 }
 
 const METHODS: Record<PullMergeMethod, string> = { squash: 'SQUASH', merge: 'MERGE', rebase: 'REBASE' }
@@ -318,6 +339,18 @@ export class GitHubPullsService extends PullsService {
     const node = at(data, 'repository', 'pullRequest')
     if (!node) throw new PullsError(`${url} was not found`, 'PULLS_NOT_FOUND')
     return detailOf(node, text(data, 'viewer', 'login'))
+  }
+
+  async files(auth: PullAuth, url: string, signal?: AbortSignal): Promise<PullFile[]> {
+    const { owner, repo, number } = this.parts(url)
+    const files: PullFile[] = []
+    for (let page = 1; page <= 10; page++) {
+      const listed = await this.call(auth, `/repos/${owner}/${repo}/pulls/${number}/files?per_page=100&page=${page}`, { signal })
+      const entries = Array.isArray(listed) ? listed : []
+      files.push(...entries.flatMap(each => fileOf(each) ?? []))
+      if (entries.length < 100) break
+    }
+    return files
   }
 
   async merge(auth: PullAuth, url: string, method: PullMergeMethod): Promise<void> {

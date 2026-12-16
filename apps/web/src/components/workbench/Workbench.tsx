@@ -194,7 +194,7 @@ export function Workbench({
             onOpenContext={() => onChange(current => select(current, 'context'))}
           />
         ))}
-        {pullUrl && keep('pull', <PullRequestView workspace={workspace} url={pullUrl} visible={open && active === 'pull'} />)}
+        {pullUrl && keep('pull', <PullRequestView workspace={workspace} url={pullUrl} visible={open && active === 'pull'} draft={overview?.review} />)}
         {keep('files', <FilesView workspace={workspace} focus={state.focus} onPreview={path => onChange(current => openDoc(current, { kind: 'preview', path }))} />)}
         {keep('changes', <ChangesView workspace={workspace} visible={open && active === 'changes'} focus={state.focus} onCount={onChangeCount} onOpenInFiles={path => onChange(current => openTool(current, 'files', path))} onPreview={path => onChange(current => openDoc(current, { kind: 'preview', path }))} />)}
         {terminal && keep('terminal', <TerminalView workspace={workspace} visible={open && active === 'terminal'} />)}

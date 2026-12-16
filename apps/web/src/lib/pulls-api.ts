@@ -42,11 +42,29 @@ export interface PullReadiness {
   reasons: string[]
 }
 
+export interface PullFile {
+  path: string
+  status: 'added' | 'removed' | 'modified' | 'renamed'
+  additions: number
+  deletions: number
+  patch?: string
+}
+
+export type PullVerdict = 'comment' | 'approve' | 'request-changes'
+
+/** Notes tnega drafted with `draft_review`: shown beside the diff, never posted by tnega. */
+export interface DraftReview {
+  url: string
+  summary: string
+  notes: Array<{ path: string; line: number; body: string }>
+}
+
 export interface PullDetail {
   url: string
   repo: string
   number: number
   title: string
+  summary: string
   author: string
   state: PullState
   head: string
@@ -106,6 +124,9 @@ async function call<T>(path: string, workspace: string, body?: unknown): Promise
 export const pullsApi = {
   list: (workspace: string) => call<{ pulls: PullListItem[] }>('/api/pulls', workspace),
   view: (workspace: string, url: string) => call<PullDetail>(`/api/pulls/view?${new URLSearchParams({ url }).toString()}`, workspace),
+  files: (workspace: string, url: string) => call<{ files: PullFile[] }>(`/api/pulls/files?${new URLSearchParams({ url }).toString()}`, workspace),
+  review: (workspace: string, url: string, review: { verdict: PullVerdict; body: string; comments: Array<{ path: string; line: number; body: string }> }) =>
+    call<{ ok: true }>('/api/pulls/review', workspace, { url, ...review }),
   merge: (workspace: string, url: string, method: PullMergeMethod = 'squash') => call<{ ok: true }>('/api/pulls/merge', workspace, { url, method }),
   mergeWhenReady: (workspace: string, url: string, on: boolean) => call<{ ok: true }>('/api/pulls/auto-merge', workspace, { url, on, method: 'squash' }),
   close: (workspace: string, url: string) => call<{ ok: true }>('/api/pulls/close', workspace, { url }),
@@ -147,4 +168,52 @@ export function pullLine(item: PullListItem): string {
   else if (item.checks.total) parts.push('all checks passed')
   if (!parts.length) parts.push(item.state === 'draft' ? 'Draft' : 'Waiting for review')
   return parts.join(' · ')
+}
+
+/** The arguments of a `draft_review` call, when they hold a usable draft. */
+export function draftReviewOf(args: unknown): DraftReview | undefined {
+  if (!args || typeof args !== 'object') return undefined
+  const url: unknown = Reflect.get(args, 'url')
+  const summary: unknown = Reflect.get(args, 'summary')
+  const notes: unknown = Reflect.get(args, 'notes')
+  if (typeof url !== 'string' || !lastPullUrl(url)) return undefined
+  const clean = Array.isArray(notes) ? notes.flatMap(note => {
+    const path: unknown = note && typeof note === 'object' ? Reflect.get(note, 'path') : undefined
+    const line: unknown = note && typeof note === 'object' ? Reflect.get(note, 'line') : undefined
+    const body: unknown = note && typeof note === 'object' ? Reflect.get(note, 'body') : undefined
+    return typeof path === 'string' && typeof line === 'number' && typeof body === 'string' ? [{ path, line, body }] : []
+  }) : []
+  return { url: lastPullUrl(url) ?? url, summary: typeof summary === 'string' ? summary : '', notes: clean }
+}
+
+/** One row of a unified diff, with its old and new line numbers. */
+export interface DiffRow {
+  kind: 'hunk' | 'add' | 'del' | 'ctx'
+  text: string
+  old?: number
+  new?: number
+}
+
+/** A file's `@@` hunks as rows; lines outside a hunk are ignored. */
+export function diffRows(patch: string): DiffRow[] {
+  const rows: DiffRow[] = []
+  let oldLine = 0
+  let newLine = 0
+  for (const line of patch.split('\n')) {
+    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/u.exec(line)
+    if (hunk) {
+      oldLine = Number(hunk[1])
+      newLine = Number(hunk[2])
+      rows.push({ kind: 'hunk', text: (hunk[3] ?? '').trim() })
+    } else if (line.startsWith('+')) {
+      rows.push({ kind: 'add', text: line.slice(1), new: newLine++ })
+    } else if (line.startsWith('-')) {
+      rows.push({ kind: 'del', text: line.slice(1), old: oldLine++ })
+    } else if (line.startsWith('\\')) {
+      continue
+    } else if (rows.length) {
+      rows.push({ kind: 'ctx', text: line.slice(1), old: oldLine++, new: newLine++ })
+    }
+  }
+  return rows
 }
