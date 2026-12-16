@@ -37,7 +37,7 @@ try {
       ['project', '#p/project', async page => page.getByText('I’ll split the work', { exact: false }).first().waitFor()],
       ['files', '#session-fixture', async page => {
         await page.locator('.agent-body').first().waitFor()
-        await page.getByRole('button', { name: /^Show workbench/ }).click()
+        if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
         await page.getByRole('tab', { name: /^Files/ }).click().catch(() => undefined)
         await page.locator('.file-tree-row', { hasText: 'docs' }).click()
         await page.locator('.file-tree-row', { hasText: 'brief.md' }).click()

@@ -1038,99 +1038,6 @@ input[type="radio"]:focus-visible {
   }
 }
 
-/* An option list (controls.md): every choice of one setting in view, the chosen one ticked. */
-.option-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-}
-
-.option-list + .option-list {
-  margin-top: 6px;
-}
-
-.option-list-label {
-  margin: 0 0 4px;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--text-3);
-}
-
-.option-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  width: 100%;
-  min-height: var(--menu-item-h);
-  padding: 9px 12px;
-  border-radius: var(--radius-lg);
-  text-align: left;
-  color: var(--text);
-  transition: background var(--duration-fast);
-}
-
-.option-row:hover:not(:disabled) {
-  background: var(--surface-hover);
-}
-
-.option-row[aria-checked="true"] {
-  background: var(--surface-sunken);
-}
-
-.option-row:focus-visible {
-  outline: 2px solid var(--border-focus);
-  outline-offset: 2px;
-}
-
-.option-row:disabled {
-  opacity: 0.45;
-}
-
-.option-row.danger {
-  color: var(--danger);
-}
-
-.option-row-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  flex: 1;
-  min-width: 0;
-}
-
-.option-row-label {
-  font-size: var(--text-md);
-  font-weight: 600;
-}
-
-.option-row-desc {
-  font-size: var(--text-sm);
-  color: var(--text-3);
-  line-height: 1.4;
-}
-
-.option-row-check {
-  display: grid;
-  place-items: center;
-  width: 16px;
-  margin-top: 2px;
-  flex: none;
-  color: var(--pen);
-}
-
-.session-settings-dialog .dialog-body {
-  gap: 0;
-  padding-top: 12px;
-  padding-bottom: 24px;
-}
-
-/* The narrow header's one button for agent, access and approvals: in --danger while access is full,
-   as the Access word is on a desktop. */
-.header-settings.danger {
-  color: var(--danger);
-}
-
 /* Tooltip (controls.md): an ink pill, 12.5 text, padding 6 10, under its control. It never takes the
    pointer, so moving onto it does not keep it open. TooltipHost places it. */
 .tooltip {
@@ -1178,7 +1085,7 @@ input[type="radio"]:focus-visible {
   /* Clip, not hidden: a hidden frame is still a scroll container, and focusing or revealing anything
      in a folded panel (which sits past the window edge) would scroll the whole layout sideways. */
   overflow: clip;
-  /* The frame (plain.md): the sidebar's tone is the window's; the chat and the side panel lie flush
+  /* The frame (app.md): the sidebar's tone is the window's; the chat and the side panel lie flush
      beside it on --bg, parted by hairlines, with no gaps, corners or shadows. */
   background: var(--bg-sidebar);
 }
@@ -1194,7 +1101,7 @@ input[type="radio"]:focus-visible {
 .app > main {
   grid-row: 1;
   grid-column: 2;
-  /* The frame (plain.md): columns touch; a hairline is the only thing between the sidebar and the chat. */
+  /* The frame (app.md): columns touch; a hairline is the only thing between the sidebar and the chat. */
   border-left: 1px solid var(--border);
   overflow: hidden;
 }
@@ -1325,17 +1232,15 @@ input[type="radio"]:focus-visible {
   color: var(--text-3);
 }
 
-/* Your turn: always first; each row's title is 600 and ends with the word "Your turn" (plain.md). */
+/* Your turn: always first; each row's title is 600 and ends with the word "Your turn" (app.md). */
 .session-item.yours .session-title {
   color: var(--text);
   font-weight: 600;
 }
 
 /* The row's status word steps aside for the … menu while the row is hovered or focused. */
-.session-item:hover .session-button > .status-word,
-.session-item:focus-within .session-button > .status-word,
 .session-item:hover .project-marks,
-.session-item:focus-within .project-marks {
+.session-item:focus-within .project-marks  {
   visibility: hidden;
 }
 
@@ -1587,7 +1492,7 @@ input[type="radio"]:focus-visible {
 }
 
 /*
- * Navigation rows (plain.md, "The frame"), as in Claude's sidebar: a 16px icon and a word, flat until
+ * Navigation rows (app.md, "The frame"), as in Claude's sidebar: a 16px icon and a word, flat until
  * hovered, flush with the rows below. The Search row is the search field itself: at rest it reads as a
  * row, and it takes the surface and the focus ring only while you type in it.
  */
@@ -1771,7 +1676,7 @@ input[type="radio"]:focus-visible {
   background: var(--surface-hover);
 }
 
-/* The open row takes the active tint, as in Claude's sidebar (plain.md, "The frame"). */
+/* The open row takes the active tint, as in Claude's sidebar (app.md, "The frame"). */
 .session-item.active {
   background: var(--surface-active);
 }
@@ -1876,7 +1781,7 @@ input[type="radio"]:focus-visible {
   padding-top: 10px;
 }
 
-/* Footer: the word Settings at the left, the Light / Dark pill of words at the right (plain.md). */
+/* Footer: the word Settings at the left, the Light / Dark pill of words at the right (app.md). */
 .sidebar-settings {
   height: var(--nav-pill-h);
   padding: 0 10px;
@@ -1904,7 +1809,7 @@ input[type="radio"]:focus-visible {
 }
 
 /* ==========================================================================
-   Projects page (plain.md, "The frame"): a heading with New project, a search, then one row per
+   Projects page (app.md, "The frame"): a heading with New project, a search, then one row per
    project: its name, its goal in grey, and at the end a status word or when it last changed.
    ========================================================================== */
 
@@ -2100,7 +2005,7 @@ input[type="radio"]:focus-visible {
 .conv-title-row > .conv-title { margin-left: 0; }
 
 .conv-title-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
-/* The session's menu sits right after its title, as in Claude's app (plain.md, "The frame"). */
+/* The session's menu sits right after its title, as in Claude's app (app.md, "The frame"). */
 .conv-title-row > .menu-root { flex: none; }
 .conv-title-row > .conv-title, .conv-title-row > .conv-title-input { min-width: 0; }
 .background-jobs { flex: none; }
@@ -2213,21 +2118,6 @@ input[type="radio"]:focus-visible {
   white-space: nowrap;
 }
 
-.conv-tag.goal-active {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-
-.conv-tag.goal-complete {
-  background: var(--success-soft);
-  color: var(--success);
-}
-
-.conv-tag.goal-blocked {
-  background: var(--warn-soft);
-  color: var(--warn);
-}
-
 .conv-header-actions {
   display: flex;
   align-items: center;
@@ -2235,7 +2125,7 @@ input[type="radio"]:focus-visible {
   flex: none;
 }
 
-/* The header's tools at its end: words set apart by space alone (plain.md, "The frame"). */
+/* The header's tools at its end: words set apart by space alone (app.md, "The frame"). */
 .header-group {
   display: flex;
   align-items: center;
@@ -2243,46 +2133,7 @@ input[type="radio"]:focus-visible {
   height: var(--control);
 }
 
-
-/* The Workbench pill (plain.md): the word, the changed-file count, then the busiest status word. */
-.work-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: var(--control-lg);
-  padding: 0 10px;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--text-md);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  transition: background var(--duration-fast), color var(--duration-fast), transform var(--duration-fast);
-}
-
-.work-pill-count {
-  color: var(--text-3);
-  font-weight: 500;
-}
-
-.work-pill:hover {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-
-/* Open: the side panel is showing, so the word is pressed with the active tint (plain.md, "The frame"). */
-.work-pill.is-open {
-  background: var(--surface-active);
-  color: var(--text);
-}
-
-.work-pill:active {
-  transform: scale(0.98);
-}
-
-.work-pill:focus-visible,
-.header-more:focus-visible {
+.header-more:focus-visible  {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
 }
@@ -2306,13 +2157,8 @@ input[type="radio"]:focus-visible {
 }
 
 /* A narrow conversation (a preview open beside it) keeps the header to icons. */
-@container conversation (max-width: 620px) {
-  .session-controls .word-choice {
-    max-width: 96px;
-  }
-}
 
-/* The header's Tasks word and its count (plain.md): a number in the same line, not a badge. */
+/* The header's Tasks word and its count (app.md): a number in the same line, not a badge. */
 .header-tasks {
   height: var(--control-sm);
   border-radius: var(--radius-full);
@@ -2566,7 +2412,7 @@ input[type="radio"]:focus-visible {
   color: var(--text);
 }
 
-/* Recent sessions (plain.md, "Chat column"): a quiet label, then three cards side by side. */
+/* Recent sessions (app.md, "Chat column"): a quiet label, then three cards side by side. */
 .welcome-recent {
   width: 100%;
   margin: 56px auto 0;
@@ -2938,7 +2784,7 @@ input[type="radio"]:focus-visible {
   flex: 1;
 }
 
-/* An agent turn (plain.md, "The frame"): plain text across the column, with no avatar or mark. */
+/* An agent turn (app.md, "The frame"): plain text across the column, with no avatar or mark. */
 .agent-turn {
   display: flex;
   flex-direction: column;
@@ -2949,7 +2795,6 @@ input[type="radio"]:focus-visible {
 .agent-avatar {
   padding-top: 0;
 }
-
 
 .agent-body {
   display: flex;
@@ -2981,7 +2826,7 @@ input[type="radio"]:focus-visible {
   }
 }
 
-/* Turn actions are small words (plain.md): "Copy", "Edit", "Retry", "Fork from here". */
+/* Turn actions are small words (app.md): "Copy", "Edit", "Retry", "Fork from here". */
 .turn-action {
   display: inline-flex;
   align-items: center;
@@ -3167,7 +3012,7 @@ input[type="radio"]:focus-visible {
   gap: 10px;
 }
 
-/* A notice says what it is in one word before its sentence (plain.md): Note, Warning, Failed. */
+/* A notice says what it is in one word before its sentence (app.md): Note, Warning, Failed. */
 .notice-word {
   flex: none;
   align-self: flex-start;
@@ -3272,7 +3117,7 @@ input[type="radio"]:focus-visible {
 /* --- steps: thoughts, tool calls and their folds -------------------------- */
 
 /*
- * Steps (plain.md, "Steps in a turn"). Folded, a run is one sentence: the work in plain words, failures
+ * Steps (app.md, "Steps in a turn"). Folded, a run is one sentence: the work in plain words, failures
  * written out in --danger, the time, a chevron. Opened, the steps are flat rows on the panel, indented
  * under the line: the verb in a 90 px column, the target in mono and the reason at the right when it
  * failed. No mark, no frame, no badge, no spinner; a running step's words shimmer.
@@ -5988,11 +5833,6 @@ input[type="radio"]:focus-visible {
   padding-right: calc(16px + max(0px, var(--window-controls-width, 0px) - var(--window-controls-gap, 0px)));
 }
 
-/* Keep the header's Work pill and menu button inside the 32px Windows/Linux title bar in every density. */
-.desktop-chrome:not(.window-controls-left) .work-pill {
-  height: var(--control);
-}
-
 .desktop-chrome:not(.window-controls-left) .header-more {
   width: var(--control);
   height: var(--control);
@@ -6088,34 +5928,6 @@ input[type="radio"]:focus-visible {
 
 .zoom-level:hover {
   background: var(--surface-hover, var(--surface-sunken));
-  color: var(--text);
-}
-
-.session-controls {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-}
-
-/* Under the composer, outside its box: the session's settings as quiet words (plain.md, "Composer"). */
-.composer-under {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-height: var(--control);
-  margin-top: 6px;
-  padding: 0 8px;
-  color: var(--text-3);
-}
-
-.composer-under .word-choice {
-  color: var(--text-3);
-  font-size: var(--text-sm);
-}
-
-.composer-under .word-choice:hover:not(:disabled),
-.composer-under .word-choice[aria-expanded="true"] {
   color: var(--text);
 }
 
@@ -6685,36 +6497,6 @@ button.composer-file:hover {
   margin: 2px 0 10px;
 }
 
-/* ==========================================================================
-   Plain — status words, word buttons and file extensions (docs/design/plain.md)
-   ========================================================================== */
-
-/* Status as a word (plain.md, "Status words"): small type at the end of a row, one word per state. */
-.status-word {
-  flex: none;
-  display: inline-flex;
-  align-items: baseline;
-  font-size: var(--text-sm);
-  line-height: 1.4;
-  font-weight: 500;
-  color: var(--text-3);
-  white-space: nowrap;
-}
-
-/* Your turn is the one status with a colour: a warm signal light, not heavier ink (Ocean Rain, 12-08). */
-.status-word.status-you {
-  color: var(--status-you);
-  font-weight: 600;
-}
-
-.status-word.status-working {
-  color: var(--text-2);
-}
-
-.status-word.status-failed {
-  color: var(--danger);
-}
-
 /* Working… : three dots that fill in turn; under reduced motion they simply stand still. */
 .status-dots::after {
   content: '…';
@@ -6734,7 +6516,7 @@ button.composer-file:hover {
   .status-dots::after { animation: none; }
 }
 
-/* Words for things that used to be icon buttons (plain.md): flat until hovered, the word is the control. */
+/* Words for things that used to be icon buttons (app.md): flat until hovered, the word is the control. */
 .text-button {
   display: inline-flex;
   align-items: center;
@@ -6783,7 +6565,7 @@ button.composer-file:hover {
   font-size: var(--text-xs);
 }
 
-/* File types as their extension in mono (plain.md: no file-type icons). */
+/* File types as their extension in mono (app.md: no file-type icons). */
 .file-ext {
   flex: none;
   display: inline-grid;

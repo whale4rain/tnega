@@ -25,7 +25,6 @@ import type {
   UserDecision,
 } from './project-types'
 import { REACTIONS, isReactionEmoji } from './project-types'
-import type { Weather } from './weather'
 
 export interface Approval {
   id: string
@@ -738,29 +737,6 @@ export function boardFeed(state: ProjectState, limit = 4): BoardEvent[] {
 }
 
 /**
- * One thread's weather (docs/design/weather-language.md): snow when it waits
- * on you, storm when it failed, drizzle while it works, clear otherwise.
- */
-export function threadWeather(state: ProjectState, thread: ThreadRecord): Weather {
-  const current = threadState(state, thread)
-  if (current === 'waiting' || current === 'blocked') return 'snow'
-  if (current === 'failed') return 'storm'
-  if (current === 'working') return 'drizzle'
-  return 'clear'
-}
-
-/** The project's forecast: the most urgent weather among its threads. */
-export function projectWeather(state: ProjectState): Weather {
-  const weathers = workerThreads(state).map(thread => threadWeather(state, thread))
-  if (weathers.includes('storm')) return 'storm'
-  if (weathers.includes('snow')) return 'snow'
-  const working = weathers.filter(weather => weather === 'drizzle').length
-  if (working >= 2) return 'rain'
-  if (working === 1) return 'drizzle'
-  return 'clear'
-}
-
-/**
  * The line under a Board card's title: the step it is on, what it is waiting
  * for, or the first line of what it reported.
  */
@@ -812,18 +788,16 @@ export function threadArtifacts(state: ProjectState, threadId: string): Artifact
 }
 
 /**
- * A thread's status light: the compact form of its weather (see
- * docs/design/weather-language.md), so each colour keeps one meaning. Snow
- * (waiting on you or blocked) is the warning light, storm the danger light,
- * drizzle the working light; a result you have not opened yet is green.
+ * Where a thread stands, in one tone: waiting on you (or blocked), failed, working, a result you
+ * have not opened yet, or nothing new.
  */
 export type LightTone = 'waiting' | 'failed' | 'working' | 'ready' | 'idle'
 
 export function threadLight(state: ProjectState, thread: ThreadRecord, seen?: Readonly<Record<string, number>>): LightTone {
-  const weather = threadWeather(state, thread)
-  if (weather === 'snow') return 'waiting'
-  if (weather === 'storm') return 'failed'
-  if (weather === 'drizzle') return 'working'
+  const current = threadState(state, thread)
+  if (current === 'waiting' || current === 'blocked') return 'waiting'
+  if (current === 'failed') return 'failed'
+  if (current === 'working') return 'working'
   return seen && isUnread(state, thread, seen) ? 'ready' : 'idle'
 }
 

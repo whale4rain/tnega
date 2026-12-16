@@ -81,7 +81,7 @@ label,
     font-size: 16px;
   }
 
-  /* Chat is the whole screen, flush to every edge (plain.md, "The frame"); only the safe area is kept. */
+  /* Chat is the whole screen, flush to every edge (app.md, "The frame"); only the safe area is kept. */
   .app > main,
   .app.sidebar-closed > main {
     margin: env(safe-area-inset-top) 0 0;
@@ -127,15 +127,6 @@ label,
 
   .context-meter {
     display: none;
-  }
-
-  /* On a phone the Workbench pill keeps its word and drops the count and status (plain.md). */
-  .work-pill {
-    height: var(--control-lg);
-    padding: 0 8px;
-    justify-content: center;
-    font-size: var(--text-sm);
-    font-weight: 500;
   }
 
   /* The header's word buttons sit close so the title keeps room to read. */
@@ -188,8 +179,7 @@ label,
   }
 
   /* The session's settings step aside while you type, so the composer sits on the keys. */
-  [data-keyboard="open"] .composer-under,
-  [data-keyboard="open"] .conversation.is-welcome .welcome-recent {
+    [data-keyboard="open"] .conversation.is-welcome .welcome-recent  {
     display: none;
   }
 

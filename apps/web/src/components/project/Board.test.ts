@@ -59,10 +59,10 @@ it('answers what needs you first, as work rows, and keeps the dashboard out', ()
   const yours = view.getByRole('region', { name: 'Your turn' })
   expect(yours.querySelectorAll('.work-row.tone-you')).toHaveLength(2)
   expect(within(yours).getByText('Which colour for the button?')).toBeTruthy()
-  // A failure reason takes the danger tone; the state is said once per row, as a word, never a mark.
+  // A failure reason takes the danger tone; the state is said once per row, as one signal dot.
   expect(within(yours).getByText('The build broke').className).toContain('failed')
   for (const row of view.container.querySelectorAll('.work-row')) {
-    expect(row.querySelectorAll('.status-word').length).toBeLessThanOrEqual(1)
+    expect(row.querySelectorAll('.signal').length).toBeLessThanOrEqual(1)
     expect(row.querySelector('svg')).toBeNull()
   }
   expect(within(yours).getAllByText('Your turn').length).toBeGreaterThan(0)
@@ -93,13 +93,13 @@ it('shows an empty Board as one sentence, with no drawing', () => {
   expect(empty.querySelectorAll('p')).toHaveLength(1)
 })
 
-it('draws a thread card as one work row with a single status word, and tints the open one', () => {
+it('draws a thread card as one work row with a single signal, and tints the open one', () => {
   const onOpen = vi.fn()
   const onReply = vi.fn()
   const view = render(createElement(ThreadCard, { state: state(threads), threadId: 'ask', active: true, onOpen, onReply }))
   const card = view.container.querySelector('.thread-card')!
   expect(card.className).toContain('active')
-  expect([...card.querySelectorAll('.status-word')].map(node => node.textContent)).toEqual(['Your turn'])
+  expect(card.querySelectorAll('.signal-you')).toHaveLength(1)
   const open = view.getByRole('button', { name: 'Open thread Thread ask: Waiting on you' })
   expect(open.getAttribute('aria-pressed')).toBe('true')
   fireEvent.click(open)

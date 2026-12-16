@@ -1,16 +1,17 @@
 import type { ReactNode } from 'react'
-import { StatusWord, STATUS_WORD, type StatusKind } from './StatusWord'
+import { signalOf, type StatusKind } from '../lib/work-items'
+import { Signal } from './Signal'
 
 /**
- * Where a piece of work stands, as the row draws it (docs/design/plain.md): `you` is a white row
+ * Where a piece of work stands, as the row draws it (docs/design/app.md, "Layers"): `you` is a white row
  * with the title in 600, `selected` is sunken, `flat` sits on the panel.
  */
 export type WorkRowTone = 'you' | 'selected' | 'flat'
 
 /**
  * The work row: the one component for "a piece of work". The title over what it is doing now, and
- * at the right one status word ("Your turn", "Working", "Failed"…) or, when nothing is happening,
- * the time. The state is said once. The whole row is one button; `actions` are word buttons that
+ * at the right one signal: a rust dot when it needs you (a failure too), a pulsing grey dot while it
+ * works, or, when nothing is happening, the time. The state is said once. The whole row is one button; `actions` are word buttons that
  * appear on hover or focus at the right, over the status.
  */
 export function WorkRow({
@@ -64,8 +65,8 @@ export function WorkRow({
           <span className="work-row-title">{title}</span>
           {line && <span className={`work-row-line${failed ? ' failed' : ''}`}>{line}</span>}
         </span>
-        {STATUS_WORD[mark]
-          ? <StatusWord kind={mark} className="work-row-status" title={[markLabel, time].filter(Boolean).join(' · ')} />
+        {signalOf(mark) !== 'idle'
+          ? <span className="work-row-status" title={[markLabel, time].filter(Boolean).join(' · ')}><Signal signal={signalOf(mark)} /></span>
           : time && <span className="work-row-time" title={timeTitle}>{time}</span>}
       </button>
       {actions && <span className="work-row-actions">{actions}</span>}

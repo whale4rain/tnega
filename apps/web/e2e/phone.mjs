@@ -180,9 +180,10 @@ try {
       await waitFor(async () => (await page.getByRole('listbox', { name: 'Permissions' }).count()) === 0, 'scrim closes the sheet')
     })
 
-    await check(`${theme}: the Workbench slides up from the bottom, fills with the tree when empty, and separates stacked panes`, async () => {
-      await page.getByRole('button', { name: /^Show workbench/ }).tap()
+    await check(`${theme}: the side panel slides up from the bottom, fills with the tree when empty, and separates stacked panes`, async () => {
+      await page.getByRole('button', { name: 'Show side panel' }).tap()
       const workbench = page.getByRole('complementary', { name: 'Workbench' })
+      await workbench.getByRole('tab', { name: 'Files' }).tap()
       await waitFor(async () => {
         const box = await workbench.boundingBox()
         return Boolean(box && box.y + box.height <= 845 && box.y > 20)
@@ -296,7 +297,7 @@ try {
     })
 
     await check(`${theme}: the Workbench sheet closes with a drag down from its top`, async () => {
-      await page.getByRole('button', { name: /^Show workbench/ }).tap()
+      await page.getByRole('button', { name: 'Show side panel' }).tap()
       const workbench = page.locator('aside.workbench')
       const box = await onScreen(workbench, 'Workbench')
       await drag(page, { x: 195, y: box.y + 8 }, { x: 198, y: box.y + 420 })

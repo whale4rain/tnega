@@ -3,7 +3,7 @@ import { useId, useState, type ReactNode } from 'react'
 import { useCopy } from '../lib/hooks'
 
 /**
- * A notice that something needs installing (plain.md): one white card one line tall, a sentence, one
+ * A notice that something needs installing (app.md): one white card one line tall, a sentence, one
  * sunken pill action and a round close. "How to
  * install" opens the command inside the same card, in a sunken mono block with an ink "Copy command".
  */
