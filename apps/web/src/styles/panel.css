@@ -8,7 +8,7 @@
 /* --- Tabs ---------------------------------------------------------------------------------------- */
 
 .app .wb-tab {
-  height: var(--titlebar-h);
+  height: calc(var(--titlebar-h) - 8px);
   padding: 0 8px;
   border-radius: 0;
   border-bottom: 2px solid transparent;

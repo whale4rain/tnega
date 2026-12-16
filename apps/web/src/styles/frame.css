@@ -62,6 +62,7 @@
 
 .app .wb-header {
   height: var(--titlebar-h);
+  padding: 0 2px 0 6px;
 }
 
 .app .wb-body {
@@ -69,6 +70,29 @@
   background: var(--surface);
   border: 0;
   border-radius: var(--radius-surface);
+  overflow: hidden;
+}
+
+.app .wb-body .wb-view {
+  gap: 0;
+}
+
+.app .wb-body .wb-toolbar {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.app .wb-body .wb-card {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.app .wb-body .wb-card.terminal-card {
+  border: 0;
+}
+
+.app .wb-body .wb-card.wb-flow {
+  margin: 0;
 }
 
 /* --- Sidebar ------------------------------------------------------------- */
