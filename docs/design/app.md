@@ -236,6 +236,18 @@ Data, Code (`artifactKind()`).
   chip ("On “title” (v3), the chart: …"), the request for the next version.
 - **Changes from vN** marks the words a version added with a green tint (`--success-soft`); it
   reads a page as its words.
+- **Open full** fills the main area (the side panel folds away), with "Back to chat": a radio of
+  Page / Changes from vN / Source, Comment and Export; a right rail with Versions (pick one to see
+  it, Restore), a note on versions and Made in (the task); a composer at the foot, "Ask for a
+  change to this page", which goes back to the task with the request and the artifact as a
+  context chip.
+- **Artifacts** row in the sidebar under Home opens `#artifacts`: a grid of filled tiles (drawn kind
+  tile, title, "Kind · task · when") across every folder, newest first, with the kind as a radio
+  group (All / Pages / Docs / Slides / Sheets / Images) and a folder menu when there are several.
+- **Phone**: an artifact card opens the full-screen viewer: back, title and the version button in
+  the header; Comment / Share (the export menu) / Ask for a change at the foot, each 44px tall.
+- Not yet: the rust dot for a draft tnega asks you to check, "Used by", and project artifacts in
+  the grid (they stay on the project's Library tab).
 
 ## Still to come
 

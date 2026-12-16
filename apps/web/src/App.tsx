@@ -10,6 +10,8 @@ import { SettingsDialog, type SettingsSection } from './components/SettingsDialo
 import { Sidebar, type PickedSession, type SidebarView } from './components/Sidebar'
 import { useWorkLists } from './lib/work-lists'
 import { allWork, sessionKind, type WorkItem } from './lib/work-items'
+import { ArtifactFull, changeContext, type ChangeRequest } from './components/artifacts/ArtifactFull'
+import { ArtifactsPage } from './components/artifacts/ArtifactsPage'
 import { Workbench, WORKBENCH_MIN_WIDTH, type WorkbenchProject } from './components/workbench/Workbench'
 import { enterProject, openDoc, openSideChat, openTool, persisted, restore, toggle, type WorkbenchState } from './lib/workbench'
 import { useChangeCount } from './lib/hooks'
@@ -46,7 +48,16 @@ interface ProjectRoute {
 
 function sessionFromHash(): string | undefined {
   const id = location.hash.replace(/^#\/?/, '')
-  return /^[\w-]{6,}$/.test(id) ? id : undefined
+  return /^[\w-]{6,}$/.test(id) && id !== 'artifacts' ? id : undefined
+}
+
+/** The Artifacts page (`#artifacts`) or one artifact filling the main area (`#artifacts/<id>`). */
+type ArtifactRoute = { kind: 'all' } | { kind: 'one'; id: string; from?: 'all' | undefined }
+
+function artifactFromHash(): ArtifactRoute | undefined {
+  const match = location.hash.match(/^#\/?artifacts(?:\/([\w.-]+))?$/)
+  if (!match) return undefined
+  return match[1] ? { kind: 'one', id: match[1] } : { kind: 'all' }
 }
 
 /** `#p/<project>` or `#p/<project>/<thread>`. */
@@ -89,6 +100,7 @@ export function App() {
   const [sessionsFor, setSessionsFor] = useState<string | undefined>()
   const [projectsFor, setProjectsFor] = useState<string | undefined>()
   const [selectedId, setSelectedId] = useState<string | undefined>(sessionFromHash)
+  const [artifactRoute, setArtifactRoute] = useState<ArtifactRoute | undefined>(artifactFromHash)
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 860)
   // The search window (Ctrl+K, or the search button atop the sidebar).
   const [searching, setSearching] = useState(false)
@@ -338,6 +350,7 @@ export function App() {
   const inProject = mode === 'projects' && Boolean(projectRoute.id)
   const sidebarView: SidebarView = inProject && projectRoute.id
     ? { kind: 'project', path: workspace, id: projectRoute.id, threadId: projectRoute.threadId }
+    : artifactRoute?.kind === 'all' || (artifactRoute?.kind === 'one' && artifactRoute.from === 'all') ? { kind: 'artifacts' }
     : selectedId ? { kind: 'session', path: workspace, id: selectedId } : { kind: 'home' }
 
   // A project screen puts its own tabs (Board, Library, Routines, threads) at the
@@ -384,6 +397,7 @@ export function App() {
 
   const select = useCallback((id: string | undefined) => {
     setMode('sessions')
+    setArtifactRoute(undefined)
     setSelectedId(id)
     // Transcripts belong to the session being left; the workspace tools stay.
     setWorkbench(current => ({ ...current, docs: current.docs.filter(doc => doc.kind !== 'subagent'), ...(current.active.startsWith('subagent:') ? { active: 'files' } : {}) }))
@@ -393,6 +407,7 @@ export function App() {
 
   const openProject = useCallback((id: string | undefined, threadId?: string) => {
     setMode('projects')
+    setArtifactRoute(undefined)
     setProjectRoute({ ...(id ? { id } : {}), ...(threadId ? { threadId } : {}) })
     setHash(id ? `#p/${id}${threadId ? `/${threadId}` : ''}` : '')
     if (window.innerWidth <= 860) setSidebarOpen(false)
@@ -408,11 +423,17 @@ export function App() {
   useEffect(() => {
     const onHash = () => {
       const project = projectFromHash()
-      if (project) {
+      const artifacts = artifactFromHash()
+      if (artifacts) {
+        setMode('sessions')
+        setArtifactRoute(artifacts)
+      } else if (project) {
+        setArtifactRoute(undefined)
         setMode('projects')
         setProjectRoute(project)
       } else {
         setMode('sessions')
+        setArtifactRoute(undefined)
         setSelectedId(sessionFromHash())
       }
     }
@@ -465,6 +486,39 @@ export function App() {
   const enterWorkspace = (path: string) => {
     if (path !== workspace) setWorkspace(path)
   }
+
+  // --- artifacts (docs/design/app.md, "Artifacts") ----------------------------
+
+  const openArtifacts = () => {
+    setMode('sessions')
+    setArtifactRoute({ kind: 'all' })
+    setHash('#artifacts')
+    if (window.innerWidth <= 860) setSidebarOpen(false)
+  }
+  const openArtifactFull = (id: string, from?: 'all') => {
+    setMode('sessions')
+    setArtifactRoute({ kind: 'one', id, ...(from ? { from } : {}) })
+    setHash(`#artifacts/${id}`)
+    // It fills the main area, so the side panel folds away to give it the room.
+    setWorkbench(current => ({ ...current, open: false }))
+  }
+  /** In the chat an artifact opens as a side-panel tab; on a phone it fills the screen. */
+  const openArtifact = (id: string, label: string) => {
+    if (startsFolded()) openArtifactFull(id)
+    else setWorkbench(current => openDoc(current, { kind: 'library', id, label }))
+  }
+  const closeArtifact = () => {
+    if (artifactRoute?.kind === 'one' && artifactRoute.from === 'all') openArtifacts()
+    else select(selectedId)
+  }
+  /** "Ask for a change": back to the task that made it, with the request in its composer. */
+  const askForChange = (request: ChangeRequest) => {
+    select(request.sessionId && sessions.some(session => session.id === request.sessionId) ? request.sessionId : selectedId)
+    const context = { label: `About ${request.title}`, text: changeContext(request) }
+    // The task's composer mounts with this render; the words go in once it is there.
+    setTimeout(() => insertIntoComposer({ ...(request.text ? { text: request.text } : {}), context }), 0)
+  }
+  const sessionTitle = (id: string) => sessions.find(session => session.id === id)?.title
 
   const forkSession = async (path: string, id: string) => {
     try {
@@ -592,6 +646,7 @@ export function App() {
         onKindChange={setAgentType}
         view={sidebarView}
         onHome={() => select(undefined)}
+        onArtifacts={openArtifacts}
         onNewTask={() => select(undefined)}
         onSearch={() => setSearching(true)}
         onSelectSession={(path, id) => { enterWorkspace(path); select(id) }}
@@ -636,7 +691,32 @@ export function App() {
         )
         : null)}
 
-      {inProject && workspace ? null : workspace
+      {inProject && workspace ? null : workspace && artifactRoute?.kind === 'all'
+        ? (
+          <ArtifactsPage
+            workspaces={workspaces ?? NO_WORKSPACES}
+            folderName={path => folderName(parseWorkspace(path).path)}
+            taskTitle={(path, id) => (path === workspace ? sessionTitle(id) : undefined)}
+            sidebarOpen={sidebarOpen}
+            onToggleSidebar={() => setSidebarOpen(open => !open)}
+            onOpen={(path, id) => { enterWorkspace(path); openArtifactFull(id, 'all') }}
+          />
+        )
+        : workspace && artifactRoute?.kind === 'one'
+        ? (
+          <ArtifactFull
+            key={`${workspace}\n${artifactRoute.id}`}
+            workspace={workspace}
+            id={artifactRoute.id}
+            taskTitle={sessionTitle}
+            sidebarOpen={sidebarOpen}
+            onToggleSidebar={() => setSidebarOpen(open => !open)}
+            onBack={closeArtifact}
+            onOpenTask={id => select(id)}
+            onAsk={askForChange}
+          />
+        )
+        : workspace
         ? (
           <Conversation
             onConfigSaved={setViewConfig}
@@ -681,7 +761,7 @@ export function App() {
             onOpenSettings={() => setDialog('settings')}
             onOpenSubagent={(id, label) => setWorkbench(current => openDoc(current, { kind: 'subagent', id, label }))}
             onOpenFile={path => setWorkbench(current => openDoc(current, { kind: 'preview', path }))}
-            onOpenArtifact={(id, label) => setWorkbench(current => openDoc(current, { kind: 'library', id, label }))}
+            onOpenArtifact={openArtifact}
             onOpenPath={openPath}
             onOpenChange={path => setWorkbench(current => openTool(current, 'changes', path))}
             onOpenPullRequest={() => setWorkbench(current => openTool(current, 'pull'))}
@@ -724,6 +804,7 @@ export function App() {
           titleSlot={setTitleBar}
           sessionId={mode === 'sessions' ? selectedId : undefined}
           session={openSession}
+          onOpenArtifactFull={id => openArtifactFull(id)}
         />
       )}
 

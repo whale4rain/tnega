@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronRight, MoreHorizontal, PanelLeft, Plus, Search, SlidersHorizontal } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, FileText, MoreHorizontal, PanelLeft, Plus, Search, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { sessionLink } from '@tnega/client/session-link'
 import { copyToClipboard, folderName, useScrollFade } from '../lib/hooks'
@@ -36,6 +36,7 @@ export interface PickedSession {
 /** What the main view shows, so the sidebar can mark its row. */
 export type SidebarView =
   | { kind: 'home' }
+  | { kind: 'artifacts' }
   | { kind: 'session'; path: string; id: string }
   | { kind: 'project'; path: string; id: string; threadId?: string | undefined }
 
@@ -69,6 +70,7 @@ export function Sidebar({
   onKindChange,
   view,
   onHome,
+  onArtifacts,
   onNewTask,
   onSearch,
   onSelectSession,
@@ -95,6 +97,8 @@ export function Sidebar({
   onKindChange: (kind: AgentType) => void
   view: SidebarView
   onHome: () => void
+  /** The Artifacts page: everything tasks made, across folders. */
+  onArtifacts?: () => void
   onNewTask: () => void
   /** Opens the search window. */
   onSearch: () => void
@@ -270,6 +274,17 @@ export function Sidebar({
           <span className="side-row-title">Home</span>
           {needsYou > 0 && <span className="side-count attention">{needsYou}</span>}
         </button>
+        {onArtifacts && (
+          <button
+            type="button"
+            className={`side-row${view.kind === 'artifacts' ? ' on' : ''}`}
+            onClick={onArtifacts}
+            aria-current={view.kind === 'artifacts' ? 'page' : undefined}
+          >
+            <FileText size={14} strokeWidth={1.75} aria-hidden />
+            <span className="side-row-title">Artifacts</span>
+          </button>
+        )}
       </nav>
 
       <div className="side-list scroll-fade" ref={list}>
