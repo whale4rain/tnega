@@ -1,5 +1,5 @@
 import { completionObserver, notifyDesktopWaiting } from '../lib/desktop-completion'
-import { Check, ChevronDown, MoreHorizontal, X } from 'lucide-react'
+import { Check, ChevronDown, MoreHorizontal, PanelRight, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, attachRun, streamRun } from '../lib/api'
 import { sessionLink } from '@tnega/client/session-link'
@@ -13,7 +13,7 @@ import { inTitleBar } from '../lib/desktop-chrome'
 import { confirmDialog } from '../lib/dialogs'
 import { MAX_IMAGES_PER_MESSAGE } from '../lib/attachments'
 import { base64FromFile } from '../lib/attached-files'
-import { applyStream, beginRun, formatTokens, fromEvents, keepUnchanged, noteSettingChange, settingChangeText, type Entry } from '../lib/timeline'
+import { applyStream, beginRun, fromEvents, keepUnchanged, noteSettingChange, settingChangeText, type Entry } from '../lib/timeline'
 import type {
   AgentType,
   ConfigSnapshot,
@@ -23,10 +23,8 @@ import type {
   PlanPayload,
   SessionDetail,
   SessionEvent,
-  SessionMetrics,
   SessionPageRange,
   SessionRecovery,
-  UsageTotals,
   SessionSummary,
   SlashCommand,
   StreamEvent,
@@ -45,7 +43,7 @@ import { QueuedMessages, type QueuedMessage } from './QueuedMessages'
 import { BackgroundJobs } from './BackgroundJobs'
 import { LinkContext, type LinkHandlers } from '../lib/links'
 import { insertIntoComposer, navigateBrowser } from '../lib/browser-live'
-import { formatCost, formatRate } from '../lib/usage'
+import { overviewOf, publishOverview } from '../lib/run-overview'
 
 /** Transcript messages per history page; one page opens a long session. */
 const HISTORY_PAGE = 50
@@ -85,7 +83,6 @@ export function Conversation({
   onTemporaryChat,
   onAside,
   workbenchOpen = false,
-  changeCount,
   onBrowserActivity,
   sidebarOpen,
   onToggleSidebar,
@@ -129,8 +126,6 @@ export function Conversation({
   const [summary, setSummary] = useState<SessionSummary | undefined>()
   const [entries, setEntries] = useState<readonly Entry[]>([])
   const [context, setContext] = useState<ContextUsage | undefined>()
-  const [metrics, setMetrics] = useState<SessionMetrics | undefined>()
-  const [usage, setUsage] = useState<UsageTotals | undefined>()
   const [plan, setPlan] = useState<PlanPayload | undefined>()
   const [goal, setGoal] = useState<GoalState | null>(null)
   const [commands, setCommands] = useState<SlashCommand[]>([])
@@ -232,8 +227,6 @@ export function Conversation({
     setEntries(current => sameSession ? keepUnchanged(current, next) : next)
     setPage(detail.page)
     setContext(detail.context)
-    setMetrics(detail.metrics)
-    setUsage(detail.usage)
     setPlan(latestPlan(detail.events))
     setRemoteRunning(detail.running && streamingFor.current !== detail.summary.id)
     setRecovery(detail.recovery)
@@ -262,8 +255,6 @@ export function Conversation({
       setSummary(undefined)
       setEntries([])
       setContext(undefined)
-      setMetrics(undefined)
-      setUsage(undefined)
       setPlan(undefined)
       setGoal(null)
       setRemoteRunning(false)
@@ -291,8 +282,6 @@ export function Conversation({
         // is on its way must not land on it.
         setSummary(undefined)
         setContext(undefined)
-        setMetrics(undefined)
-        setUsage(undefined)
         setGoal(null)
         setPlan(undefined)
         setRecovery(undefined)
@@ -968,6 +957,9 @@ export function Conversation({
   const agentId = summary?.id ?? streamingFor.current ?? 'draft'
   const timelineAgent = useMemo<TimelineAgent>(() => ({ id: agentId, role: 'coordinator' }), [agentId])
   const waiting = approvals.length > 0
+  // The side panel's Overview reads what this session did from here (lib/run-overview.ts).
+  const overview = useMemo(() => (sessionId ? overviewOf(`${workspace}\n${sessionId}`, entries, live, plan) : undefined), [workspace, sessionId, entries, live, plan])
+  useEffect(() => { publishOverview(overview) }, [overview])
   const contextRatio = context && context.limit > 0 ? context.ratio : undefined
   const sky = useMemo<TimelineSky>(() => ({
     waiting,
@@ -1050,14 +1042,11 @@ export function Conversation({
             </button>
           )}
           {sessionId && <BackgroundJobs key={`${workspace}:${sessionId}`} workspace={workspace} sessionId={sessionId} onOpenBrowser={onBrowserActivity} />}
-          {context && context.limit > 0 && <ContextMeter context={context} metrics={metrics} usage={usage} />}
-          {onToggleWorkbench && (
-            <WorkPill
-              open={workbenchOpen}
-              count={changeCount}
-              busiest={waiting ? 'you' : live ? 'working' : undefined}
-              onToggle={onToggleWorkbench}
-            />
+          {/* The side panel opens from one quiet icon; once open, its own tabs and ✕ take over (app.md, "Side panel"). */}
+          {onToggleWorkbench && !workbenchOpen && (
+            <button type="button" className="icon-button small header-panel" aria-label="Show side panel" title="Show side panel (Ctrl+J)" onClick={onToggleWorkbench}>
+              <PanelRight size={16} />
+            </button>
           )}
           </div>
         </div>)}
@@ -1120,7 +1109,8 @@ export function Conversation({
             </div>
           )}
           {sessionId && <QuestionPanel key={`${workspace}:${sessionId}`} workspace={workspace} sessionId={sessionId} running={live} onResumeQueued={() => { pendingResume.current = sessionId; setResumeVersion(version => version + 1) }} />}
-          {plan && (plan.items.length > 0 || plan.status === 'pending') && <PlanPanel plan={plan} running={live} />}
+          {/* With the side panel open, the plan lives in its Overview. */}
+          {!workbenchOpen && plan && (plan.items.length > 0 || plan.status === 'pending') && <PlanPanel plan={plan} running={live} />}
           {sessionId && (
             <QueuedMessages
               items={queues[sessionId] ?? []}
@@ -1248,66 +1238,7 @@ function EditableTitle({ value, onSave }: { value: string; onSave: (value: strin
   )
 }
 
-function ContextMeter({ context, metrics, usage }: { context: ContextUsage; metrics: SessionMetrics | undefined; usage: UsageTotals | undefined }) {
-  const ratio = Math.min(1, Math.max(0, context.ratio))
-  const tone = ratio > 0.85 ? 'danger' : ratio > 0.65 ? 'warn' : 'ok'
-  const percent = Math.round(ratio * 100)
-  const tokens = usage ?? metrics
-  const cost = formatCost(usage?.cost)
-  const hitRate = formatRate(usage?.cacheHitRate ?? metrics?.cacheHitRate)
-  return (
-    <div className={`context-meter tone-${tone}`} tabIndex={0} aria-label={`Context ${percent}% used${cost ? `, ${cost} spent` : ''}`}>
-      <span className="context-percent" aria-hidden>{percent}%</span>
-      <div className="context-pop" role="tooltip">
-        <div className="context-pop-row"><span>Context</span><strong>{percent}% · {formatTokens(context.tokens)} / {formatTokens(context.limit)}</strong></div>
-        {tokens && tokens.responses > 0 && (
-          <>
-            <div className="context-pop-sep" />
-            <div className="context-pop-row"><span>Input tokens</span><strong>{formatTokens(tokens.promptTokens)}</strong></div>
-            {tokens.cachedTokens > 0 && <div className="context-pop-row sub"><span>from cache</span><strong>{formatTokens(tokens.cachedTokens)}</strong></div>}
-            {hitRate && <div className="context-pop-row"><span>Cache hit rate</span><strong>{hitRate}</strong></div>}
-            <div className="context-pop-row"><span>Output tokens</span><strong>{formatTokens(tokens.completionTokens)}</strong></div>
-            {usage && usage.reasoningTokens > 0 && <div className="context-pop-row sub"><span>reasoning</span><strong>{formatTokens(usage.reasoningTokens)}</strong></div>}
-            <div className="context-pop-row"><span>Responses</span><strong>{tokens.responses}</strong></div>
-            {metrics?.tokensPerSecond !== undefined && <div className="context-pop-row"><span>Speed</span><strong>{Math.round(metrics.tokensPerSecond)} tok/s</strong></div>}
-            <div className="context-pop-row"><span>Estimated cost</span><strong>{cost ?? '—'}</strong></div>
-          </>
-        )}
-        <div className="context-pop-note">
-          {context.source === 'provider' ? 'Context reported by the model provider' : 'Context estimated'}
-          {tokens && tokens.responses > 0 && !cost ? ' · add prices to this model in Settings → Models to see cost' : ''}
-        </div>
-      </div>
-    </div>
-  )
-}
 
-/**
- * The Workbench toggle (plain.md): the word "Workbench", then the count of files changed since the
- * last commit and the status word of the busiest state inside ("Your turn", "Working"). Sunken while the panel is
- * closed, ink while it is open. Ctrl+J does the same from anywhere.
- */
-function WorkPill({ open, count, busiest, onToggle }: {
-  open: boolean
-  count: number | undefined
-  busiest: 'you' | 'working' | undefined
-  onToggle: () => void
-}) {
-  const changed = count !== undefined && count > 0 ? count : 0
-  return (
-    <button
-      type="button"
-      className={`work-pill${open ? ' is-open' : ''}`}
-      onClick={onToggle}
-      aria-label={open ? 'Hide workbench' : `Show workbench${changed ? ` (${changed} changed files)` : ''}`}
-      aria-pressed={open}
-      title={changed ? `${open ? 'Hide' : 'Open'} the Workbench · ${changed} changed ${changed === 1 ? 'file' : 'files'} · Ctrl J` : `${open ? 'Hide' : 'Open'} the Workbench · Ctrl J`}
-    >
-      <span>Workbench{changed ? <span className="work-pill-count"> · {changed > 99 ? '99+' : changed}</span> : null}</span>
-      {busiest && <StatusWord kind={busiest} />}
-    </button>
-  )
-}
 
 function GoalPill({ goal }: { goal: GoalState }) {
   return (

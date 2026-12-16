@@ -850,6 +850,12 @@
   --series-results: var(--syntax-property);
   --series-output: var(--syntax-type);
   --series-other: var(--border-strong);
+  /* The side panel's context meter (app.md, "Side panel"): ink, then three earth tones from the
+     palette's own signal colours, so every palette and both themes follow. */
+  --meter-system: var(--text);
+  --meter-tools: color-mix(in srgb, var(--attention) 45%, var(--text-2));
+  --meter-files: color-mix(in srgb, var(--attention) 30%, var(--border-strong));
+  --meter-chat: color-mix(in srgb, var(--success) 45%, var(--border-strong));
 }
 
 /*

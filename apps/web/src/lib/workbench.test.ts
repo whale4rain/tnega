@@ -29,7 +29,7 @@ describe('workbench state', () => {
 
   it('remembers only the open flag and a tool across reloads', () => {
     const state = openDoc(openTool(INITIAL_WORKBENCH, 'terminal'), { kind: 'preview', path: 'a.pdf' })
-    expect(persisted(state)).toEqual({ open: true, active: 'files' })
+    expect(persisted(state)).toEqual({ open: true, active: 'overview' })
     expect(persisted(openTool(state, 'terminal'))).toEqual({ open: true, active: 'terminal' })
     expect(restore({ open: true, active: 'terminal' })).toEqual({ open: true, active: 'terminal', docs: [] })
     expect(restore({ open: 'yes', active: 'nope' })).toEqual(INITIAL_WORKBENCH)
@@ -44,7 +44,7 @@ describe('workbench in a project', () => {
     expect(again.docs).toHaveLength(1)
     expect(again.active).toBe(first.active)
     expect(closeDoc(again, again.active, BOARD_KEY).active).toBe(BOARD_KEY)
-    expect(enterProject(again, undefined, 'p')).toMatchObject({ docs: [], active: 'files' })
+    expect(enterProject(again, undefined, 'p')).toMatchObject({ docs: [], active: 'overview' })
   })
   it('shows the Board when entering a project and drops another project\'s threads', () => {
     let state = openDoc(INITIAL_WORKBENCH, { kind: 'preview', path: 'a.docx' })
@@ -70,7 +70,7 @@ describe('workbench in a project', () => {
     state = openDoc(state, { kind: 'settings', label: 'Settings' })
     state = enterProject(state, undefined, 'p1')
     expect(state.docs).toEqual([])
-    expect(state.active).toBe('files')
+    expect(state.active).toBe('overview')
   })
 
   it('selects project tabs, keeps thread labels current and closes threads back to the Board', () => {

@@ -13,11 +13,12 @@ import { BrowserView } from './BrowserView'
 import { ChangesView } from './ChangesView'
 import { ContextView } from './ContextView'
 import { FilesView } from './FilesView'
+import { OverviewView } from './OverviewView'
 import { SubagentView } from './SubagentView'
 import { TerminalView } from './TerminalView'
 
 const PROJECT_META: Record<ProjectTabId, { label: string; hint: string }> = {
-  board: { label: 'Threads', hint: 'Every thread at a glance' },
+  board: { label: 'Overview', hint: 'Every thread at a glance' },
   library: { label: 'Library', hint: 'Files you added and outputs threads made' },
   routines: { label: 'Routines', hint: 'Recurring work on a schedule' },
 }
@@ -34,6 +35,7 @@ export const WORKBENCH_MIN_WIDTH = 320
 export const WORKBENCH_MAX_SHARE = 0.5
 
 const TOOL_META: Record<ToolId, { label: string; hint: string }> = {
+  overview: { label: 'Overview', hint: 'Plan, what it made, helpers and problems' },
   files: { label: 'Files', hint: 'Browse and edit workspace files' },
   changes: { label: 'Changes', hint: 'What changed since the last commit' },
   terminal: { label: 'Terminal', hint: 'Your shell in this workspace (Ctrl+`)' },
@@ -61,7 +63,6 @@ export function Workbench({
   width,
   onResize,
   browser,
-  changeCount,
   onChangeCount,
   project,
   titleSlot,
@@ -77,7 +78,8 @@ export function Workbench({
   width: number | undefined
   onResize: (width: number) => void
   browser: boolean
-  changeCount: number | undefined
+  /** Kept for callers; panel tabs show no counts (docs/design/app.md, "Side panel"). */
+  changeCount?: number | undefined
   onChangeCount: (count: number) => void
   /** Present on a project screen: its tabs lead the rail. */
   project?: WorkbenchProject | undefined
@@ -92,16 +94,17 @@ export function Workbench({
   // Outside a project its tabs do not exist; show the first tool instead.
   // A terminal only where the host offers one to this person: not to a member on a server, nor where the work runs in a box.
   const terminal = useHost().features.terminal !== false
-  const active = !project && isProjectKey(state.active) ? 'files'
-    : project && state.active === 'context' ? BOARD_KEY
+  const active = !project && isProjectKey(state.active) ? 'overview'
+    : project && (state.active === 'context' || state.active === 'overview') ? BOARD_KEY
     : !terminal && state.active === 'terminal' ? (project ? BOARD_KEY : 'files')
     : state.active
   const projectDocs = project ? state.docs.filter(doc => doc.kind === 'artifact' || doc.kind === 'thread' || doc.kind === 'exchange' || doc.kind === 'settings') : []
   const otherDocs = state.docs.filter(doc => doc.kind === 'preview' || doc.kind === 'subagent' || doc.kind === 'sidechat')
   const sideChat = state.docs.find(item => item.kind === 'sidechat')
   if (isTool(active) && !visited.has(active)) setVisited(new Set([...visited, active]))
-  // Context belongs to a session; a project screen has its own panels instead.
-  const tools = (['files', 'changes', 'terminal', 'browser', 'context'] as const).filter(tool => (tool !== 'browser' || browser) && (tool !== 'context' || !project) && (tool !== 'terminal' || terminal))
+  // Overview and Context belong to a session; a project screen has its own panels instead. Context has
+  // no tab of its own: the meter at the foot of Overview opens it.
+  const tools = (['overview', 'changes', 'files', 'terminal', 'browser'] as const).filter(tool => (tool !== 'browser' || browser) && (tool !== 'overview' || !project) && (tool !== 'terminal' || terminal))
   const keep = (tool: ToolId, view: ReactNode) => (visited.has(tool) || active === tool) && (
     <div className="wb-pane" hidden={active !== tool} key={tool}>{view}</div>
   )
@@ -133,7 +136,7 @@ export function Workbench({
       <div className="wb-rail" ref={rail} role="tablist" aria-label="Workbench" onWheel={event => {
         if (event.deltaX === 0) event.currentTarget.scrollLeft += event.deltaY
       }}>
-        {project?.tabs.map(({ tab, badge, attention }) => {
+        {project?.tabs.map(({ tab, attention }) => {
           const meta = PROJECT_META[tab]
           const key = projectTabKey(tab)
           return (
@@ -142,7 +145,6 @@ export function Workbench({
               label={meta.label}
               hint={meta.hint}
               active={active === key}
-              count={badge}
               attention={attention}
               onSelect={() => onChange(current => select(current, key))}
             />
@@ -157,8 +159,7 @@ export function Workbench({
               key={tool}
               label={meta.label}
               hint={meta.hint}
-              active={active === tool}
-              count={tool === 'changes' ? changeCount : undefined}
+              active={active === tool || (tool === 'overview' && active === 'context')}
               onSelect={() => onChange(current => select(current, tool))}
             />
           )
@@ -173,11 +174,27 @@ export function Workbench({
       </div>
       <div className="wb-body">
         {project && <div className="wb-pane" ref={project.slot} hidden={!isProjectKey(active)} />}
+        {!project && keep('overview', (
+          <OverviewView
+            workspace={workspace}
+            sessionId={sessionId}
+            visible={open && active === 'overview'}
+            onOpenChanges={() => onChange(current => select(current, 'changes'))}
+            onOpenFile={path => onChange(current => openDoc(current, { kind: 'preview', path }))}
+            onOpenHelper={(id, label) => onChange(current => openDoc(current, { kind: 'subagent', id, label }))}
+            onOpenContext={() => onChange(current => select(current, 'context'))}
+          />
+        ))}
         {keep('files', <FilesView workspace={workspace} focus={state.focus} onPreview={path => onChange(current => openDoc(current, { kind: 'preview', path }))} />)}
         {keep('changes', <ChangesView workspace={workspace} visible={open && active === 'changes'} focus={state.focus} onCount={onChangeCount} onOpenInFiles={path => onChange(current => openTool(current, 'files', path))} onPreview={path => onChange(current => openDoc(current, { kind: 'preview', path }))} />)}
         {terminal && keep('terminal', <TerminalView workspace={workspace} visible={open && active === 'terminal'} />)}
         {open && active === 'browser' && browser && <div className="wb-pane"><BrowserView width={width} /></div>}
-        {active === 'context' && !project && <div className="wb-pane"><ContextView workspace={workspace} sessionId={sessionId} visible={open} /></div>}
+        {active === 'context' && !project && (
+          <div className="wb-pane">
+            <button type="button" className="text-button wb-back" onClick={() => onChange(current => select(current, 'overview'))}>Back to Overview</button>
+            <ContextView workspace={workspace} sessionId={sessionId} visible={open} />
+          </div>
+        )}
         {/* Mounted while its tab exists, so the chat survives switching tabs; closing the tab ends it. */}
         {sideChat?.kind === 'sidechat' && (
           <div className="wb-pane" hidden={active !== sideChat.key}>
@@ -197,31 +214,28 @@ export function Workbench({
 }
 
 /**
- * A tool tab is its word (plain.md, "Tabs"): no icon. The open tab is a white pill in 600; the
- * others are plain --text-2. A count is a plain number beside the word, never a coloured badge;
- * something waiting on you puts the word and its count in full ink.
+ * A panel tab is its word, underlined while open (docs/design/app.md, "Side panel"): no icon, no
+ * pill and no count, so tabs never look like buttons. Something waiting on you adds a rust dot.
  */
-function ToolTab({ label, hint, active, count, attention, onSelect }: {
+function ToolTab({ label, hint, active, attention, onSelect }: {
   label: string
   hint: string
   active: boolean
-  count?: number | undefined
   attention?: boolean | undefined
   onSelect: () => void
 }) {
-  const shown = count !== undefined && count > 0 ? count : undefined
   return (
     <button
       type="button"
       role="tab"
-      aria-label={attention ? `${label}, your turn` : label}
+      aria-label={attention ? `${label}, needs you` : label}
       aria-selected={active}
-      className={`wb-tab pill${shown !== undefined ? ' has-count' : ''}${active ? ' active' : ''}${attention ? ' needs-you' : ''}`}
+      className={`wb-tab${active ? ' active' : ''}${attention ? ' needs-you' : ''}`}
       title={attention ? `${hint}: something waits on you` : hint}
       onClick={onSelect}
     >
       <span className="wb-tab-label">{label}</span>
-      {shown !== undefined && <span className="wb-count">{shown}</span>}
+      {attention && <span className="signal signal-you" aria-hidden><span className="signal-dot" /></span>}
     </button>
   )
 }
