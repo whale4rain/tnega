@@ -182,14 +182,13 @@ export function App() {
   const [permission, setPermission] = useStoredState<Permission>('tnega.permission', 'read-only', ['read-only', 'workspace-write', 'bypass'])
   const [approvalPreference, setApprovalMode] = useStoredState<ApprovalMode | 'default'>('tnega.approvalMode', 'default', ['manual', 'auto', 'default'])
   const approvalMode = approvalPreference === 'default' ? config?.config.approvalReview?.defaultMode ?? 'manual' : approvalPreference
-  const [draftExtras, setDraftExtras] = useState<Pick<RunSettings, 'mode' | 'model' | 'reasoningEffort'>>({ mode: 'auto', reasoningEffort: 'default' })
+  const [draftExtras, setDraftExtras] = useState<Pick<RunSettings, 'model' | 'reasoningEffort'>>({ reasoningEffort: 'default' })
   const draftSettings: RunSettings = { agentType, permission, approvalMode, ...draftExtras }
   const updateDraft = (patch: Partial<RunSettings>) => {
     if (patch.agentType) setAgentType(patch.agentType)
     if (patch.permission) setPermission(patch.permission)
     if (patch.approvalMode) setApprovalMode(patch.approvalMode)
     const extras: Partial<RunSettings> = {}
-    if (patch.mode) extras.mode = patch.mode
     if (patch.reasoningEffort) extras.reasoningEffort = patch.reasoningEffort
     if ('model' in patch) extras.model = patch.model
     if (Object.keys(extras).length) setDraftExtras(current => ({ ...current, ...extras }))

@@ -26,16 +26,16 @@ describe('applyCompletion', () => {
 })
 
 describe('commands', () => {
-  const merged = mergeCommands([{ name: '/plan', description: 'server plan' }, { name: 'skills', description: 'List workspace skills' }, { name: '/mode', description: 'x' }])
+  const merged = mergeCommands([{ name: 'skills', description: 'List workspace skills' }, { name: '/model', description: 'server model' }])
 
-  it('keeps client commands, adds server ones and drops the ones the client handles', () => {
-    expect(merged.map(command => command.name)).toEqual(['/plan', '/goal', '/auto', '/model', '/compact', '/codemode', '/rename', '/btw', '/skills'])
-    expect(merged.find(command => command.name === '/plan')?.source).toBe('client')
+  it('keeps client commands and adds server ones the client does not already have', () => {
+    expect(merged.map(command => command.name)).toEqual(['/model', '/compact', '/codemode', '/rename', '/btw', '/skills'])
+    expect(merged.find(command => command.name === '/model')?.source).toBe('client')
   })
 
   it('ranks by name prefix, then name, then description', () => {
-    // `/model` matches by name; `/plan`, `/goal` and `/auto` only through "mode" in their descriptions.
-    expect(rankCommands(merged, 'mo').map(command => command.name)).toEqual(['/model', '/codemode', '/plan', '/goal', '/auto'])
+    // `/model` matches by name prefix; `/codemode` by name.
+    expect(rankCommands(merged, 'mo').map(command => command.name)).toEqual(['/model', '/codemode'])
     expect(rankCommands(merged, 'ill').map(command => command.name)).toEqual(['/skills'])
     expect(rankCommands(merged, 'context').map(command => command.name)).toEqual(['/compact'])
   })

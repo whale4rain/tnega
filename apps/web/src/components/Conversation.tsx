@@ -18,7 +18,6 @@ import type {
   AgentType,
   ConfigSnapshot,
   ContextUsage,
-  GoalState,
   PlanItem,
   PlanPayload,
   SessionDetail,
@@ -32,10 +31,9 @@ import type {
 } from '../lib/types'
 import { CLIENT_COMMANDS, asideQuestion, mergeCommands, parseCommand } from '../lib/completion'
 import { useProcessView } from '../lib/process-view'
-import { Composer, SessionControls, type RunSettings } from './Composer'
+import { Composer, type RunSettings } from './Composer'
 import type { ArgumentSuggestion } from './PromptBox'
-import { Menu, SHEET_QUERY } from './Menu'
-import { useMediaQuery } from '../lib/panels'
+import { Menu } from './Menu'
 import { Timeline, type TimelineActions, type TimelineAgent, type TimelineSky } from './Timeline'
 import { QuestionPanel } from './QuestionPanel'
 import { StatusWord } from './StatusWord'
@@ -127,7 +125,6 @@ export function Conversation({
   const [entries, setEntries] = useState<readonly Entry[]>([])
   const [context, setContext] = useState<ContextUsage | undefined>()
   const [plan, setPlan] = useState<PlanPayload | undefined>()
-  const [goal, setGoal] = useState<GoalState | null>(null)
   const [commands, setCommands] = useState<SlashCommand[]>([])
   const [loading, setLoading] = useState(false)
   const [running, setRunning] = useState(false)
@@ -139,8 +136,6 @@ export function Conversation({
   const [approvals, setApprovals] = useState<Approval[]>([])
   const [resumeVersion, setResumeVersion] = useState(0)
   const [processView, setProcessView] = useProcessView()
-  // Phones and narrow windows: the run settings fold into one button (umbrella/phone.md).
-  const narrow = useMediaQuery(SHEET_QUERY)
   const pendingResume = useRef<string | undefined>(undefined)
   const [recovery, setRecovery] = useState<SessionRecovery | undefined>()
   /** The newest transcript page: how much older history is left behind it. */
@@ -237,12 +232,7 @@ export function Conversation({
   const reload = useCallback(async (id: string) => {
     const maxMessages = entriesFor.current === id ? Math.max(HISTORY_PAGE, loadedMessages.current) : HISTORY_PAGE
     const detail = await api.session(workspace, id, { maxMessages })
-    if (!applyDetail(detail)) return detail
-    if (detail.summary.mode === 'goal') {
-      api.goal(workspace, id).then(result => setGoal(result.goal), () => setGoal(null))
-    } else {
-      setGoal(null)
-    }
+    applyDetail(detail)
     return detail
   }, [workspace, applyDetail])
 
@@ -256,7 +246,6 @@ export function Conversation({
       setEntries([])
       setContext(undefined)
       setPlan(undefined)
-      setGoal(null)
       setRemoteRunning(false)
       setRecovery(undefined)
       setPage(undefined)
@@ -282,7 +271,6 @@ export function Conversation({
         // is on its way must not land on it.
         setSummary(undefined)
         setContext(undefined)
-        setGoal(null)
         setPlan(undefined)
         setRecovery(undefined)
         setRemoteRunning(false)
@@ -295,8 +283,6 @@ export function Conversation({
       .then(detail => {
         if (cancelled) return
         applyDetail(detail)
-        if (detail.summary.mode === 'goal') api.goal(workspace, sessionId).then(r => !cancelled && setGoal(r.goal), () => {})
-        else setGoal(null)
       })
       .catch(reason => {
         if (cancelled) return
@@ -351,7 +337,6 @@ export function Conversation({
   const settings: RunSettings = useMemo(() => summary
     ? {
         agentType: summary.agentType ?? 'general',
-        mode: summary.mode ?? 'auto',
         permission: summary.permission ?? 'read-only',
         approvalMode: summary.approvalMode ?? defaultApproval ?? 'manual',
         model: summary.model,
@@ -413,8 +398,6 @@ export function Conversation({
           ? noteSettingChange(current, `setting-${Date.now()}`, text, live)
           : current)
       }
-      if (patch.mode === 'goal') api.goal(workspace, summary.id).then(r => setGoal(r.goal), () => {})
-      if (patch.mode && patch.mode !== 'goal') setGoal(null)
     } catch (reason) {
       setError(errorText(reason))
     }
@@ -608,12 +591,6 @@ export function Conversation({
         return false
       } finally { setBusy(undefined) }
     }
-    if (name === '/plan' || name === '/goal' || name === '/auto') {
-      const mode = name === '/plan' ? 'plan' : name === '/goal' ? 'goal' : 'auto'
-      await changeSettings({ mode })
-      // "/plan add a chart" switches mode and sends the request in one go.
-      return rest && mode !== 'auto' ? sendPrompt(rest, { ...settings, mode }) : true
-    }
     if (name === '/model') {
       const needle = rest.toLowerCase()
       const model = (models ?? []).find(each => each.id.toLowerCase() === needle || (each.name ?? '').toLowerCase() === needle)
@@ -717,7 +694,7 @@ export function Conversation({
     try {
       if (!id) {
         setBusy('Starting session…')
-        const created = (await api.createSession(workspace, { agentType: settings.agentType, mode: settings.mode })).session
+        const created = (await api.createSession(workspace, { agentType: settings.agentType })).session
         const patch = {
           approvalMode: settings.approvalMode ?? 'manual',
           ...(settings.permission !== 'read-only' ? { permission: settings.permission } : {}),
@@ -1015,11 +992,8 @@ export function Conversation({
               />
             )}
           </div>
-          {(summary?.parentSessionId || goal) && (
-            <div className="conv-subtitle">
-              {summary?.parentSessionId && <span className="conv-tag">Forked</span>}
-              {goal && <GoalPill goal={goal} />}
-            </div>
+          {summary?.parentSessionId && (
+            <div className="conv-subtitle"><span className="conv-tag">Forked</span></div>
           )}
         </div>
         {inTitleBar(titleSlot, <div className="conv-header-actions">
@@ -1143,6 +1117,7 @@ export function Conversation({
             allowWhileRunning
             locked={live || Boolean(busy)}
             modelLocked={Boolean(busy)}
+            onOpenSettings={onOpenSettings}
             disabledReason={disabledReason}
             onSubmit={onComposerSubmit}
             onSteerSubmit={onComposerSteer}
@@ -1151,10 +1126,6 @@ export function Conversation({
             autoFocusKey={sessionId ?? 'draft'}
             resetKey={`${workspace}:${sessionId ?? 'draft'}`}
           />
-          </div>
-          {/* Who the agent is and what it may do, under the text they shape (plain.md, "Composer"). */}
-          <div className="composer-under">
-            <SessionControls settings={settings} onSettingsChange={patch => void changeSettings(patch)} locked={live || Boolean(busy)} accessLocked={Boolean(busy)} sheet={narrow} />
           </div>
           {empty && !sessionId && home}
         </div>
@@ -1240,13 +1211,6 @@ function EditableTitle({ value, onSave }: { value: string; onSave: (value: strin
 
 
 
-function GoalPill({ goal }: { goal: GoalState }) {
-  return (
-    <span className={`conv-tag goal-${goal.status}`} title={goal.objective}>
-      Goal {goal.status} · round {goal.rounds}/{goal.maxRounds}
-    </span>
-  )
-}
 
 /**
  * A call that waits on the person, in the chat right above the composer

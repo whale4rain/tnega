@@ -307,8 +307,11 @@ export interface SectionItem {
 
 export interface ChoiceSection {
   key: string
+  /** Empty for a section that needs no heading (a plain list, as in the composer's menus). */
   label: string
   items: SectionItem[]
+  /** `segments` lays the items out as one row of words (Thinking: Auto · Low · Medium · High). */
+  layout?: 'segments'
 }
 
 /** Turns a typed option list into a section of a `SectionChoice`. */
@@ -383,10 +386,28 @@ export function SectionChoice({
       </button>
       <Popover open={open} popover={popover} side={side} align={align} className="menu-wide menu-scroll" role="listbox" label={label} onKeyDown={onKeyDown} onClose={() => setOpen(false)}>
           {sections.map((section, index) => (
-            <div key={section.key} className="menu-section" role="group" aria-label={section.label}>
+            <div key={section.key} className="menu-section" role="group" aria-label={section.label || undefined}>
               {index > 0 && <div className="menu-separator" role="separator" />}
-              <div className="menu-heading">{section.label}</div>
-              {section.items.map(item => (
+              {section.label && <div className="menu-heading">{section.label}</div>}
+              {section.layout === 'segments' ? (
+                <div className="menu-segments">
+                  {section.items.map(item => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      role="option"
+                      aria-selected={item.selected}
+                      className="menu-segment"
+                      onClick={() => {
+                        setOpen(false)
+                        item.select()
+                      }}
+                    >
+                      <span className="menu-item-label">{item.label}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : section.items.map(item => (
                 <button
                   key={item.key}
                   type="button"

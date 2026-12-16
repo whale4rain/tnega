@@ -48,6 +48,16 @@ try {
         await page.getByRole('tab', { name: 'Overview' }).click()
         await page.locator('.overview-section').first().waitFor()
       }],
+      ['model-menu', '#session-work', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        await page.getByRole('button', { name: /^Model:/ }).click()
+        await page.getByRole('group', { name: 'Thinking' }).waitFor()
+      }],
+      ['permissions-menu', '#session-work', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        await page.getByRole('button', { name: /^Permissions:/ }).click()
+        await page.getByRole('option', { name: 'Full access' }).waitFor()
+      }],
       ['thread', '#p/project/writer', async page => page.getByText('Done. The headings are shorter.').first().waitFor()],
       ['projects', '', async page => page.getByRole('heading', { name: 'Projects' }).waitFor(), 'projects'],
     ]

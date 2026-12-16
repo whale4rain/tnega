@@ -42,7 +42,11 @@ export const snapshot = { project, coordinatorId: 'coordinator', cursor: 10, thr
   ] }
 export const totals = { responses: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, activeMs: 0 }
 export const config = { effective: { baseUrl: '', model: 'fixture', modelId: 'fixture' },
-  config: { apiKeySet: true, path: 'fixture.json', models: [] }, env: { apiKeySet: false }, models: [], apiKeySet: true }
+  config: { apiKeySet: true, path: 'fixture.json', models: [] }, env: { apiKeySet: false }, apiKeySet: true,
+  models: [
+    { id: 'fixture', name: 'DeepSeek V4', protocol: 'openai', apiKeySet: true, contextWindow: 128000, reasoningEfforts: ['low', 'medium', 'high'], source: 'provider' },
+    { id: 'fixture-flash', name: 'DeepSeek V4 Flash', protocol: 'openai', apiKeySet: true, contextWindow: 128000, reasoningEfforts: [], source: 'provider' },
+  ] }
 export const session = { id: 'session-fixture', title: 'Short general chat', workspace, createdAt: at, updatedAt: at,
   eventCount: 2, agentType: 'general', mode: 'auto', permission: 'read-only', approvalMode: 'manual' }
 const sessionEvents = [

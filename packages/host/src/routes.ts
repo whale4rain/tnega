@@ -14,7 +14,6 @@ import { recoverInterruptedTurn } from '@tnega/agent'
 import { sessionUsage } from '@tnega/usage'
 import { discoverModels, ModelDiscoveryError, parseModelDiscoveryInput } from '@tnega/config'
 import { pendingQuestionsFromEvents, UserQuestionError } from '@tnega/user-questions'
-import { readGoal } from '@tnega/goal'
 import { isAgentType, prepareCompaction, SessionLog, type CompactOptions } from '@tnega/session'
 import { availableShells, configureSystemShell, DEFAULT_ALLOWED_HOSTS, systemShell } from '@tnega/process-local'
 import { isSandboxNetworkMode, resolveNetworkPolicy, SandboxError } from '@tnega/sandbox'
@@ -399,13 +398,9 @@ const apiRoutes: ApiRoute[] = [
       const body = await readJsonBody(req)
       const title = typeof body.title === 'string' ? body.title : undefined
       const agentType = isAgentType(body.agentType) ? body.agentType : undefined
-      const mode = body.mode === 'auto' || body.mode === 'plan' || body.mode === 'goal'
-            ? body.mode
-            : undefined
       const session = await context.sessions.create(workspace, {
             ...(title !== undefined ? { title } : {}),
             ...(agentType ? { agentType } : {}),
-            ...(mode ? { mode } : {}),
           })
       sendJson(res, 201, { session })
       return
@@ -630,11 +625,6 @@ const apiRoutes: ApiRoute[] = [
               : jobs.read(jobId, entry.agent))
             return
           }
-      if (action === 'goal' && req.method === 'GET') {
-            const goal = await withExistingLog(context, workspace, id, log => readGoal(log))
-            sendJson(res, 200, { goal: goal ?? null })
-            return
-          }
       if (action === undefined && req.method === 'PATCH') {
             const running = isActive(context.activeRuns, workspace, id)
             const body = await readJsonBody(req)
@@ -644,9 +634,6 @@ const apiRoutes: ApiRoute[] = [
             const approvalMode = body.approvalMode === 'auto' || body.approvalMode === 'manual' ? body.approvalMode : undefined
             if (typeof body.title === 'string') patch.title = body.title
             if (isAgentType(body.agentType)) patch.agentType = body.agentType
-            if (body.mode === 'auto' || body.mode === 'plan' || body.mode === 'goal') {
-              patch.mode = body.mode
-            }
             if (typeof body.model === 'string' && body.model.trim()) patch.model = body.model.trim()
             if (body.reasoningEffort === 'default' || body.reasoningEffort === 'low'
               || body.reasoningEffort === 'medium' || body.reasoningEffort === 'high') {
@@ -660,11 +647,11 @@ const apiRoutes: ApiRoute[] = [
               sendError(res, 400, 'session metadata is required')
               return
             }
-            // The agent type and the mode shape the whole run; the model, effort,
-            // permission and approvals are read again at every step, so they can
-            // change while a turn runs and apply from its next step.
-            if (running && (patch.agentType !== undefined || patch.mode !== undefined)) {
-              sendError(res, 409, 'session is running: change the agent or mode after the current turn ends')
+            // The agent type shapes the whole run; the model, effort, permission and
+            // approvals are read again at every step, so they can change while a turn
+            // runs and apply from its next step.
+            if (running && patch.agentType !== undefined) {
+              sendError(res, 409, 'session is running: change the agent after the current turn ends')
               return
             }
             const previous = await context.sessions.summary(workspace, id)

@@ -1182,15 +1182,6 @@ importers:
         specifier: workspace:*
         version: link:../../control/leases
 
-  packages/goal:
-    dependencies:
-      '@tnega/core':
-        specifier: workspace:*
-        version: link:../core
-      '@tnega/session':
-        specifier: workspace:*
-        version: link:../session
-
   packages/home: {}
 
   packages/host:
@@ -1234,9 +1225,6 @@ importers:
       '@tnega/effects':
         specifier: workspace:*
         version: link:../control/effects
-      '@tnega/goal':
-        specifier: workspace:*
-        version: link:../goal
       '@tnega/home':
         specifier: workspace:*
         version: link:../home

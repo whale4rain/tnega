@@ -1,5 +1,4 @@
 import type { ToolDefinition } from '@tnega/tools'
-import type { SessionMode } from '@tnega/session'
 import { listSkills, readSkill, type SkillEntry } from './skills.js'
 import type { McpSurvey } from './mcp.js'
 import type { SlashCommand, SlashCommandResult, SlashSuggestion } from './types.js'
@@ -8,8 +7,6 @@ export type { SlashCommandResult, SlashSuggestion } from './types.js'
 export interface SlashContext {
   tools: readonly ToolDefinition[]
   cwd: string
-  mode?: SessionMode
-  setMode?: (mode: SessionMode) => void | Promise<void>
   skills?: SkillEntry[]
   executeTool?: (name: string, input: Record<string, unknown>) => Promise<unknown>
   mcp?: {
@@ -78,55 +75,6 @@ export class SlashRegistry {
 
 export function createSlashRegistry(): SlashRegistry {
   const registry = new SlashRegistry()
-  registry.register(
-    '/plan',
-    'Generate an implementation plan without making changes.',
-    () => ({ kind: 'text', text: '/plan is handled by the session run pipeline.' }),
-  )
-  registry.register(
-    '/goal',
-    'Show or set a persistent goal: /goal, /goal <objective>, /goal pause, /goal resume, /goal clear.',
-    () => ({ kind: 'text', text: '/goal is handled by the session goal pipeline.' }),
-  )
-  registry.register(
-    '/mode',
-    'Show or switch the session mode: /mode, /mode plan, /mode goal, /mode auto.',
-    async (args, context) => {
-      const modes: SessionMode[] = ['auto', 'plan', 'goal']
-      if (!args.length) {
-        return {
-          kind: 'json',
-          value: {
-            modes,
-            current: context.mode ?? 'auto',
-          },
-        }
-      }
-      const requested = args[0]!.trim().toLowerCase()
-      if (!modes.includes(requested as SessionMode)) {
-        return {
-          kind: 'text',
-          text: `invalid mode: ${args[0]}; expected auto, plan or goal`,
-        }
-      }
-      const next = requested as SessionMode
-      if (!context.setMode) {
-        return {
-          kind: 'text',
-          text: 'mode switching is not available in this context',
-        }
-      }
-      await context.setMode(next)
-      return {
-        kind: 'json',
-        value: {
-          modes,
-          current: next,
-          switched: true,
-        },
-      }
-    },
-  )
   registry.register(
     '/skills',
     'List/read skills; /skills create <name> <description>; /skills install <path-or-HTTPS-url> [name].',
