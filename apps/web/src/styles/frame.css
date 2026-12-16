@@ -47,6 +47,18 @@
   font-weight: 500;
 }
 
+.app .conv-folder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-hover);
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
 .work-surface {
   /* Everything inside paints the surface where it used to paint the page. */
   --bg: var(--surface);

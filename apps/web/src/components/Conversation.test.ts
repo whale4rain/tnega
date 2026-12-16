@@ -38,10 +38,34 @@ it('loads the human transcript and collapses completed runs even when model surf
     sidebarOpen: true, onToggleSidebar: vi.fn(),
   }))
   expect(await view.findByText('All checks passed.')).toBeTruthy()
+  const folder = view.container.querySelector('.conv-folder')
+  expect(folder?.textContent).toBe('work')
+  expect(folder?.getAttribute('title')).toBe('/work')
   expect(view.queryByText('Inspecting the project.')).toBeNull()
   expect(await view.findByRole('textbox', { name: '你更喜欢哪个方向？：补充或自定义回答' })).toBeTruthy()
   const toggle = view.getByRole('button', { name: 'Show details' })
   expect(toggle.getAttribute('aria-expanded')).toBe('false')
   fireEvent.click(toggle)
   expect(view.getByText('Inspecting the project.')).toBeTruthy()
+})
+
+it('omits the folder label when workspaceLabel is empty', async () => {
+  const detail: SessionDetail = {
+    summary: { id: 'session', title: 'Scratch', workspace: '/scratch', createdAt: 1, updatedAt: 2, eventCount: 1 },
+    events: [{ id: 'user', seq: 1, ts: 1, type: 'user/message', payload: { content: 'Hi' } }],
+    context: { tokens: 0, limit: 0, ratio: 0 },
+    metrics: { responses: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0 },
+    running: false,
+  }
+  vi.spyOn(api, 'session').mockResolvedValue(detail)
+  vi.spyOn(api, 'questions').mockResolvedValue({ questions: [] })
+  const view = render(createElement(Conversation, {
+    workspace: '/scratch', sessionId: 'session', workspaceLabel: '', config: undefined,
+    draftSettings: { agentType: 'general', permission: 'read-only', approvalMode: 'manual', reasoningEffort: 'default' },
+    onDraftSettingsChange: vi.fn(), onSessionCreated: vi.fn(), onSessionsChanged: vi.fn(),
+    onSessionDeleted: vi.fn(), onOpenSettings: vi.fn(), onOpenSubagent: vi.fn(), onOpenFile: vi.fn(),
+    sidebarOpen: true, onToggleSidebar: vi.fn(),
+  }))
+  expect(await view.findByText('Scratch')).toBeTruthy()
+  expect(view.container.querySelector('.conv-folder')).toBeNull()
 })

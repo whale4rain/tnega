@@ -10,7 +10,7 @@ import { ComputerHint } from './ComputerHint'
 import { MxcHint } from './MxcHint'
 import { useHost } from '../lib/host'
 import { WelcomeHero } from './Welcome'
-import { copyToClipboard, errorText, useScrollPinning, useStableCallback } from '../lib/hooks'
+import { copyToClipboard, errorText, folderName, useScrollPinning, useStableCallback } from '../lib/hooks'
 import { inTitleBar } from '../lib/desktop-chrome'
 import { confirmDialog } from '../lib/dialogs'
 import { MAX_IMAGES_PER_MESSAGE } from '../lib/attachments'
@@ -88,6 +88,7 @@ export function Conversation({
   sidebarOpen,
   onToggleSidebar,
   titleSlot,
+  workspaceLabel,
 }: {
   workspace: string
   sessionId: string | undefined
@@ -124,6 +125,8 @@ export function Conversation({
   onToggleSidebar: () => void
   /** The desktop title-bar row over the open Workbench: the header actions move there. */
   titleSlot?: HTMLElement | null | undefined
+  /** Quiet folder label shown after the session title; empty string hides it. */
+  workspaceLabel?: string
 }) {
   const onServer = useHost().server
   const [summary, setSummary] = useState<SessionSummary | undefined>()
@@ -959,6 +962,8 @@ export function Conversation({
   const apiKeyMissing = config !== undefined && !config.apiKeySet && !(config.models.some(model => model.apiKeySet))
   const empty = !loading && entries.length === 0
   const title = summary?.title || (sessionId ? 'Untitled session' : 'New session')
+  const workspacePath = parseWorkspace(workspace).path
+  const folderLabel = workspaceLabel !== undefined ? workspaceLabel : (workspacePath ? folderName(workspacePath) : '')
 
   const disabledReason = useMemo(() => apiKeyMissing
     ? <>No model API key is configured. <button type="button" className="link-button inline" onClick={onOpenSettings}>Open settings</button></>
@@ -1000,8 +1005,11 @@ export function Conversation({
               />
             )}
           </div>
-          {summary?.parentSessionId && (
-            <div className="conv-subtitle"><span className="conv-tag">Forked</span></div>
+          {summary && (folderLabel || summary.parentSessionId) && (
+            <div className="conv-subtitle">
+              {folderLabel && <span className="conv-folder" title={workspacePath}>{folderLabel}</span>}
+              {summary.parentSessionId && <span className="conv-tag">Forked</span>}
+            </div>
           )}
         </div>
         {inTitleBar(titleSlot, <div className="conv-header-actions">

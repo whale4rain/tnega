@@ -21,7 +21,7 @@ import { SHEET_QUERY } from './components/Menu'
 import { WorkspaceDialog } from './components/WorkspaceDialog'
 import { api, serverApi } from './lib/api'
 import { HostContext, useHost, type Host } from './lib/host'
-import { isRemoteWorkspace, loadServerHost, loadSources, sourceOf, type ServerSource } from './lib/servers'
+import { isRemoteWorkspace, loadServerHost, loadSources, parseWorkspace, sourceOf, type ServerSource } from './lib/servers'
 import { errorText, folderName, useStoredState, useTheme } from './lib/hooks'
 import { useDisplay } from './lib/display'
 import { isDesktopChrome, useDesktopChrome, windowControlsSide } from './lib/desktop-chrome'
@@ -641,6 +641,13 @@ export function App() {
           <Conversation
             onConfigSaved={setViewConfig}
             workspace={workspace}
+            workspaceLabel={workspace === defaultWorkspace
+              ? ''
+              : (() => {
+                  const base = folderName(parseWorkspace(workspace).path)
+                  const source = sourceOf(sources, workspace)
+                  return source ? `${base} · ${source.server.label}` : base
+                })()}
             sessionId={selectedId}
             config={viewConfig}
             draftSettings={draftSettings}

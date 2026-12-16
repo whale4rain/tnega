@@ -29,8 +29,9 @@ Colours come only from `tokens.css`, light and dark together.
   side panel: white, 12 px corners, a hairline), **inline card** (changes, needs-you, inside a
   surface), **floating** (menus and the search window only, one at a time).
 - The frame is one 40 px row across the window: the sidebar's own buttons over the sidebar, the
-  crumb and its `…` over the chat, the side panel's tabs over the panel. Below it, the chat and the
-  side panel are work surfaces 8 px (`--frame-gap`) apart and 8 px from the window's edges.
+  crumb, its `…` menu and the workspace folder name (a quiet tag when a session is open) over the
+  chat, the side panel's tabs over the panel. Below it, the chat and the side panel are work
+  surfaces 8 px (`--frame-gap`) apart and 8 px from the window's edges.
 - Inside a work surface `--bg` is the surface's white, so pieces that paint the page paint the surface.
 
 ## Surfaces
