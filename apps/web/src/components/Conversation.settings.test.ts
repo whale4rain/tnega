@@ -30,7 +30,7 @@ function running(): SessionDetail {
 function mount() {
   return render(createElement(Conversation, {
     workspace: '/work', sessionId: 'session', config: undefined,
-    draftSettings: { agentType: 'general', mode: 'auto', permission: 'read-only', reasoningEffort: 'default' },
+    draftSettings: { agentType: 'general', permission: 'read-only', reasoningEffort: 'default' },
     onDraftSettingsChange: vi.fn(), onSessionCreated: vi.fn(), onSessionsChanged: vi.fn(),
     onSessionDeleted: vi.fn(), onOpenSettings: vi.fn(), onOpenSubagent: vi.fn(), onOpenFile: vi.fn(),
     sidebarOpen: true, onToggleSidebar: vi.fn(),
@@ -44,15 +44,14 @@ it('changes permissions while a turn runs and says the change applies from the n
   const view = mount()
   await view.findByText('Looking at the errors.')
 
-  // The agent shapes the whole run; the rest applies per step.
-  expect(view.getByRole('button', { name: /^Agent:/ })).toHaveProperty('disabled', true)
+  // The model and permissions apply per step, so both stay open mid-run.
   expect(view.getByRole('button', { name: /^Model:/ })).toHaveProperty('disabled', false)
-  const access = view.getByRole('button', { name: /^Access:/ })
+  const access = view.getByRole('button', { name: /^Permissions:/ })
   expect(access).toHaveProperty('disabled', false)
 
   fireEvent.click(access)
-  fireEvent.click(view.getByRole('option', { name: /Workspace write/ }))
-  await waitFor(() => expect(patch).toHaveBeenCalledWith('/work', 'session', { permission: 'workspace-write' }))
+  fireEvent.click(view.getByRole('option', { name: 'Edit in folder' }))
+  await waitFor(() => expect(patch).toHaveBeenCalledWith('/work', 'session', { permission: 'workspace-write', approvalMode: 'manual' }))
   const line = await view.findByRole('note')
   expect(line.textContent).toBe('Permissions set to workspace write · applies from the next step')
 })

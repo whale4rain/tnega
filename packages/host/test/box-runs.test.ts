@@ -72,7 +72,6 @@ it('gives a coding run in a box its subagent tools and the box\'s MCP servers, a
     sessionId: 'session',
     approvals: new ApprovalBroker(),
     agentType: 'coding',
-    goalMode: false,
     effective: { apiKeySet: true, modelId: 'model', baseUrl: 'https://llm.invalid', model: 'model', vision: false },
     apiKey: 'key',
     route: sessionModelRoute(sessions, undefined, host, 'session'),

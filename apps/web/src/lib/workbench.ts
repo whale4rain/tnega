@@ -15,9 +15,9 @@
 
 import type { ArtifactFact } from './project-types'
 
-export type ToolId = 'files' | 'changes' | 'terminal' | 'browser' | 'context'
+export type ToolId = 'overview' | 'files' | 'changes' | 'pull' | 'terminal' | 'browser' | 'memory' | 'context'
 
-export const TOOLS: readonly ToolId[] = ['files', 'changes', 'terminal', 'browser', 'context']
+export const TOOLS: readonly ToolId[] = ['overview', 'files', 'changes', 'pull', 'terminal', 'browser', 'memory', 'context']
 
 export type ProjectTabId = 'board' | 'library' | 'routines'
 
@@ -67,7 +67,7 @@ export interface WorkbenchState {
   focus?: Focus
 }
 
-export const INITIAL_WORKBENCH: WorkbenchState = { open: false, active: 'files', docs: [] }
+export const INITIAL_WORKBENCH: WorkbenchState = { open: false, active: 'overview', docs: [] }
 
 export function isTool(value: string): value is ToolId {
   return (TOOLS as readonly string[]).includes(value)
@@ -149,14 +149,14 @@ export function openProjectTab(state: WorkbenchState, tab: ProjectTabId): Workbe
 export function enterProject(state: WorkbenchState, projectId: string | undefined, previous: string | undefined, sheet = false): WorkbenchState {
   const docs = state.docs.filter(doc => doc.kind === 'preview' || doc.kind === 'subagent' || doc.kind === 'sidechat')
   if (!projectId) {
-    return { ...state, docs, active: isProjectKey(state.active) ? 'files' : state.active }
+    return { ...state, docs, active: isProjectKey(state.active) ? 'overview' : state.active }
   }
   if (projectId === previous) return state
   return { ...state, docs, open: sheet ? false : true, active: BOARD_KEY }
 }
 
 /** Closing the active document falls back to its left neighbour, then to the given tab. */
-export function closeDoc(state: WorkbenchState, key: string, fallback: string = 'files'): WorkbenchState {
+export function closeDoc(state: WorkbenchState, key: string, fallback: string = 'overview'): WorkbenchState {
   const index = state.docs.findIndex(doc => doc.key === key)
   if (index < 0) return state
   const docs = state.docs.filter(doc => doc.key !== key)
@@ -174,9 +174,9 @@ export function restore(saved: unknown): WorkbenchState {
   if (!saved || typeof saved !== 'object') return INITIAL_WORKBENCH
   const open = Reflect.get(saved, 'open') === true
   const active = Reflect.get(saved, 'active')
-  return { open, active: typeof active === 'string' && isTool(active) ? active : 'files', docs: [] }
+  return { open, active: typeof active === 'string' && isTool(active) ? active : 'overview', docs: [] }
 }
 
 export function persisted(state: WorkbenchState): { open: boolean; active: ToolId } {
-  return { open: state.open, active: isTool(state.active) ? state.active : 'files' }
+  return { open: state.open, active: isTool(state.active) ? state.active : 'overview' }
 }

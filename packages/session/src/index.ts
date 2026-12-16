@@ -443,7 +443,10 @@ export function isAgentType(value: unknown): value is AgentType {
   return value === 'general' || value === 'coding' || value === 'work'
 }
 
-/** `execute` remains readable for pre-goal Sessions and is not offered for new selections. */
+/**
+ * @deprecated Sessions no longer have a mode (2026-12: Auto / Plan / Goal were removed). The
+ * type stays so older Session logs, which recorded one, still read; nothing acts on it.
+ */
 export type SessionMode = 'auto' | 'plan' | 'goal' | 'execute'
 
 /** The persisted tool-permission setting for one Session. */

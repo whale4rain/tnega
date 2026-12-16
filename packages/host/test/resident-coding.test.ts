@@ -43,7 +43,6 @@ it('starts a resident coding session\'s MCP servers before its Agent exists', as
     sessionId,
     approvals: new ApprovalBroker(),
     agentType: 'coding',
-    goalMode: false,
     effective: { apiKeySet: true, modelId: 'model', baseUrl: 'https://llm.invalid', model: 'model', vision: false },
     apiKey: 'key',
     route: sessionModelRoute(sessions, undefined, workspace, sessionId),

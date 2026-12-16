@@ -1,3 +1,4 @@
+import type { MemoryFolder } from '@tnega/memory'
 import { DurableInbox, AgentRegistry, type LiveAgent } from '@tnega/agent'
 import { Context } from '@tnega/core'
 import type { PtcRuntimeQuickjsConfig } from '@tnega/ptc-runtime-quickjs'
@@ -67,6 +68,11 @@ export interface ServerContext {
    * folders): no `bypass`, and approved escalations stay confined.
    */
   sandboxRequired?: (workspace: string) => boolean
+  /**
+   * The user memory of the person a workspace belongs to, when it is kept on
+   * the server (a member's own rows on Postgres) rather than in the tnega home.
+   */
+  userMemory?: (workspace: string) => MemoryFolder | undefined
   /**
    * The box a signed-in person's run works in, when the server runs boxes
    * (`TNEGA_MACHINE`). Undefined: the run works on this host.

@@ -23,7 +23,7 @@ function detail(running: boolean): SessionDetail {
 function mount() {
   return render(createElement(Conversation, {
     workspace: '/work', sessionId: 'session', config: undefined,
-    draftSettings: { agentType: 'general', mode: 'auto', permission: 'read-only', reasoningEffort: 'default' },
+    draftSettings: { agentType: 'general', permission: 'read-only', reasoningEffort: 'default' },
     onDraftSettingsChange: vi.fn(), onSessionCreated: vi.fn(), onSessionsChanged: vi.fn(),
     onSessionDeleted: vi.fn(), onOpenSettings: vi.fn(), onOpenSubagent: vi.fn(), onOpenFile: vi.fn(),
     sidebarOpen: true, onToggleSidebar: vi.fn(),

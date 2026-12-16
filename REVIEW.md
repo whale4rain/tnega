@@ -101,13 +101,13 @@ guide:
   density tokens. A colour change covers every palette in both light and dark.
 - Reuse the existing components and classes listed in design guide §8
   (`.button` variants, `Menu`, `Dialog`, `confirmDialog`, `.notice`,
-  `.empty-state`, `StatusWord`, ...) instead of a new visual style.
+  `.empty-state`, `Signal`, ...) instead of a new visual style.
   `window.confirm` is a finding.
 - New file, change, terminal, browser or document views go into the
   Workbench as a tool or document tab, not a new drawer.
-- Weather keeps one meaning per weather (`apps/web/src/lib/weather.ts`). A
-  new agent state reuses an existing weather; giving a weather a second
-  meaning is a finding.
+- Status is a signal (`components/Signal.tsx`, `docs/design/app.md`): a rust
+  dot only for "needs you", a pulsing grey dot for working, otherwise a time.
+  A status word, a filled pill or rust used for anything else is a finding.
 - Animation respects `prefers-reduced-motion`; durations use
   `--duration-fast` / `--duration-med`.
 - Every interactive element is keyboard reachable, has a visible focus and a

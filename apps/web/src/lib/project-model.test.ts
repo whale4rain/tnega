@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type BoardColumn, artifactsFor, awayDigest, board, reactionKey, reactionsOf, boardFeed, exchangeMessages, fromSnapshot, greeting, isUnread, latestReport, mainTimeline, projectWeather, reduceProject, threadActivity, threadState, threadStatusLine, today } from './project-model'
+import { type BoardColumn, artifactsFor, awayDigest, board, reactionKey, reactionsOf, boardFeed, exchangeMessages, fromSnapshot, greeting, isUnread, latestReport, mainTimeline, reduceProject, threadActivity, threadState, threadStatusLine, today } from './project-model'
 import type { BoxEnvelope, ProjectSnapshot, ThreadRecord } from './project-types'
 
 const COORD = 'c0000000-0000-4000-8000-000000000000'
@@ -294,15 +294,6 @@ describe('the Board', () => {
     expect(lane({ [T1]: 50 }, 'idle')).toEqual([T1])
     expect(lane({}, 'resolved')).toEqual([T2])
     expect(isUnread(state, resolved, {})).toBe(false)
-  })
-
-  it('reads the project weather from its most urgent thread', () => {
-    const base = [thread(COORD, { depth: 0 })]
-    expect(projectWeather(fromSnapshot(snapshot({ threads: base })))).toBe('clear')
-    expect(projectWeather(fromSnapshot(snapshot({ threads: [...base, thread(T1, { state: 'working' })] })))).toBe('drizzle')
-    expect(projectWeather(fromSnapshot(snapshot({ threads: [...base, thread(T1, { state: 'working' }), thread(T2, { state: 'working' })] })))).toBe('rain')
-    expect(projectWeather(fromSnapshot(snapshot({ threads: [...base, thread(T1, { state: 'working' }), thread(T2, { state: 'waiting' })] })))).toBe('snow')
-    expect(projectWeather(fromSnapshot(snapshot({ threads: [...base, thread(T1, { state: 'failed' }), thread(T2, { state: 'waiting' })] })))).toBe('storm')
   })
 
   it('tells what threads did lately, newest first, and leaves the coordinator out', () => {

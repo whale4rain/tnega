@@ -134,9 +134,9 @@ try {
 
     await check(`${theme}: the session fills the screen and its header keeps three things and a menu`, async () => {
       await noOverflow(page)
-      // The run settings fold into one button; the words stay off a phone's header.
+      // The run settings live in the composer; the header keeps none of them.
       assert.equal(await page.getByRole('button', { name: /^Access:/ }).count(), 0)
-      assert.equal(await page.getByRole('button', { name: /^Session settings:/ }).count(), 1)
+      assert.equal(await page.getByRole('button', { name: /^Session settings:/ }).count(), 0)
       const title = page.locator('.conv-header .conv-title')
       const box = await title.boundingBox()
       assert(box && box.width > 120, `The title has room to read: ${JSON.stringify(box)}`)
@@ -148,41 +148,42 @@ try {
       const input = await page.getByRole('textbox', { name: 'Message' }).boundingBox()
       const box = await page.locator('.composer-box').boundingBox()
       assert(input && box && input.width > box.width * 0.8, `The text row is narrow: ${JSON.stringify({ input, box })}`)
-      for (const name of [/^Mode:/, /^Model:/, 'Send']) assert(await page.locator('.composer-bar').getByRole('button', { name }).isVisible(), `${name} is in the bar`)
+      for (const name of [/^Model:/, /^Permissions:/, 'Send']) assert(await page.locator('.composer-bar').getByRole('button', { name }).isVisible(), `${name} is in the bar`)
       await targets(page, '.composer-bar')
       await onScreen(page.locator('.composer-box'), 'Composer')
     })
 
     await check(`${theme}: a menu opens as a sheet from the bottom, inside the screen, with thumb-sized rows`, async () => {
-      await page.getByRole('button', { name: /^Mode:/ }).tap()
-      const sheet = page.getByRole('listbox', { name: 'Mode' })
+      await page.getByRole('button', { name: /^Model:/ }).tap()
+      const sheet = page.getByRole('listbox', { name: 'Model' })
       await sheet.waitFor()
       assert(await sheet.evaluate(element => element.classList.contains('is-sheet')))
-      const box = await onScreen(sheet, 'Mode sheet')
+      const box = await onScreen(sheet, 'Model sheet')
       assert(box.y + box.height > 844 - 60, `The sheet sits on the bottom edge: ${JSON.stringify(box)}`)
       await targets(page, '.menu-popover.is-sheet', 44)
       await page.screenshot({ path: resolve(artifacts, `menu-sheet-${theme}.png`) })
       // A tap on the scrim closes it without choosing.
       await page.locator('.menu-sheet-scrim').tap({ position: { x: 195, y: 80 } })
-      await waitFor(async () => (await page.getByRole('listbox', { name: 'Mode' }).count()) === 0, 'scrim closes the sheet')
+      await waitFor(async () => (await page.getByRole('listbox', { name: 'Model' }).count()) === 0, 'scrim closes the sheet')
     })
 
-    await check(`${theme}: session settings open as a sheet of option lists`, async () => {
-      await page.getByRole('button', { name: /^Session settings:/ }).tap()
-      const dialog = page.getByRole('dialog', { name: 'Session settings' })
-      await dialog.waitFor()
-      const box = await onScreen(dialog, 'Session settings')
-      assert(Math.round(box.width) === 390, `The sheet spans the screen: ${box.width}`)
-      for (const group of ['Agent', 'Access', 'Approvals']) await dialog.getByRole('radiogroup', { name: group }).waitFor()
-      await targets(page, '.session-settings-dialog .option-list', 44)
-      await page.screenshot({ path: resolve(artifacts, `session-settings-${theme}.png`) })
-      await dialog.getByRole('button', { name: 'Close' }).tap()
-      await waitFor(async () => (await page.getByRole('dialog').count()) === 0, 'session settings close')
+    await check(`${theme}: permissions open as a sheet of four words`, async () => {
+      await page.getByRole('button', { name: /^Permissions:/ }).tap()
+      const sheet = page.getByRole('listbox', { name: 'Permissions' })
+      await sheet.waitFor()
+      const words = await sheet.getByRole('option').allTextContents()
+      assert.deepEqual(words.map(word => word.trim()), ['Ask first', 'Edit in folder', 'Auto review', 'Full access'])
+      await onScreen(sheet, 'Permissions sheet')
+      await targets(page, '.menu-popover.is-sheet', 44)
+      await page.screenshot({ path: resolve(artifacts, `permissions-${theme}.png`) })
+      await page.locator('.menu-sheet-scrim').tap({ position: { x: 195, y: 80 } })
+      await waitFor(async () => (await page.getByRole('listbox', { name: 'Permissions' }).count()) === 0, 'scrim closes the sheet')
     })
 
-    await check(`${theme}: the Workbench slides up from the bottom, fills with the tree when empty, and separates stacked panes`, async () => {
-      await page.getByRole('button', { name: /^Show workbench/ }).tap()
+    await check(`${theme}: the side panel slides up from the bottom, fills with the tree when empty, and separates stacked panes`, async () => {
+      await page.getByRole('button', { name: 'Show side panel' }).tap()
       const workbench = page.getByRole('complementary', { name: 'Workbench' })
+      await workbench.getByRole('tab', { name: 'Files' }).tap()
       await waitFor(async () => {
         const box = await workbench.boundingBox()
         return Boolean(box && box.y + box.height <= 845 && box.y > 20)
@@ -209,6 +210,26 @@ try {
       assert(parseFloat(divider) >= 1, `Stacked split should separate panes with a border, got ${divider}`)
       await page.screenshot({ path: resolve(artifacts, `workbench-${theme}.png`) })
       await workbench.getByRole('button', { name: 'Close workbench' }).tap()
+    })
+
+    await check(`${theme}: a pull request shows what blocks a merge and a thumb-sized merge sheet`, async () => {
+      await page.goto(`${origin}/#session-work`)
+      await page.locator('.agent-body').first().waitFor()
+      await page.getByRole('button', { name: 'Show side panel' }).tap()
+      const workbench = page.getByRole('complementary', { name: 'Workbench' })
+      await workbench.getByRole('tab', { name: 'Pull request' }).tap()
+      await workbench.getByRole('list', { name: 'Ready to merge' }).waitFor()
+      await workbench.getByText('1 check failing', { exact: true }).waitFor()
+      for (const name of ['Squash and merge', 'Merge commit']) {
+        const box = await onScreen(workbench.getByRole('button', { name }), name)
+        assert(box.height >= 44, `${name} is thumb-sized: ${box.height}`)
+      }
+      await onScreen(workbench.getByRole('link', { name: 'Open on GitHub' }), 'Open on GitHub')
+      await noOverflow(page)
+      await page.screenshot({ path: resolve(artifacts, `pull-${theme}.png`) })
+      await workbench.getByRole('button', { name: 'Close workbench' }).tap()
+      await page.goto(`${origin}/#session-fixture`)
+      await page.locator('.agent-body').first().waitFor()
     })
 
     await check(`${theme}: with the keyboard up the composer sits right above it and the header stays`, async () => {
@@ -270,15 +291,10 @@ try {
 
     await check(`${theme}: Back closes the sheet on top instead of leaving the app`, async () => {
       const before = page.url()
-      await page.getByRole('button', { name: /^Mode:/ }).tap()
-      await page.getByRole('listbox', { name: 'Mode' }).waitFor()
+      await page.getByRole('button', { name: /^Model:/ }).tap()
+      await page.getByRole('listbox', { name: 'Model' }).waitFor()
       await page.goBack()
-      await waitFor(async () => (await page.getByRole('listbox', { name: 'Mode' }).count()) === 0, 'Back closes the menu sheet')
-      assert.equal(page.url(), before)
-      await page.getByRole('button', { name: /^Session settings:/ }).tap()
-      await page.getByRole('dialog', { name: 'Session settings' }).waitFor()
-      await page.goBack()
-      await waitFor(async () => (await page.getByRole('dialog').count()) === 0, 'Back closes the dialog')
+      await waitFor(async () => (await page.getByRole('listbox', { name: 'Model' }).count()) === 0, 'Back closes the menu sheet')
       assert.equal(page.url(), before)
       // A menu item that opens a dialog: the menu's step comes off once, the dialog's goes on.
       await page.locator('.header-more').tap()
@@ -291,16 +307,17 @@ try {
       await waitFor(async () => (await page.getByRole('dialog').count()) === 0, 'Back closes the confirm')
       assert.equal(page.url(), before)
       await page.getByText('Done. See', { exact: false }).first().waitFor()
-      // A sheet closed by its own button leaves no extra step behind.
-      await page.getByRole('button', { name: /^Session settings:/ }).tap()
-      const dialog = page.getByRole('dialog', { name: 'Session settings' })
+      // A dialog closed by its own button leaves no extra step behind.
+      await page.locator('.header-more').tap()
+      await page.getByRole('menuitem', { name: 'Delete session' }).tap()
+      const dialog = page.getByRole('dialog')
       await dialog.waitFor()
-      await dialog.getByRole('button', { name: 'Close' }).tap()
+      await dialog.getByRole('button', { name: 'Cancel' }).tap()
       await waitFor(async () => (await page.evaluate(() => history.state)) === null, 'the guard entry is gone')
     })
 
     await check(`${theme}: the Workbench sheet closes with a drag down from its top`, async () => {
-      await page.getByRole('button', { name: /^Show workbench/ }).tap()
+      await page.getByRole('button', { name: 'Show side panel' }).tap()
       const workbench = page.locator('aside.workbench')
       const box = await onScreen(workbench, 'Workbench')
       await drag(page, { x: 195, y: box.y + 8 }, { x: 198, y: box.y + 420 })

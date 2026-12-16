@@ -16,20 +16,21 @@ const config: ConfigSnapshot = {
     { id: 'proxy', name: 'Proxy model', protocol: 'openai', apiKeySet: true, reasoningEfforts: [], source: 'third-party' }],
 }
 
-it('groups models and adds from a Session picker without losing the draft or reasoning choice', async () => {
+it('lists models and adds from a Session picker without losing the draft or reasoning choice', async () => {
   const next: ConfigSnapshot = { ...config, models: [...config.models, { id: 'new', name: 'New model', protocol: 'openai', apiKeySet: true, reasoningEfforts: [], source: 'provider' }] }
   vi.spyOn(api, 'discoverModels').mockResolvedValue({ source: 'provider', models: [{ id: 'new', name: 'New model' }] })
   vi.spyOn(api, 'saveModelRoute').mockResolvedValue(next)
   const onSettingsChange = vi.fn()
   const onConfigChanged = vi.fn()
-  const settings: RunSettings = { agentType: 'coding', mode: 'auto', permission: 'read-only', model: 'one', reasoningEffort: 'high' }
+  const settings: RunSettings = { agentType: 'coding', permission: 'read-only', model: 'one', reasoningEffort: 'high' }
   const view = render(createElement(Composer, { settings, onSettingsChange, models: config.models, config, onConfigChanged,
     commands: [], running: false, locked: false, onSubmit: () => true, onStop: vi.fn(), placeholder: 'Draft' }))
   fireEvent.change(view.getByPlaceholderText('Draft'), { target: { value: 'Keep this unsent message' } })
   fireEvent.click(view.getByRole('button', { name: /^Model:/ }))
-  expect(view.getByRole('group', { name: 'Model providers' })).toBeTruthy()
-  expect(view.getByRole('group', { name: 'Third-party' })).toBeTruthy()
-  fireEvent.click(view.getByRole('button', { name: 'Add model…' }))
+  // The composer's menu is one plain list, with Thinking inside it.
+  expect(view.queryByRole('group', { name: 'Model providers' })).toBeNull()
+  expect(view.getByRole('group', { name: 'Thinking' })).toBeTruthy()
+  fireEvent.click(view.getByRole('button', { name: 'Manage models…' }))
   fireEvent.click(view.getByRole('button', { name: 'Get models' }))
   fireEvent.click(await view.findByRole('button', { name: 'Add New model' }))
   await vi.waitFor(() => expect(onSettingsChange).toHaveBeenCalledWith({ model: 'new' }))

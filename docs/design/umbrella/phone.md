@@ -1,6 +1,6 @@
 # Phones and narrow windows
 
-> Still current for the phone mechanics under Plain (`../plain.md`, "Phones"); words and icons follow Plain.
+> Still current for the phone mechanics; words, icons and status follow `../app.md`.
 
 Below 860 px the layout changes; the components do not.
 

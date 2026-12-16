@@ -1,0 +1,13 @@
+{
+  "name": "@tnega/memory-routes",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@tnega/core": "workspace:*",
+    "@tnega/memory": "workspace:*",
+    "@tnega/web-kit": "workspace:*"
+  },
+  "devDependencies": { "@tnega/memory-local": "workspace:*" }
+}

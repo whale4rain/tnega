@@ -59,6 +59,8 @@ export function describeToolCall(name: string, args: unknown): string {
       return 'Reading project memory'
     case 'write_memory':
       return 'Saving to project memory'
+    case 'memory':
+      return 'Using memory'
     default:
       return name.replace(/_/g, ' ').replace(/^./, first => first.toUpperCase())
   }

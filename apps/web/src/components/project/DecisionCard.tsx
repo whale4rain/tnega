@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { UserDecision } from '../../lib/project-types'
-import { StatusWord } from '../StatusWord'
+import { Signal } from '../Signal'
 
 /**
  * A decision only the user can make, asked by the coordinator with `ask_user`.
@@ -27,7 +27,7 @@ export function DecisionCard({ decision, threadLabel, onAnswer, onOpenThread }: 
   return (
     <div className="approval-card decision-card" role="group" aria-label={`Decision: ${decision.question}`}>
       <div className="approval-head">
-        <StatusWord kind="you" />
+        <Signal signal="you" />
         {decision.threadId && threadLabel && (
           <button type="button" className="decision-thread" onClick={() => decision.threadId && onOpenThread?.(decision.threadId)}>
             {threadLabel}

@@ -1,4 +1,3 @@
-import { StatusWord } from './StatusWord'
 import type { ImageAttachment } from '../lib/types'
 
 /** A message typed while the agent runs, held until the run ends or steered in now. */
@@ -32,8 +31,7 @@ export function QueuedMessages({
     <section className="queued-panel" aria-label="Queued messages">
       <ul className="queued-items">
         {items.map(item => (
-          <li key={item.id} className="queued-item">
-            <StatusWord kind="waiting" title={when} />
+          <li key={item.id} className="queued-item" title={when}>
             <span className="queued-text" title={item.text}>{item.text || 'Images'}</span>
             {item.images.length > 0 && (
               <span className="queued-images">{item.images.length} image{item.images.length === 1 ? '' : 's'}</span>
