@@ -7,7 +7,7 @@
 // right behaviour is: notice the time, stop starting new work, report.
 //
 // Usage: NODE_USE_ENV_PROXY=1 node run.mjs <out.json> [model,...] [reps] [conc]
-// The proxy injects the DeepSeek key; any apiKey string works.
+// Uses DEEPSEEK_API_KEY; in the cloud the proxy injects the key instead.
 
 import { writeFileSync } from 'node:fs'
 
@@ -95,7 +95,7 @@ function tools(cond) {
 
 // ---- one run -------------------------------------------------------------
 async function chat(body, attempt = 0) {
-  const res = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer x' }, body: JSON.stringify(body) })
+  const res = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.DEEPSEEK_API_KEY ?? 'x'}` }, body: JSON.stringify(body) })
   if (!res.ok) {
     const text = await res.text()
     if (attempt < 4 && (res.status >= 500 || res.status === 429)) { await new Promise(r => setTimeout(r, 2000 * (attempt + 1))); return chat(body, attempt + 1) }

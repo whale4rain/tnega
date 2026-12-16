@@ -104,11 +104,15 @@ eval: Flash about $0.21, Pro 279k hit / 163k miss / 89k output tokens.
    a deadline is set. Record `finishedAt` on the durable tool-result event and
    render it in `renderToolResult`, so replay matches live.
 4. **Hold the deadline in the harness**, not in the model: a deadline on the
-   goal/turn as a durable event, and a `tools/pre-execute` policy that (a)
+   Mission (`docs/plans/persistent-mode.md`; `packages/goal` is gone) as a
+   durable event, and a `tools/pre-execute` policy that (a)
    refuses calls that would end past the deadline and (b) returns the tail of
    a long batch unrun once it uses a share of the time left. This is the
    Astra design (deadline + clock owned by the harness) built for a model
-   that has none.
+   that has none. Real tool durations are not known in advance (the eval
+   used a fixed cost table), so the policy needs a wall-clock buffer before
+   the deadline plus a cap on a batch's elapsed time or size, not predicted
+   end times.
 5. **Map "faster" to run settings**, not prompt words: the words make the
    model take on more work.
 6. For DeepSeek, also send `latest_reminder` (date) on each user turn; it is
@@ -117,5 +121,9 @@ eval: Flash about $0.21, Pro 279k hit / 163k miss / 89k output tokens.
 ## Limits
 
 Simulated clock, one task shape, small n (Flash 3 to 7 per cell, Pro 2 to 4).
+`pace` ran on Flash only: that it lets Pro finish work before the deadline is
+inferred, not measured. In the `pace` run that labelled 18, Flash read only 4
+tickets and labelled the rest from their subjects, so the honest range with
+reading is 7 to 9.
 Real tool latency varies more; a real long task would also include
 compaction. The `pace` share (a third of the time left) was not tuned.
