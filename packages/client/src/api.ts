@@ -543,7 +543,75 @@ export function createClient(options: ClientOptions = {}) {
     })
   }
 
-  return { api, call, fetchWorkspaceFile, transcribe, streamRun, attachRun, streamSideChat }
+  /** One spoken turn of voice mode: the talker's words as they come, and a hand-off when it gives work away. */
+  async function streamVoiceTurn(
+    workspace: string,
+    request: VoiceTurnRequest,
+    onEvent: (event: VoiceTurnEvent) => void,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const response = await doFetch(scoped('/api/voice/turn', workspace), {
+      method: 'POST',
+      headers: { 'x-tnega-client': '1', 'content-type': 'application/json', accept: 'text/event-stream' },
+      body: JSON.stringify(request),
+      signal,
+    })
+    if (!response.ok) throw await errorFrom(response)
+    if (!response.body) throw new ApiError(0, 'stream response has no body')
+    await readSse(response.body, event => {
+      const voice = voiceTurnEvent(event)
+      if (voice) onEvent(voice)
+    })
+  }
+
+  /** Say `text` aloud: raw 16-bit mono PCM as it is made, and its rate. */
+  async function speak(workspace: string, text: string, signal: AbortSignal, voice?: string): Promise<{ sampleRate: number; body: ReadableStream<Uint8Array> }> {
+    const response = await doFetch(scoped('/api/speech/speak', workspace), {
+      method: 'POST',
+      headers: { 'x-tnega-client': '1', 'content-type': 'application/json' },
+      body: JSON.stringify({ text, ...(voice ? { voice } : {}) }),
+      signal,
+    })
+    if (!response.ok) {
+      const body: unknown = await response.json().catch(() => undefined)
+      const error = body && typeof body === 'object' ? Reflect.get(body, 'error') : undefined
+      const code = body && typeof body === 'object' ? Reflect.get(body, 'code') : undefined
+      const message = typeof error === 'string' && error ? error : `${response.status} ${response.statusText}`.trim()
+      throw isSpeechFailure(code) ? new SpeechRequestError(response.status, message, code) : new ApiError(response.status, message)
+    }
+    if (!response.body) throw new ApiError(0, 'speech response has no body')
+    return { sampleRate: Number(response.headers.get('x-sample-rate')) || 24_000, body: response.body }
+  }
+
+  return { api, call, fetchWorkspaceFile, transcribe, speak, streamRun, attachRun, streamSideChat, streamVoiceTurn }
+}
+
+/** A spoken turn: the spoken exchanges so far, the session it is part of, and whether its agent is working. */
+export interface VoiceTurnRequest {
+  turns: ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>
+  session?: string
+  running?: boolean
+  /** Sum up the work that just finished instead of answering. */
+  report?: boolean
+}
+
+export type VoiceTurnEvent =
+  | { type: 'voice/delta'; text: string }
+  | { type: 'voice/handoff'; task: string }
+  | { type: 'voice/done' }
+  | { type: 'voice/error'; message: string }
+
+/** The voice frame a parsed SSE frame carries, if it is one. */
+export function voiceTurnEvent(frame: object): VoiceTurnEvent | undefined {
+  const type = Reflect.get(frame, 'type')
+  const text = Reflect.get(frame, 'text')
+  const task = Reflect.get(frame, 'task')
+  const message = Reflect.get(frame, 'message')
+  if (type === 'voice/delta' && typeof text === 'string') return { type, text }
+  if (type === 'voice/handoff' && typeof task === 'string') return { type, task }
+  if (type === 'voice/done') return { type }
+  if (type === 'voice/error' && typeof message === 'string') return { type, message }
+  return undefined
 }
 
 /** A side question: the turns so far (the question last), and the session it is about. */

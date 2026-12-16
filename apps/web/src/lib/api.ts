@@ -2,6 +2,7 @@ import { createClient } from '@tnega/client/api'
 import { remoteBase, routingFetch } from '@tnega/client/remote'
 
 export { ApiError, parseSseFrame, SpeechRequestError } from '@tnega/client/api'
+export type { VoiceTurnEvent, VoiceTurnRequest } from '@tnega/client/api'
 export type { BackgroundJob, BackgroundProcess, ConfigPatch, DirectoryEntry, SessionPatch, SideChatEvent, SideChatRequest, TextFile } from '@tnega/client/api'
 
 /** The desktop app's native folder dialog: only on this computer's own page, never a server's. */
@@ -54,6 +55,10 @@ export const fetchWorkspaceFile = client.fetchWorkspaceFile
 
 /** Turn one recording into text on the host that serves the workspace (the composer's microphone). */
 export const transcribe = client.transcribe
+
+/** Voice mode: one spoken turn with the talker, and speech for its words. */
+export const streamVoiceTurn = client.streamVoiceTurn
+export const speak = client.speak
 
 /**
  * Start an Agent Run and feed each SSE frame to `onEvent` until the server

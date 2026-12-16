@@ -21,7 +21,7 @@ export interface Host {
  */
 export const LEGACY_LOCAL_HOST: Host = {
   server: false,
-  features: { folderPicker: true, folderList: false, terminal: true, browser: true, signIn: false, speech: false },
+  features: { folderPicker: true, folderList: false, terminal: true, browser: true, signIn: false, speech: false, voice: false },
 }
 
 export function hostFromInfo(info: HostInfo): Host {
@@ -32,6 +32,7 @@ export function hostFromInfo(info: HostInfo): Host {
     browser: info.features.browser === true,
     signIn: info.features.signIn === true,
     speech: info.features.speech === true,
+    voice: info.features.voice === true,
   }
   return { server: features.signIn === true, features, ...(info.version ? { version: info.version } : {}) }
 }

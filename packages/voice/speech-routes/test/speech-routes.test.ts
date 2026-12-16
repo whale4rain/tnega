@@ -75,3 +75,31 @@ describe('speech routes', () => {
     expect(await ctx.webServer.features(new IncomingMessage(new Socket()))).not.toHaveProperty('speech')
   })
 })
+
+describe('speaking route', () => {
+  it('streams PCM with its rate', async () => {
+    const ctx = new Context()
+    await ctx.plugin(webServer)
+    await ctx.plugin(speechDeepSeek, { apiKey: () => 'sk', fetch: async () => new Response(new Uint8Array([9, 8, 7, 6])) })
+    await ctx.plugin(speechRoutes)
+    const server: Server = createServer((req, res) => {
+      const url = new URL(req.url ?? '/', 'http://local')
+      const match = ctx.webServer.match(req.method ?? 'GET', url.pathname)
+      if (match.kind !== 'route') { res.statusCode = 404; res.end(); return }
+      void match.handler(req, res, url)
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    cleanups.push(async () => {
+      await new Promise<void>(resolve => server.close(() => resolve()))
+      await ctx.fiber.dispose()
+    })
+    const address = server.address()
+    const base = `http://127.0.0.1:${address && typeof address === 'object' ? address.port : 0}`
+    const response = await fetch(`${base}/api/speech/speak`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Hi.' }) })
+    expect(response.headers.get('content-type')).toBe('audio/pcm')
+    expect(response.headers.get('x-sample-rate')).toBe('24000')
+    expect([...new Uint8Array(await response.arrayBuffer())]).toEqual([9, 8, 7, 6])
+    const empty = await fetch(`${base}/api/speech/speak`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: ' ' }) })
+    expect(empty.status).toBe(400)
+  })
+})

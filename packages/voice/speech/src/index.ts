@@ -58,6 +58,22 @@ export interface SpeechStatus {
   /** Why it is not ready. */
   reason?: SpeechFailureCode
   limits: SpeechLimits
+  /** Voices it can speak with, first is the default; empty when it only listens. */
+  voices: readonly string[]
+}
+
+export interface SpeakRequest {
+  /** Plain text to say; Markdown is read as words, not symbols. */
+  text: string
+  /** One of `SpeechStatus.voices`; the first by default. */
+  voice?: string
+  signal?: AbortSignal
+}
+
+/** Spoken audio as raw 16-bit little-endian mono PCM, streamed as it is made. */
+export interface SpokenAudio {
+  sampleRate: number
+  chunks: AsyncIterable<Uint8Array>
 }
 
 export interface TranscribeRequest {
@@ -75,12 +91,15 @@ export interface Transcript {
 }
 
 /**
- * Speech to text: the Service Definition that owns `ctx.speech`.
+ * Speech to text, and text to speech for voice mode: the Service
+ * Definition that owns `ctx.speech`.
  *
  * The contract, after DeepSeek Harness's `speech-to-text`:
  *
  * - **Complete recordings only.** A call takes one finished recording and
- *   returns its text. Streaming is not part of the seam.
+ *   returns its text. Streaming recognition is not part of the seam.
+ * - **Speaking streams.** `speak` hands back PCM as it is made, so playback
+ *   starts before the whole sentence is synthesised.
  * - **Audio is transient.** A recording is never written to a Session or an
  *   attachment; only text the person later sends becomes history.
  * - **Refuse, never fall back.** A failure rejects with a {@link SpeechError};
@@ -103,6 +122,13 @@ export abstract class Speech extends Service {
    * @throws SpeechError when the recognizer refuses or fails.
    */
   abstract transcribe(request: TranscribeRequest): Promise<Transcript>
+
+  /**
+   * Say `text` aloud. The returned stream rejects mid-way if synthesis fails.
+   *
+   * @throws SpeechError when the provider cannot speak (`unavailable` for one that only listens).
+   */
+  abstract speak(request: SpeakRequest): Promise<SpokenAudio>
 }
 
 export default Speech

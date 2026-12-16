@@ -1,7 +1,7 @@
-import type { IncomingMessage } from 'node:http'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@tnega/core'
 import { SpeechError, type SpeechFailureCode } from '@tnega/speech'
-import { HttpError, errorMessage, sendError, sendJson } from '@tnega/web-kit'
+import { HttpError, errorMessage, readJsonBody, sendError, sendJson } from '@tnega/web-kit'
 
 /** Frames of `POST /api/speech/transcribe` when it fails: the seam's code, for the client's own words. */
 export interface SpeechErrorBody {
@@ -42,6 +42,8 @@ async function readBytes(req: IncomingMessage, limit: number): Promise<Uint8Arra
  * - `GET /api/speech`: the recognizer's status and limits.
  * - `POST /api/speech/transcribe`: the body is one recording (`content-type`
  *   `audio/wav` or `audio/ogg`); the answer is `{ text, durationMs }`.
+ * - `POST /api/speech/speak`: `{ text, voice? }`; the answer streams raw
+ *   16-bit mono PCM (`audio/pcm`, rate in `x-sample-rate`) as it is made.
  *
  * Announces the `speech` feature (`GET /api/info`). Audio is held only for the
  * call: nothing is written to a Session or to disk.
@@ -73,15 +75,48 @@ export const speechRoutes = {
           const transcript = await ctx.speech.transcribe({ audio, type, signal: controller.signal })
           sendJson(res, 200, transcript)
         } catch (error) {
-          if (controller.signal.aborted || res.headersSent) return
-          if (error instanceof SpeechError) {
-            const body: SpeechErrorBody = { error: error.message, code: error.code }
-            sendJson(res, STATUS[error.code], body)
-            return
+          if (!controller.signal.aborted) refuse(res, error)
+        }
+      },
+    }))
+    ctx.fiber.effect(() => ctx.webServer.register({
+      kind: 'exact',
+      method: 'POST',
+      path: '/api/speech/speak',
+      handler: async (req, res) => {
+        const controller = new AbortController()
+        res.on('close', () => { if (!res.writableEnded) controller.abort() })
+        try {
+          const body = await readJsonBody(req)
+          const text = typeof body.text === 'string' ? body.text : ''
+          if (!text.trim()) throw new HttpError(400, 'text is required')
+          const voice = typeof body.voice === 'string' ? body.voice : undefined
+          const audio = await ctx.speech.speak({ text, ...(voice ? { voice } : {}), signal: controller.signal })
+          res.writeHead(200, { 'content-type': 'audio/pcm', 'x-sample-rate': String(audio.sampleRate), 'cache-control': 'no-store' })
+          for await (const chunk of audio.chunks) {
+            if (res.destroyed) break
+            if (!res.write(chunk)) await new Promise(resolve => res.once('drain', resolve))
           }
-          sendError(res, error instanceof HttpError ? error.status : 500, errorMessage(error))
+          res.end()
+        } catch (error) {
+          if (!controller.signal.aborted) refuse(res, error)
+          else if (!res.writableEnded) res.end()
         }
       },
     }))
   },
+}
+
+/** A refusal in the seam's words, or a plain error; a stream already begun is cut instead. */
+function refuse(res: ServerResponse, error: unknown): void {
+  if (res.headersSent) {
+    res.destroy()
+    return
+  }
+  if (error instanceof SpeechError) {
+    const body: SpeechErrorBody = { error: error.message, code: error.code }
+    sendJson(res, STATUS[error.code], body)
+    return
+  }
+  sendError(res, error instanceof HttpError ? error.status : 500, errorMessage(error))
 }

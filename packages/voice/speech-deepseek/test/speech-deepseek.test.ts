@@ -68,3 +68,35 @@ describe('DeepSeek speech provider', () => {
     await expect(speech.transcribe({ audio: wav, type: 'audio/ogg' })).rejects.toMatchObject({ code: 'unavailable' })
   })
 })
+
+describe('DeepSeek speaking', () => {
+  it('asks for streamed PCM in a known voice and passes the bytes through', async () => {
+    const bodies: unknown[] = []
+    const ctx = new Context()
+    await ctx.plugin(speechDeepSeek, {
+      apiKey: () => 'sk',
+      baseUrl: 'https://deepseek.test',
+      fetch: async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        bodies.push(JSON.parse(String(init?.body)))
+        return new Response(new Blob([new Uint8Array([1, 2]), new Uint8Array([3, 4])]))
+      },
+    })
+    const speech: Speech = ctx.get('speech')
+    const audio = await speech.speak({ text: ' Hello. ', voice: 'nobody' })
+    const bytes: number[] = []
+    for await (const chunk of audio.chunks) bytes.push(...chunk)
+    expect(audio.sampleRate).toBe(24_000)
+    expect(bytes).toEqual([1, 2, 3, 4])
+    expect(bodies[0]).toEqual({ text: 'Hello.', voice_id: 'stella', format: 'pcm', filter_markdown: true })
+    expect((await speech.status()).voices).toEqual(['stella', 'tide'])
+  })
+
+  it('refuses without a key, and maps a refused request to its code', async () => {
+    const none = new Context()
+    await none.plugin(speechDeepSeek, { apiKey: () => undefined })
+    await expect(none.get('speech').speak({ text: 'Hi' })).rejects.toMatchObject({ code: 'no-key' })
+    const busy = new Context()
+    await busy.plugin(speechDeepSeek, { apiKey: () => 'sk', fetch: async () => Response.json({}, { status: 429 }) })
+    await expect(busy.get('speech').speak({ text: 'Hi' })).rejects.toMatchObject({ code: 'busy' })
+  })
+})

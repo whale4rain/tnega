@@ -176,7 +176,7 @@ describe('what a local host offers', () => {
         name: 'tnega',
         protocol: 1,
         version: '9.9.9',
-        features: { folderPicker: true, folderList: true, terminal: true, browser: false, speech: true },
+        features: { folderPicker: true, folderList: true, terminal: true, browser: false, speech: true, voice: true },
       })
     } finally {
       await server.close()

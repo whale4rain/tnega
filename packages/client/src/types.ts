@@ -777,6 +777,8 @@ export interface HostFeatures {
   signIn?: boolean
   /** Dictation: speech to text for the composer (`/api/speech`). */
   speech?: boolean
+  /** Voice mode: a spoken conversation (`/api/voice/turn`, `/api/speech/speak`). */
+  voice?: boolean
 }
 
 /** What a host is and what it offers this client (`GET /api/info`). */
@@ -806,6 +808,8 @@ export interface SpeechStatus {
   ready: boolean
   reason?: SpeechFailureCode
   limits: { maxSeconds: number; maxBytes: number; formats: string[] }
+  /** Voices it speaks with, the default first; empty when it only listens. */
+  voices?: string[]
 }
 
 /** `POST /api/speech/transcribe`. */

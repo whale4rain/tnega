@@ -46,6 +46,7 @@
     "@tnega/side-chat": "workspace:*",
     "@tnega/speech-deepseek": "workspace:*",
     "@tnega/speech-routes": "workspace:*",
+    "@tnega/voice-talk": "workspace:*",
     "@tnega/subagent": "workspace:*",
     "@tnega/subagent-local": "workspace:*",
     "@tnega/tool-browser": "workspace:*",

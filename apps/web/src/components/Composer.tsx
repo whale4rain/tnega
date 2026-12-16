@@ -1,4 +1,5 @@
-import { memo, type ReactNode } from 'react'
+import { AudioLines } from 'lucide-react'
+import { memo, useCallback, useState, type ReactNode } from 'react'
 import type { CommandSpec } from '../lib/completion'
 import { useHost } from '../lib/host'
 import type { AgentType, ApprovalMode, ConfigSnapshot, ImageAttachment, ModelOption, Permission, SessionEffort } from '../lib/types'
@@ -6,6 +7,7 @@ import { SectionChoice, choiceSection, type ChoiceOption } from './Menu'
 import { PromptBox, type ArgumentSuggestion } from './PromptBox'
 import { ModelPicker } from './ModelPicker'
 import { VoiceInput } from './VoiceInput'
+import { VoiceMode } from './VoiceMode'
 export { modelOptions } from './ModelPicker'
 
 export { PromptBox }
@@ -101,6 +103,7 @@ export const Composer = memo(function Composer({
   autoFocusKey,
   resetKey,
   workspace,
+  sessionId,
 }: {
   settings: RunSettings
   onSettingsChange: (patch: Partial<RunSettings>) => void
@@ -137,11 +140,19 @@ export const Composer = memo(function Composer({
   resetKey?: string | undefined
   /** The workspace whose host recognises dictation; without it there is no microphone. */
   workspace?: string | undefined
+  /** The session voice mode talks about and hands work to; a new one starts with the first hand-off. */
+  sessionId?: string | undefined
 }) {
   const host = useHost()
   const dictation = Boolean(workspace) && host.features.speech === true
+  const canTalk = dictation && host.features.voice === true
+  const [talking, setTalking] = useState(false)
+  const endTalk = useCallback(() => setTalking(false), [])
+  const handOff = useCallback((task: string) => { void onSubmit(task, []) }, [onSubmit])
   const active = models.find(model => model.id === (settings.model || defaultModelId))
   return (
+    <>
+    {talking && workspace && <VoiceMode workspace={workspace} session={sessionId} running={running} onHandOff={handOff} onEnd={endTalk} />}
     <PromptBox
       acceptImages
       imageNotice={active && !active.vision
@@ -160,7 +171,16 @@ export const Composer = memo(function Composer({
       placeholder={placeholder}
       autoFocusKey={autoFocusKey}
       resetKey={resetKey}
-      {...(dictation && workspace ? { voice: (insert: (text: string) => void) => <VoiceInput workspace={workspace} onText={insert} disabled={locked && !running} /> } : {})}
+      {...(dictation && workspace ? { voice: (insert: (text: string) => void) => (
+        <>
+          <VoiceInput workspace={workspace} onText={insert} disabled={locked && !running} />
+          {canTalk && !talking && (
+            <button type="button" className="composer-attach voice-button" aria-label="Voice mode" title="Voice mode: talk with tnega" onClick={event => { event.stopPropagation(); setTalking(true) }}>
+              <AudioLines size={17} strokeWidth={2} />
+            </button>
+          )}
+        </>
+      ) } : {})}
       stacked
       leading={
         <ModelPicker
@@ -178,5 +198,6 @@ export const Composer = memo(function Composer({
       }
       toolbar={<AccessChoice settings={settings} onChange={onSettingsChange} disabled={accessLocked} onOpenSettings={onOpenSettings} />}
     />
+    </>
   )
 })

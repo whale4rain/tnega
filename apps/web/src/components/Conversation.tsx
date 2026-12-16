@@ -1146,6 +1146,7 @@ export function Conversation({
             autoFocusKey={sessionId ?? 'draft'}
             resetKey={`${workspace}:${sessionId ?? 'draft'}`}
             workspace={workspace}
+            sessionId={sessionId ?? undefined}
           />
           </div>
           {empty && !sessionId && home}
