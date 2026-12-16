@@ -34,24 +34,26 @@ export function OverviewView({ workspace, sessionId, visible, onOpenChanges, onO
   onOpenContext: () => void
 }) {
   const published = useOverview()
-  const overview = published && sessionId && published.key === `${workspace}\n${sessionId}` ? published : undefined
-  const [jobs, setJobs] = useState<{ jobs: BackgroundJob[]; processes: BackgroundProcess[]; at: number }>({ jobs: [], processes: [], at: Date.now() })
+  const currentKey = sessionId ? `${workspace}\n${sessionId}` : ''
+  const overview = published && sessionId && published.key === currentKey ? published : undefined
+  const [jobs, setJobs] = useState<{ key: string; jobs: BackgroundJob[]; processes: BackgroundProcess[]; at: number }>({ key: '', jobs: [], processes: [], at: Date.now() })
   const [report, setReport] = useState<{ key: string; report: SessionContextReport }>()
 
   useEffect(() => {
     if (!visible || !sessionId) return
+    const key = `${workspace}\n${sessionId}`
     const scope = new AbortController()
     const load = () => {
       api.jobs(workspace, sessionId, scope.signal).then(
-        result => setJobs(current => ({ ...current, jobs: result.jobs, at: Date.now() })),
+        result => setJobs(current => ({ key, jobs: result.jobs, processes: current.key === key ? current.processes : [], at: Date.now() })),
         () => undefined,
       )
       api.processes(workspace, scope.signal).then(
-        result => setJobs(current => ({ ...current, processes: result.processes ?? [], at: Date.now() })),
+        result => setJobs(current => ({ key, jobs: current.key === key ? current.jobs : [], processes: result.processes ?? [], at: Date.now() })),
         () => undefined,
       )
       api.context(workspace, sessionId, scope.signal).then(
-        next => setReport({ key: `${workspace}\n${sessionId}`, report: next }),
+        next => setReport({ key, report: next }),
         () => undefined,
       )
     }
@@ -60,8 +62,8 @@ export function OverviewView({ workspace, sessionId, visible, onOpenChanges, onO
     return () => { scope.abort(); window.clearInterval(timer) }
   }, [visible, workspace, sessionId])
 
-  const background = mergeTasks(jobs.jobs, jobs.processes).filter(task => isLive(task) && task.kind !== 'subagent')
-  const context = report && sessionId && report.key === `${workspace}\n${sessionId}` ? report.report : undefined
+  const background = sessionId && jobs.key === currentKey ? mergeTasks(jobs.jobs, jobs.processes).filter(task => isLive(task) && task.kind !== 'subagent') : []
+  const context = report && sessionId && report.key === currentKey ? report.report : undefined
   const empty = !overview || (!overview.plan?.items.length && !overview.made.files.length && !overview.made.outputs.length && !overview.helpers.length && !overview.problems.length)
 
   return (

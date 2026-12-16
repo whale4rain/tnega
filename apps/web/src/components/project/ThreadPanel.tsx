@@ -52,15 +52,22 @@ export function ThreadPanel({
   const [notice, setNotice] = useState<string | undefined>()
   const projectId = state.project.id
 
+  const loadSeq = useRef(0)
+
   const load = useCallback(() => {
+    const seq = ++loadSeq.current
     projectApi.thread(workspace, projectId, threadId).then(detail => {
+      if (seq !== loadSeq.current) return
       setEvents(detail.events)
       setError(undefined)
-    }, reason => setError(errorText(reason)))
+    }, reason => {
+      if (seq === loadSeq.current) setError(errorText(reason))
+    })
   }, [workspace, projectId, threadId])
 
   useEffect(() => {
     setEvents(undefined)
+    setError(undefined)
     setNotice(undefined)
     load()
   }, [load])
@@ -70,7 +77,12 @@ export function ThreadPanel({
   const updatedAt = thread?.updatedAt
   const threadMessages = state.messages.length + state.reports.length
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const mounted = useRef(false)
   useEffect(() => {
+    if (!mounted.current) {
+      mounted.current = true
+      return
+    }
     clearTimeout(timer.current)
     timer.current = setTimeout(load, 250)
     return () => clearTimeout(timer.current)
@@ -262,8 +274,8 @@ function Brief({ goal }: { goal: string }) {
   const [open, setOpen] = useState(false)
   return (
     <div className={`thread-brief${open ? ' open' : ''}`}>
-      <button type="button" className="thread-brief-head" onClick={() => setOpen(value => !value)} aria-expanded={open}>
-        <ChevronRight size={12} className="chevron" />
+      <button type="button" className="thread-brief-head" onClick={() => setOpen(value => !value)} aria-expanded={open} aria-label="Brief">
+        <ChevronRight size={12} className="chevron" aria-hidden />
         <span>Brief</span>
       </button>
       {open && <p className="thread-brief-text">{goal}</p>}

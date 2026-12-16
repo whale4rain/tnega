@@ -26,8 +26,8 @@ it('puts the model with Thinking inside on the left, and no Mode', () => {
 
   fireEvent.click(view.getByRole('button', { name: 'Model: Model One' }))
   const thinking = view.getByRole('group', { name: 'Thinking' })
-  expect([...thinking.querySelectorAll('[role="option"]')].map(option => option.textContent)).toEqual(['Auto', 'Low', 'High'])
-  fireEvent.click(view.getByRole('option', { name: 'High' }))
+  expect([...thinking.querySelectorAll('[role="radio"]')].map(option => option.textContent)).toEqual(['Auto', 'Low', 'High'])
+  fireEvent.click(view.getByRole('radio', { name: 'High' }))
   expect(onSettingsChange).toHaveBeenCalledWith({ reasoningEffort: 'high' })
 })
 

@@ -450,7 +450,7 @@
 
 .home-row {
   display: grid;
-  grid-template-columns: 10px auto minmax(0, 1fr) auto;
+  grid-template-columns: 10px minmax(0, auto) minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   width: 100%;
@@ -472,6 +472,8 @@
 
 .home-row-title {
   font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -492,6 +494,11 @@
 .search-window {
   padding: 0;
   overflow: hidden;
+}
+
+.search-window .dialog-body {
+  padding: 0;
+  gap: 0;
 }
 
 .search-input-row {

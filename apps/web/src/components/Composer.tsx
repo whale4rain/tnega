@@ -80,6 +80,7 @@ export const Composer = memo(function Composer({
   defaultModelId,
   config,
   onConfigChanged,
+  canManageModels = true,
   commands,
   completeArgument,
   searchFiles,
@@ -104,6 +105,7 @@ export const Composer = memo(function Composer({
   defaultModelId?: string | undefined
   config?: ConfigSnapshot | undefined
   onConfigChanged?: ((config: ConfigSnapshot) => void) | undefined
+  canManageModels?: boolean
   commands: readonly CommandSpec[]
   completeArgument?: (command: string, query: string) => Promise<ArgumentSuggestion[]>
   searchFiles?: (query: string) => Promise<string[]>
@@ -161,6 +163,7 @@ export const Composer = memo(function Composer({
           defaultModelId={defaultModelId}
           config={config}
           onConfigChanged={onConfigChanged}
+          canManage={canManageModels}
           disabled={modelLocked}
           thinking={{ value: settings.reasoningEffort, onChange: reasoningEffort => onSettingsChange({ reasoningEffort }) }}
         />

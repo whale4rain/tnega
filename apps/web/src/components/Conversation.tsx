@@ -2,7 +2,8 @@ import { PullRequestCard } from './github/PullRequestCard'
 import { completionObserver, notifyDesktopWaiting } from '../lib/desktop-completion'
 import { Check, ChevronDown, MoreHorizontal, PanelRight, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { api, ApiError, attachRun, streamRun } from '../lib/api'
+import { api, ApiError, attachRun, serverApi, streamRun } from '../lib/api'
+import { parseWorkspace } from '../lib/servers'
 import { sessionLink } from '@tnega/client/session-link'
 import { ComputerHint } from './ComputerHint'
 
@@ -246,6 +247,8 @@ export function Conversation({
     setApprovals([])
     if (pendingResume.current !== sessionId) pendingResume.current = undefined
     if (!sessionId) {
+      entriesFor.current = undefined
+      setLoading(false)
       setSummary(undefined)
       setEntries([])
       setContext(undefined)
@@ -586,7 +589,8 @@ export function Conversation({
       }
       try {
         setBusy('Saving CodeMode…')
-        const saved = await api.saveConfig({ codeMode: option !== 'off' })
+        const remoteServer = parseWorkspace(workspace).server
+        const saved = await (remoteServer ? serverApi(remoteServer) : api).saveConfig({ codeMode: option !== 'off' })
         onConfigSaved?.(saved)
         showNotice(saved.config.codeMode ? 'CodeMode enabled (PTC).' : 'CodeMode disabled.')
         return true
@@ -1116,6 +1120,7 @@ export function Conversation({
             defaultModelId={config?.effective.modelId}
             config={config}
             onConfigChanged={onConfigSaved}
+            canManageModels={!onServer}
             commands={allCommands}
             completeArgument={completeArgument}
             searchFiles={searchFiles}
@@ -1381,10 +1386,10 @@ function PlanPanel({ plan, running }: { plan: PlanPayload; running: boolean }) {
   const current = running ? plan.items.find(item => item.status === 'pending')?.id : undefined
   return (
     <section className={`plan-panel${open ? ' open' : ''}`} aria-label="Plan">
-      <button type="button" className="plan-head" onClick={() => setOpen(v => !v)} aria-expanded={open}>
+      <button type="button" className="plan-head" onClick={() => setOpen(v => !v)} aria-expanded={open} aria-label={`Plan, ${total ? `${done} of ${total}` : 'drafting'}`}>
         <span className="plan-title">Plan</span>
         <span className="plan-count">{total ? `${done} of ${total}` : 'Drafting…'}</span>
-        <ChevronDown size={14} className="chevron" />
+        <ChevronDown size={14} className="chevron" aria-hidden />
       </button>
       {plan.summary && open && <p className="plan-summary">{plan.summary}</p>}
       {total > 0 && (

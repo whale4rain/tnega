@@ -246,9 +246,15 @@ export function App() {
   const pageHost = useHost()
   const viewHost: Host = onServer ? remoteHere?.host ?? { server: true, features: { folderPicker: false, folderList: false, terminal: false, browser: false, signIn: true } } : pageHost
 
+  const workspaceRef = useRef(workspace)
+  workspaceRef.current = workspace
+
   const refreshSessions = useCallback(() => {
-    if (!workspace) return
-    api.sessions(workspace).then(result => setSessions(result.sessions), () => {})
+    const target = workspace
+    if (!target) return
+    api.sessions(target).then(result => {
+      if (workspaceRef.current === target) setSessions(result.sessions)
+    }, () => {})
   }, [workspace])
 
   useEffect(() => {
@@ -273,7 +279,9 @@ export function App() {
             `${folderName(workspace)} has no session ${linked}. It may belong to another workspace: switch to that folder in the sidebar to open it.`,
           )
         }
-      }, reason => !cancelled && setFatal(errorText(reason)))
+      }, reason => {
+        if (!cancelled && !isRemoteWorkspace(workspace)) setFatal(errorText(reason))
+      })
       .finally(() => !cancelled && setSessionsLoading(false))
     return () => {
       cancelled = true
@@ -281,8 +289,11 @@ export function App() {
   }, [workspace])
 
   const refreshProjects = useCallback(() => {
-    if (!workspace) return
-    projectApi.list(workspace).then(result => setProjects(result.projects), () => {})
+    const target = workspace
+    if (!target) return
+    projectApi.list(target).then(result => {
+      if (workspaceRef.current === target) setProjects(result.projects)
+    }, () => {})
   }, [workspace])
 
   // The sidebar lists projects next to sessions, so they load in either mode.
@@ -666,7 +677,7 @@ export function App() {
             onOpenPath={openPath}
             onOpenChange={path => setWorkbench(current => openTool(current, 'changes', path))}
             onOpenPullRequest={() => setWorkbench(current => openTool(current, 'pull'))}
-            {...(browserReady ? { onBrowserActivity: showBrowser } : {})}
+            {...(browserReady && !onServer ? { onBrowserActivity: showBrowser } : {})}
             onToggleWorkbench={() => setWorkbench(toggle)}
             onTemporaryChat={() => setWorkbench(current => openSideChat(current))}
             onAside={(question, session) => setWorkbench(current => openSideChat(current, { question, ...(session ? { session } : {}) }))}
@@ -698,7 +709,7 @@ export function App() {
           onClose={() => setWorkbench(toggle)}
           width={workbenchWidth}
           onResize={resizeWorkbench}
-          browser={browserReady}
+          browser={browserReady && !onServer}
           changeCount={changeCount}
           onChangeCount={setChangeCount}
           project={activeProject ? { tabs: projectTabs, slot: setProjectSlot } : undefined}

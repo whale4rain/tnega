@@ -26,13 +26,14 @@ export function effortLevels(models: ModelOption[], model: string | undefined, d
  * Shared Session / Project model menu: the models and one way to manage them. In the composer it
  * also holds Thinking (app.md, "Composer"): the trigger reads "DeepSeek V4 · High".
  */
-export function ModelPicker({ model, onChange, models, defaultModelId, config, onConfigChanged, disabled = false, label = 'Model', side = 'top', align = 'start', plain = false, thinking }: {
+export function ModelPicker({ model, onChange, models, defaultModelId, config, onConfigChanged, canManage = true, disabled = false, label = 'Model', side = 'top', align = 'start', plain = false, thinking }: {
   model?: string | undefined
   onChange: (patch: { model?: string | undefined }) => void
   models: ModelOption[]
   defaultModelId?: string | undefined
   config?: ConfigSnapshot | undefined
   onConfigChanged?: ((config: ConfigSnapshot) => void) | undefined
+  canManage?: boolean
   disabled?: boolean
   label?: string
   side?: 'top' | 'bottom'
@@ -67,7 +68,7 @@ export function ModelPicker({ model, onChange, models, defaultModelId, config, o
   const name = model ? current?.label ?? model : available.find(entry => entry.id === (local?.effective.modelId ?? defaultModelId))?.name || (local?.effective.modelId ?? defaultModelId) || 'Default model'
   const summary = thinking ? (levels.length && effort !== 'default' ? `${name} · ${THINKING_WORD[effort]}` : name) : current?.label ?? 'Default model'
   return <>
-    <SectionChoice label={label} summary={summary} sections={sections} disabled={disabled} side={side} align={align} plain={plain} action={{ label: thinking ? 'Manage models…' : 'Add model…', onSelect: () => setAdding(true) }} />
-    {adding && <ModelManager config={local ?? config} onClose={() => setAdding(false)} onChanged={next => { setLocal(next); onConfigChanged?.(next) }} onAdded={id => onChange({ model: id })} />}
+    <SectionChoice label={label} summary={summary} sections={sections} disabled={disabled} side={side} align={align} plain={plain} {...(canManage ? { action: { label: thinking ? 'Manage models…' : 'Add model…', onSelect: () => setAdding(true) } } : {})} />
+    {canManage && adding && <ModelManager config={local ?? config} onClose={() => setAdding(false)} onChanged={next => { setLocal(next); onConfigChanged?.(next) }} onAdded={id => onChange({ model: id })} />}
   </>
 }

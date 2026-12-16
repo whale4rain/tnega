@@ -3,6 +3,7 @@ import { ApiError } from '../../lib/api'
 import { errorText, relativeTime } from '../../lib/hooks'
 import { confirmDialog } from '../../lib/dialogs'
 import { isUnsupported, projectApi } from '../../lib/project-api'
+import { isRemoteWorkspace } from '../../lib/servers'
 import type { ProjectState } from '../../lib/project-model'
 import { formatBytes } from '../../lib/project-model'
 import type {
@@ -528,8 +529,8 @@ export function SettingsPanel({
 
       <section className="panel-section">
         <h3 className="panel-heading">Models</h3>
-        <RoleModelFields label="Coordinator" value={coordinator} onChange={setCoordinator} config={currentConfig} onConfigChanged={updateModels} />
-        <RoleModelFields label="Threads" value={threads} onChange={setThreads} config={currentConfig} onConfigChanged={updateModels} />
+        <RoleModelFields label="Coordinator" value={coordinator} onChange={setCoordinator} config={currentConfig} onConfigChanged={updateModels} canManage={!isRemoteWorkspace(workspace)} />
+        <RoleModelFields label="Threads" value={threads} onChange={setThreads} config={currentConfig} onConfigChanged={updateModels} canManage={!isRemoteWorkspace(workspace)} />
         <div className="form-grid">
           <label className="field">
             <span className="field-label">Thread permission</span>
@@ -598,12 +599,14 @@ function RoleModelFields({
   onChange,
   config,
   onConfigChanged,
+  canManage = true,
 }: {
   label: string
   value: { model?: string; reasoningEffort?: Effort }
   onChange: (value: { model?: string; reasoningEffort?: Effort }) => void
   config: ConfigSnapshot | undefined
   onConfigChanged: (config: ConfigSnapshot) => void
+  canManage?: boolean
 }) {
   const models = config?.models ?? []
   const defaultModel = config?.effective.modelId
@@ -612,7 +615,7 @@ function RoleModelFields({
     <div className="form-grid">
       <div className="field">
         <span className="field-label">{label} model</span>
-        <ModelPicker model={value.model} onChange={patch => onChange({ ...value, model: patch.model })} models={models} defaultModelId={defaultModel} config={config} onConfigChanged={onConfigChanged} label={`${label} model`} />
+        <ModelPicker model={value.model} onChange={patch => onChange({ ...value, model: patch.model })} models={models} defaultModelId={defaultModel} config={config} onConfigChanged={onConfigChanged} canManage={canManage} label={`${label} model`} />
       </div>
       <label className="field">
         <span className="field-label">{label} effort</span>

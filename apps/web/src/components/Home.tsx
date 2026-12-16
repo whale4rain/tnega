@@ -1,6 +1,6 @@
 import { ChevronDown, Folder } from 'lucide-react'
 import { folderName } from '../lib/hooks'
-import { sourceOf, type ServerSource } from '../lib/servers'
+import { isRemoteWorkspace, sourceOf, type ServerSource } from '../lib/servers'
 import { homeGroups, shortTime, type WorkItem } from '../lib/work-items'
 import { Menu } from './Menu'
 import { Signal } from './Signal'
@@ -32,7 +32,7 @@ export function FolderPicker({
     const server = sourceOf(sources, path)
     return server ? `${folder} on ${server.server.label}` : folder
   }
-  const removable = workspace !== defaultWorkspace && !sourceOf(sources, workspace)
+  const removable = workspace !== defaultWorkspace && !isRemoteWorkspace(workspace)
   return (
     <Menu
       label={`Folder: ${name(workspace)}`}

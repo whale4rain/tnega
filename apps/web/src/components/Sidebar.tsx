@@ -225,7 +225,7 @@ export function Sidebar({
   const panel = useRef<HTMLElement>(null)
   const sheet = useMediaQuery(SHEET_QUERY)
   useSwipeClose(panel, { direction: 'left', enabled: open && sheet, onClose: onCollapse })
-  const offline = sources.filter(source => source.workspaces.length === 0 && source.state !== 'ready')
+  const offline = sources.filter(source => source.state !== 'ready')
 
   return (
     <aside ref={panel} className={`sidebar${open ? '' : ' is-closed'}`} aria-label="Sidebar" aria-hidden={!open || undefined} inert={!open}>
@@ -253,7 +253,7 @@ export function Sidebar({
         ))}
       </div>
 
-      <button type="button" className="side-new" onClick={onNewTask} title="New task (Ctrl+Shift+O)">
+      <button type="button" className="side-new" onClick={onNewTask} aria-label="New task" title="New task (Ctrl+Shift+O)">
         <Plus size={14} strokeWidth={1.75} aria-hidden />
         <span>New task</span>
       </button>
@@ -342,7 +342,7 @@ export function Sidebar({
       )}
 
       <div className="side-foot">
-        <button type="button" className="side-row" onClick={onOpenSettings}>
+        <button type="button" className="side-row" onClick={onOpenSettings} aria-label="Settings">
           <SlidersHorizontal size={14} strokeWidth={1.75} aria-hidden />
           <span className="side-row-title">Settings</span>
         </button>

@@ -250,7 +250,7 @@ export function ProjectView({
   const routineCount = state?.routines.filter(routine => routine.data.enabled).length ?? 0
   useEffect(() => {
     onPanelTabs([
-      { tab: 'board', badge: needs || live, attention: asks > 0 },
+      { tab: 'board', badge: needs || live, attention: needs > 0 || asks > 0 },
       { tab: 'library' },
       { tab: 'routines', badge: routineCount },
     ])
@@ -476,8 +476,34 @@ export function ProjectView({
         {/* The work surface (docs/design/app.md, "Frame"): white and rounded on the warm frame, under the title bar. */}
         <div className="work-surface">
         {threadId && state.threads[threadId] ? (
-          <ThreadPanel key={threadId} layout="column" workspace={workspace} state={state} threadId={threadId}
-            onBack={closeThread} onOpenExchange={openExchange} />
+          <ThreadPanel
+            key={threadId}
+            layout="column"
+            workspace={workspace}
+            state={state}
+            threadId={threadId}
+            onBack={closeThread}
+            onOpenExchange={openExchange}
+            composerContext={
+              <>
+                {error && <div className="error-banner" role="alert"><span>{error}</span></div>}
+                {state.decisions
+                  .filter(decision => decision.threadId === threadId || !decision.threadId)
+                  .map(decision => (
+                    <DecisionCard
+                      key={decision.id}
+                      decision={decision}
+                      threadLabel={decision.threadId ? state.threads[decision.threadId]?.label : undefined}
+                      onAnswer={choice => answerDecision(decision.id, choice)}
+                      onOpenThread={openThread}
+                    />
+                  ))}
+                {state.approvals.map(approval => (
+                  <ApprovalCard key={approval.id} approval={approval} onAnswer={(allow, once) => void answer(approval.id, allow, once)} />
+                ))}
+              </>
+            }
+          />
         ) : <>
         <div className="conv-scroll" ref={scroller} onScroll={() => {
           const el = scroller.current
@@ -713,6 +739,7 @@ export function ReplyChip({ reply, onJump, align = 'start' }: { reply: ReplyRef;
       type="button"
       className={`reply-chip align-${align} who-${reply.who}`}
       onClick={() => onJump(reply)}
+      aria-label={`Jump to message from ${reply.label}: ${reply.excerpt}`}
       title={reply.inMain ? 'Jump to message' : reply.threadId ? 'Open thread' : undefined}
     >
       

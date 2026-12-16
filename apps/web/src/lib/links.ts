@@ -1,4 +1,5 @@
 import { createContext } from 'react'
+import { parseWorkspace } from '@tnega/client/remote'
 import type { LightTone } from './project-model'
 
 /**
@@ -98,7 +99,7 @@ export function workspaceRelative(path: string, workspace?: string): string | un
   }
   if (!absolute) return clean(normalized)
   if (!workspace) return undefined
-  const root = workspace.replace(/\\/g, '/').replace(/\/+$/, '')
+  const root = parseWorkspace(workspace).path.replace(/\\/g, '/').replace(/\/+$/, '')
   const windows = WINDOWS_DRIVE.test(root)
   const inside = windows ? normalized.toLowerCase().startsWith(`${root.toLowerCase()}/`) : normalized.startsWith(`${root}/`)
   return inside ? clean(normalized.slice(root.length + 1)) : undefined

@@ -53,6 +53,7 @@ export function Dialog({
   className,
   width = 520,
   header = true,
+  closeButton = true,
 }: {
   title: string
   description?: ReactNode
@@ -67,6 +68,7 @@ export function Dialog({
   width?: number
   /** False for a dialog that lays out its own title (Settings puts it atop its nav); Close still floats top right. */
   header?: boolean
+  closeButton?: boolean
 }) {
   const panel = useRef<HTMLDivElement>(null)
   // Keep Escape current without re-running the mount focus effect when callers pass an inline onClose.
@@ -116,11 +118,11 @@ export function Dialog({
               <X size={16} />
             </button>
           </header>
-        ) : (
+        ) : closeButton ? (
           <button type="button" className="icon-button dialog-close dialog-close-floating" aria-label="Close" onClick={onClose}>
             <X size={16} />
           </button>
-        )}
+        ) : null}
         <div className="dialog-body">{children}</div>
         {footer && <footer className="dialog-footer">{footer}</footer>}
       </div>

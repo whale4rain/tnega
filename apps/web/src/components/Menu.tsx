@@ -86,7 +86,7 @@ function Popover({ open, popover, side, align, className, role, label, onKeyDown
   )
 }
 
-const ITEM_SELECTOR = '[role="menuitem"]:not(:disabled), [role="option"]:not(:disabled)'
+const ITEM_SELECTOR = '[role="menuitem"]:not(:disabled), [role="option"]:not(:disabled), [role="radio"]:not(:disabled), button.menu-item:not(:disabled)'
 
 /**
  * Keyboard for every popover list (controls.md): opening focuses the current or first item,
@@ -98,7 +98,7 @@ function useMenuKeys(open: boolean, popover: RefObject<HTMLDivElement | null>, t
   useEffect(() => {
     if (open) {
       const items = popover.current ? [...popover.current.querySelectorAll<HTMLElement>(ITEM_SELECTOR)] : []
-      const current = items.find(item => item.getAttribute('aria-selected') === 'true') ?? items[0]
+      const current = items.find(item => item.getAttribute('aria-selected') === 'true' || item.getAttribute('aria-checked') === 'true') ?? items[0]
       current?.focus({ preventScroll: true })
     } else if (wasOpen.current && popover.current === null) {
       const active = document.activeElement
@@ -127,6 +127,18 @@ function useMenuKeys(open: boolean, popover: RefObject<HTMLDivElement | null>, t
         match.focus()
       }
       return
+    }
+    const radios = document.activeElement instanceof HTMLElement
+      ? [...(document.activeElement.closest('.menu-segments')?.querySelectorAll<HTMLElement>('[role="radio"]:not(:disabled)') ?? [])]
+      : []
+    if ((event.key === 'ArrowRight' || event.key === 'ArrowLeft') && radios.length > 1) {
+      const radioIndex = radios.findIndex(item => item === document.activeElement)
+      if (radioIndex >= 0) {
+        event.preventDefault()
+        const step = event.key === 'ArrowRight' ? 1 : -1
+        radios[(radioIndex + step + radios.length) % radios.length]?.focus()
+        return
+      }
     }
     const next = event.key === 'ArrowDown' ? (index + 1) % items.length
       : event.key === 'ArrowUp' ? (index <= 0 ? items.length - 1 : index - 1)
@@ -390,13 +402,13 @@ export function SectionChoice({
               {index > 0 && <div className="menu-separator" role="separator" />}
               {section.label && <div className="menu-heading">{section.label}</div>}
               {section.layout === 'segments' ? (
-                <div className="menu-segments">
+                <div className="menu-segments" role="radiogroup" aria-label={section.label || undefined}>
                   {section.items.map(item => (
                     <button
                       key={item.key}
                       type="button"
-                      role="option"
-                      aria-selected={item.selected}
+                      role="radio"
+                      aria-checked={item.selected}
                       className="menu-segment"
                       onClick={() => {
                         setOpen(false)

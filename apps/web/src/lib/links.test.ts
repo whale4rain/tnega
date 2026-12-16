@@ -42,5 +42,7 @@ describe('link targets', () => {
     expect(workspaceRelative('../outside.md', '/repo')).toBeUndefined()
     expect(workspaceRelative('/repo/../outside.md', '/repo')).toBeUndefined()
     expect(workspaceRelative('src/../docs/brief.md', '/repo')).toBe('docs/brief.md')
+    expect(workspaceRelative('/srv/repo/src/app.ts', '@srv:/srv/repo')).toBe('src/app.ts')
+    expect(linkTarget('file:///srv/repo/src/app.ts:10', '@srv:/srv/repo')).toEqual({ kind: 'file', path: 'src/app.ts', line: 10 })
   })
 })

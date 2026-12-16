@@ -85,12 +85,17 @@ label,
   .app > main,
   .app.sidebar-closed > main {
     margin: env(safe-area-inset-top) 0 0;
+    padding: 0;
     border-left: 0;
+  }
+
+  .app .wb-frame {
+    padding: 0;
   }
 
   /* Header (52): the sidebar button, the title and its menu, then the Workbench. The session's
      settings are one Session button under the composer. */
-  .conv-header {
+  .app .conv-header {
     height: 52px;
     gap: 2px;
     padding: 0 4px 0 6px;
@@ -179,7 +184,7 @@ label,
   }
 
   /* The session's settings step aside while you type, so the composer sits on the keys. */
-    [data-keyboard="open"] .conversation.is-welcome .welcome-recent  {
+  [data-keyboard="open"] .conversation.is-welcome .home-lists {
     display: none;
   }
 
@@ -360,7 +365,7 @@ label,
     top: 8px;
   }
 
-  .sidebar {
+  .app .sidebar {
     padding-top: env(safe-area-inset-top);
     padding-bottom: max(12px, env(safe-area-inset-bottom));
   }

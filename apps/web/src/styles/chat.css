@@ -405,7 +405,7 @@ button.files-card-open:hover {
   cursor: pointer;
 }
 .menu-segment:hover { color: var(--text); }
-.menu-segment[aria-selected="true"] {
+.menu-segment[aria-checked="true"] {
   background: var(--surface-raised);
   color: var(--text);
   box-shadow: var(--shadow-sm);

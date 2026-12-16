@@ -3,9 +3,10 @@ import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import { api } from '../lib/api'
 import { folderName } from '../lib/hooks'
 import type { SessionSearchHit } from '../lib/types'
-import { allWork, SIGNAL_WORD, type WorkItem } from '../lib/work-items'
+import { allWork, type WorkItem } from '../lib/work-items'
 import type { WorkspaceLists } from '../lib/work-lists'
 import { Dialog } from './Dialog'
+import { Signal } from './Signal'
 
 /** Message search starts at this many characters; titles match from the first. */
 const SEARCH_MIN = 2
@@ -17,7 +18,7 @@ interface Result {
   group: 'Tasks and threads' | 'In chats' | 'Commands'
   title: string
   where?: string | undefined
-  note?: string | undefined
+  signal?: WorkItem['signal'] | undefined
   run: () => void
 }
 
@@ -85,6 +86,9 @@ export function SearchWindow({
   }, [q, items, hits, query, onOpen, onNewTask])
 
   const index = Math.min(active, Math.max(0, results.length - 1))
+  useEffect(() => {
+    document.getElementById(`search-${index}`)?.scrollIntoView?.({ block: 'nearest' })
+  }, [index])
   const choose = (result: Result | undefined) => {
     if (!result) return
     onClose()
@@ -103,7 +107,7 @@ export function SearchWindow({
   const searching = q.length >= SEARCH_MIN && hits?.query !== q
 
   return (
-    <Dialog title="Search" onClose={onClose} header={false} className="search-window" width={640}>
+    <Dialog title="Search" onClose={onClose} header={false} closeButton={false} className="search-window" width={640}>
       <div className="search-input-row">
         <Search size={16} strokeWidth={1.75} aria-hidden />
         <input
@@ -134,7 +138,7 @@ export function SearchWindow({
               {result.group === 'Commands' ? <Plus size={14} aria-hidden /> : result.group === 'In chats' ? <Pencil size={14} aria-hidden /> : null}
               <span className="search-title">{result.title}</span>
               {result.where && <span className="search-where">{result.where}</span>}
-              {result.note && <span className="search-note">{result.note}</span>}
+              {result.signal && <span className="search-note"><Signal signal={result.signal} /></span>}
             </div>
           </div>
         ))}
@@ -151,7 +155,7 @@ function titleResult(item: WorkItem, onOpen: (item: WorkItem) => void): Result {
     group: 'Tasks and threads',
     title: item.title,
     where: item.project?.name ?? folderName(item.path),
-    note: item.signal === 'idle' ? undefined : SIGNAL_WORD[item.signal].toLowerCase(),
+    ...(item.signal !== 'idle' ? { signal: item.signal } : {}),
     run: () => onOpen(item),
   }
 }

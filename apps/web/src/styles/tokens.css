@@ -845,6 +845,7 @@
   --row-h: 32px;
   --icon: 15px;
   --nav-row-h: 38px;
+  --side-row-h: 34px;
   --nav-icon: 17px;
 }
 
@@ -854,6 +855,7 @@
   --text-md: 13.5px;
   --text-lg: 15px;
   --text-xl: 19px;
+  --text-2xl: 23px;
   --text-3xl: 32px;
 }
 

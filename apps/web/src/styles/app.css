@@ -4591,6 +4591,7 @@ input[type="radio"]:focus-visible {
 }
 
 .dialog {
+  position: relative;
   width: 100%;
   max-height: calc(100vh - 40px);
   display: flex;

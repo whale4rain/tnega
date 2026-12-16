@@ -152,7 +152,7 @@ function MemoryList({ workspace, view, revision, onOpen, onHistory, onChanged }:
       </section>
       <section className="mem-section" aria-label="Recent changes">
         <h3 className="mem-label"><span>Recent changes</span></h3>
-        <MemoryHistory workspace={workspace} scope={view.scope} revision={revision} onChanged={onChanged} limit={3} />
+        <MemoryHistory key={`${workspace}:${view.scope}`} workspace={workspace} scope={view.scope} revision={revision} onChanged={onChanged} limit={3} />
         <button type="button" className="text-button mem-more" onClick={onHistory}>All history</button>
       </section>
     </>
@@ -176,6 +176,8 @@ export function MemoryHistory({ workspace, scope, path, revision = 0, limit = 50
   const [error, setError] = useState<string | undefined>()
   useEffect(() => {
     let cancelled = false
+    setEntries(undefined)
+    setError(undefined)
     memoryApi.history(workspace, scope, { limit, ...(path ? { path } : {}) }).then(result => {
       if (!cancelled) { setEntries(result.entries); setError(undefined) }
     }, reason => { if (!cancelled) setError(errorText(reason)) })
@@ -343,11 +345,11 @@ export function MemorySettings({ workspace }: { workspace: string }) {
     return () => { cancelled = true }
   }, [workspace, revision])
   const view = scopes?.find(entry => entry.scope === scope)
+  const createPath = creating ? creating.path.trim().replace(/^\/+/, '') : ''
   const create = async () => {
-    if (!creating) return
-    const path = creating.path.trim().replace(/^\/+/, '')
+    if (!creating || !createPath) return
     try {
-      await memoryApi.save(workspace, scope, path.endsWith('.md') ? path : `${path}.md`, creating.body, creating.description.trim())
+      await memoryApi.save(workspace, scope, createPath.endsWith('.md') ? createPath : `${createPath}.md`, creating.body, creating.description.trim())
       setCreating(undefined)
       changed()
     } catch (reason) {
@@ -382,7 +384,7 @@ export function MemorySettings({ workspace }: { workspace: string }) {
           </label>
           <div className="mem-edit-actions">
             <button type="button" className="button ghost small" onClick={() => setCreating(undefined)}>Cancel</button>
-            <button type="submit" className="button small">Save</button>
+            <button type="submit" className="button small" disabled={!createPath}>Save</button>
           </div>
         </form>
       ) : (
@@ -414,7 +416,7 @@ export function MemorySettings({ workspace }: { workspace: string }) {
           </section>
           <section className="mem-section" aria-label="History">
             <h3 className="mem-label"><span>History</span></h3>
-            <MemoryHistory workspace={workspace} scope={scope} revision={revision} onChanged={changed} />
+            <MemoryHistory key={`${workspace}:${scope}`} workspace={workspace} scope={scope} revision={revision} onChanged={changed} />
             <p className="mem-empty">Undo restores the file as it was before that change. Later changes stay.</p>
           </section>
         </>
