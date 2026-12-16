@@ -22,29 +22,31 @@
 
 ## 为什么用 Tnega
 
-- **一切在一个窗口里。** 对话旁边是工作台：文件、Git 改动、终端、临时旁白对话，以及 Agent 可操作的浏览器。Agent 在哪里干活，你就在哪里审阅。
-- **像团队一样运转的项目。** 给项目一个目标，像在群聊里一样和它说话。协调者把任务分派到独立的 Thread——每个 Thread 在自己的 Git worktree 或隔离 Box 中运行，交回简短报告、产物与 Pull Request。定时 **Routine** 在没有打开窗口时也能按计划持续运转。
+- **一切在一个窗口里。** 对话旁边是右侧面板：Overview（含上下文占用）、文件、Git 改动、终端、Memory、GitHub Pull Request、临时旁白对话，以及 Agent 可操作的浏览器。Agent 在哪里干活，你就在哪里审阅。
+- **像团队一样运转的项目。** 给项目一个目标，像在群聊里一样和它说话。协调者把任务分派到独立的 Thread——每个 Thread 在自己的 Git worktree 或隔离 Box 中运行，只有需要你做决定时才弹出决策卡片，回来时给出离开摘要，并汇总简短的 Thread 报告、产物与 Pull Request。定时 **Routine** 在没有打开窗口时也能按计划持续运转。
 - **自带模型。** 任何 OpenAI 兼容（Chat Completions / Responses）或 Anthropic Messages 路由，如 DeepSeek、OpenAI、Anthropic 或本地服务；每个会话可单独选择模型与思考强度，并支持通过 Files API 对截图和图片去重上传。
 - **默认安全。** Linux、macOS 和 Windows 上，shell 写入在本机沙箱中运行，无可用沙箱时拒绝降级执行（fail closed）；支持按域名控制命令网络访问，并内置宿主侧 Secret 存储——密钥只以环境变量注入命令并在输出中自动脱敏，模型永远看不到明文。审批既可手动确认，也可交由审阅模型自动判断并在不确定时询问你。
 - **本地优先，同时支持远端与多用户服务。** 默认情况下，会话以纯 JSONL 事件日志保存在 `~/.tnega`，除你配置的模型请求与开启的网络工具外，不离开你的电脑。需要跨设备或团队协作时，可用 `tnega daemon` 接入另一台机器，或用 `tnega server` 部署带 Postgres 存储、账号角色与每用户隔离 Box（gVisor / E2B）的服务端。
 
 ## 能做什么
 
-**写代码。** Coding Agent 支持 Auto、Plan 和长周期 Goal 模式，具备按行分页的 `read_file` 与原子写入的 `edit_file`、只读工具并行执行、工作区搜索、`@` 文件引用、斜杠命令、技能、MCP 服务，以及基于 DeepSeek Search API 的 `web_search` / `web_fetch`。
+**Code、Docs 与 Chat。** 在统一侧栏切换工作类型，配合 **Home**（跨项目与文件夹总览）和 `⌘K` 全局搜索；每个会话独立选择 **Model**、**Thinking** 思考强度与直白的 **Permissions**（`Read only`、`Ask before running`、`Full access`）。支持按需延迟加载的大型工具目录（`tool_search`）、按行分页的 `read_file` 与原子写入的 `edit_file`、只读工具并行执行、工作区搜索、`@` 文件引用、斜杠命令、技能、MCP 服务，以及基于 DeepSeek Search API 的 `web_search` / `web_fetch`。
 
-**随时 `/btw` 旁白提问。** 在 Web、桌面端或 TUI 中用 `/btw`，或从侧栏打开 **Temporary chat**，针对当前会话问一个临时问题，不写入会话日志，也不打断正在运行的 Agent。
+**审阅 GitHub Pull Request。** 直接粘贴 PR 链接或从 **Home** 打开，在 **Pull request** 标签页查看检查项、diff 与评论；也可以切换到 **Review** 模式，让 Tnega 用 `draft_review` 起草行内审阅批注，你编辑确认后一键提交回 GitHub。
+
+**随时 `/btw` 旁白提问。** 在 Web、桌面端或 TUI 中用 `/btw`，或从会话菜单打开 **Temporary chat**，针对当前会话问一个临时问题，不写入会话日志，也不打断正在运行的 Agent。
 
 **处理文档与富交互回复。** 创建和编辑 DOCX、XLSX、PPTX（支持主题、表格与原生图表），生成结果可缩放预览与下载。Agent 还可以用 `send_file` 直接在回复中附带工作区文件，或用 `show_ui` 渲染选项、表单、表格与卡片等轻量交互界面。
 
-**推进项目与定时 Routine。** Board 清晰展示什么在等你、什么已完成，汇总 Thread、产物与 PR 卡片。你可以直接回复任何 Thread，配置定时执行的 **Routine**，并通过无人值守轮次与 token 上限防止服务端后台任务失控。
+**推进项目与定时 Routine。** 侧栏中可折叠的 **Projects** 用轨道列出主对话 Chat 与各条 Thread，**Home** 清晰聚焦什么在等你、什么正在运行、今天完成了什么。你可以直接回复任何 Thread、在决策卡片上表态、配置定时 **Routine**，并通过无人值守轮次与 token 上限防止服务端后台任务失控。
 
-**审阅、浏览与桌面操作。** 带语法高亮和安全保存的文件编辑器、统一或并排的 Changes diff、持久终端、内置多标签 Agent 浏览器（含截图、控制台/网络查看与元素选择器），以及默认关闭、按需开启的 **Computer use**（经 `cua-driver`）：支持无障碍树元素定位、按应用设置 `look` / `click` / `full` 权限分级，以及带风险说明的审批。
+**审阅、浏览与桌面操作。** 带语法高亮和安全保存的文件编辑器、统一或并排的 Changes diff、持久终端、内置多标签 Agent 浏览器（支持页面变化感知 `find` / `read`、`browser_steps` 连贯操作、控制台/网络查看与元素选择器），以及按需开启的 **Computer use**（经 `cua-driver`）：支持无障碍树元素定位、变化区域裁剪截图与 Set-of-Marks 标注、按应用设置 `look` / `click` / `full` 权限分级，以及带风险说明的审批。
 
-**让长任务持续推进。** 后台任务实时展示进度并可随时停止。Agent 可以向你提问（含掩码密钥输入）并等待或继续推进。崩溃或重启后，会话与 Thread 从持久化日志中无缝恢复。
+**记忆目录与 `recall` 让长任务不停步。** 按 User、Workspace 与 Project 作用域分主题文件管理的 **Memory**（服务端成员由 Postgres 托管），后台按主题更新并在发生冲突时保留胜出记录，可在 **Memory** 标签页直接浏览与撤销；上下文达到 60% 时后台自动生成压缩摘要并建立索引供 `recall` 回溯。后台任务实时展示进度并可随时停止，崩溃或重启后会话与 Thread 从持久化日志中无缝恢复。
 
-![项目主对话与右侧 Board，展示 Pull Request 卡片与 Thread 状态](assets/projects.png)
+![项目主对话与右侧面板，展示 Pull Request 卡片与 Thread 状态](assets/projects.png)
 
-界面采用 **Umbrella** 设计语言：无外框的色调层级、带柔和高度的圆角悬浮面板，以及用手工笔迹（`PenMark`）标出状态、计划与待确认事项。浅色、深色与跟随系统主题提供六套调色板：**Umbrella**（默认）、Carbon、Sky、Sand、Forest 与 Graphite。密度、字号与阅读宽度均可调节，一套天气状态语言让你一眼看出每个 Agent 在做什么。
+界面采用 **Paper** 设计语言（[app.md](design/app.md)）：温暖的外框托起无细线边框的纯白圆角工作面，一条统一侧栏整合 **Home**、项目组与 `⌘K` 搜索，并用极简的 **Signal**（信号点）传达状态——需要你时亮起铁锈色圆点，工作中为灰色脉动点，其余情况只显示相对时间。浅色、深色与跟随系统主题提供七套调色板：**Paper**（默认）、Umbrella、Carbon、Sky、Sand、Forest 与 Graphite。密度、字号与阅读宽度均可调节，`tnega tui` 仍在状态栏保留紧凑的天气条。
 
 ## 安装
 
@@ -55,7 +57,7 @@
 | 系统 | 文件 |
 | --- | --- |
 | Windows | `Tnega-Setup-<版本>.exe` |
-| macOS（Apple 芯片 / Intel） | `Tnega-<版本>-arm64.dmg` / `Tnega-<版本>-x64.dmg` |
+| macOS（Apple 芯片） | `Tnega-<版本>-arm64.dmg` |
 | Linux | `Tnega-<版本>-x86_64.AppImage` 或 `Tnega-<版本>-amd64.deb` |
 
 打开后在 **Settings** 中添加模型和 API Key。Windows 与 Linux 支持自动更新（可在 **Settings → About & updates** 切换 Stable 或 Preview 通道）。macOS 版为 ad-hoc 签名：首次打开请在 **系统设置 → 隐私与安全性** 中选择 **仍要打开**，后续有新版本时显示 **Download** 引导下载覆盖安装。
@@ -114,7 +116,7 @@ tnega boxd             # Linux 主机上 gVisor Box 的唯一 root 辅助进程�
 - [使用指南](guide/README.md)：会话、模型、权限与沙箱、Secrets、命令网络规则、Computer use 与桌面更新。
 - [服务端与 Daemon](guide/server.md)：Postgres 会话、账号角色、设备配对、`tnega daemon`、`tnega boxd` 与 gVisor / E2B Box。
 - [Projects](project/README.md)：协调者、Thread、Routine、Memory 与 Library 的协作方式。
-- [设计规范](design/tnega-design.md) 与 [Umbrella 组件规范](design/umbrella/README.md)：界面规则、组件细节、调色板与天气语言。
+- [应用界面设计](design/app.md) 与 [设计规范](design/tnega-design.md)：界面规则、Paper 外框与 Token、调色板及 TUI 天气条。
 - [架构决策](adr/)：能力缝、沙箱、Secrets、Computer use、microVM Box、审批与浏览器。
 
 ## 基于 Harness 开发
