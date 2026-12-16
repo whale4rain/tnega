@@ -110,6 +110,16 @@ function artifactRef(data: unknown): ArtifactRef | undefined {
  */
 const QUIET_FOR_COORDINATOR: ReadonlySet<BoxEnvelope['kind']> = new Set(['complete', 'progress', 'notice'])
 
+/** Thread states that mean the coordinator still has work out. */
+const RUNNING_STATES: ReadonlySet<ThreadRecord['state']> = new Set(['working', 'waiting'])
+
+/**
+ * Appended to the report that finishes the last work the coordinator had out.
+ * That report starts a turn: the work it handed out has ended, so it closes
+ * the loop with the user instead of staying silent.
+ */
+export const ALL_DONE_NOTE = '[Every thread you started has now finished. Check whether anything is left for you: start dependent work, or combine the results. Then tell the user once with send_project_message, in one or two sentences that link each finished thread, what is ready and anything they must decide. Do not repeat the reports.]'
+
 const TERMINAL_KINDS: Partial<Record<BoxEnvelope['kind'], ThreadRecord['state']>> = {
   complete: 'done',
   blocked: 'blocked',
@@ -330,6 +340,8 @@ export class ProjectLoopRuntime {
   private readonly batching: Required<ReportBatching> | undefined
   /** Per coordinator: when its gathering ends, and when its batches went out. */
   private readonly batches = new Map<string, ReportBatch>()
+  /** Reports that finish the last work their coordinator had out (see {@link ALL_DONE_NOTE}). */
+  private readonly lastReports = new Set<string>()
   /** Envelopes whose state this process already applied. */
   private readonly stated = new Set<string>()
   private readonly attached = new Set<string>()
@@ -546,6 +558,13 @@ export class ProjectLoopRuntime {
     const pending = await this.box.inbox(recipient)
     if (!pending.length || this.isPaused()) return
     const agent = await this.threads.activate(threadId)
+    // The coordinator: a report that ends the last running work starts a turn.
+    if (this.known.get(threadId)?.parentId === undefined) {
+      for (const envelope of pending) {
+        if (await this.endsAllWork(threadId, envelope)) this.lastReports.add(envelope.messageId)
+        else this.lastReports.delete(envelope.messageId)
+      }
+    }
     if (!this.batching || this.known.get(threadId)?.parentId !== undefined) {
       for (const envelope of pending) {
         if (this.disposed || this.isPaused()) return
@@ -553,7 +572,7 @@ export class ProjectLoopRuntime {
       }
       return
     }
-    // The coordinator: reports that would start or steer a turn wait in a batch.
+    // Reports that would start or steer a turn wait in a batch.
     let batch = pending.filter(envelope => this.batchable(threadId, envelope))
     for (const envelope of pending) {
       if (this.disposed || this.isPaused()) return
@@ -582,11 +601,34 @@ export class ProjectLoopRuntime {
   /** Reports the coordinator only keeps in context, without a turn. */
   private wouldInject(threadId: string, envelope: BoxEnvelope): boolean {
     // A report the coordinator asked to be woken by (its next step depends on
-    // it) starts a turn; every other report only joins its context.
+    // it), or the one that ends all its running work, starts a turn; every
+    // other report only joins its context.
     return this.known.get(threadId)?.parentId === undefined
       && QUIET_FOR_COORDINATOR.has(envelope.kind)
+      && !this.lastReports.has(envelope.messageId)
       && !(envelope.kind === 'complete' && envelope.sender.kind === 'agent'
         && this.known.get(envelope.sender.id)?.onReport !== undefined)
+  }
+
+  /**
+   * Whether this report to the coordinator finishes the last work it had out:
+   * a thread's completion of work its parent handed it (not a reply to the
+   * user chatting inside that thread), with no other child still working or
+   * waiting. Earlier reports in the same wave stay quiet; this one wakes it.
+   */
+  private async endsAllWork(threadId: string, envelope: BoxEnvelope): Promise<boolean> {
+    if (envelope.kind !== 'complete' || envelope.sender.kind !== 'agent') return false
+    const senderId = envelope.sender.id
+    if (this.known.get(senderId)?.parentId !== threadId) return false
+    const others = [...this.known.values()].filter(record => record.parentId === threadId && record.id !== senderId)
+    if (others.some(record => RUNNING_STATES.has(record.state))) return false
+    // Work handed out but not yet started still counts as running.
+    for (const record of others) {
+      if ((await this.box.inbox({ kind: 'agent', id: record.id })).length) return false
+    }
+    if (!envelope.causationId) return true
+    const cause = (await this.box.timeline()).find(entry => entry.messageId === envelope.causationId)
+    return cause?.sender.kind !== 'user'
   }
 
   /** The user took the waiting reports along: start over from the base gathering. */
@@ -620,7 +662,8 @@ export class ProjectLoopRuntime {
           : Math.min(timing.maxGatherMs, batch.gatherMs * 2)
         batch.sentAt = undefined
       }
-      const urgent = envelopes.some(envelope => envelope.kind === 'request')
+      // A thread paused on a decision, or the end of all running work, does not wait long.
+      const urgent = envelopes.some(envelope => envelope.kind === 'request' || this.lastReports.has(envelope.messageId))
       this.wakeLater(batch, urgent ? timing.gatherMs : batch.gatherMs)
       return
     }
@@ -680,9 +723,12 @@ export class ProjectLoopRuntime {
       // Work handed to a thread ends with a reminder of how to report: the brief's
       // own wording ("report the exact command and its output") otherwise wins.
       const briefed = envelope.kind === 'dispatch' && this.known.get(threadId)?.parentId !== undefined
+      const last = this.lastReports.has(envelope.messageId)
       const shown = planned
-        ? { ...envelope, text: `${envelope.text}\n\n[Your planned next step: ${planned}]` }
-        : briefed
+        ? { ...envelope, text: `${envelope.text}\n\n[Your planned next step: ${planned}]${last ? `\n${ALL_DONE_NOTE}` : ''}` }
+        : last
+          ? { ...envelope, text: `${envelope.text}\n\n${ALL_DONE_NOTE}` }
+          : briefed
           ? { ...envelope, text: `${envelope.text}\n\n${REPORT_REMINDER}` }
           : envelope
       messages.push({
@@ -709,6 +755,7 @@ export class ProjectLoopRuntime {
       await this.box.markDelivered(envelope.messageId, recipient)
       await this.box.ack(envelope.messageId, recipient)
       this.stated.delete(envelope.messageId)
+      this.lastReports.delete(envelope.messageId)
     }
   }
 
