@@ -90,6 +90,17 @@ try {
         await page.getByRole('button', { name: 'Open conventions.md, not checked' }).click()
         await page.getByText('Nobody has confirmed it.').waitFor()
       }],
+      ['thread-panel', '#p/project', async page => {
+        await page.getByText('I’ll split the work', { exact: false }).first().waitFor()
+        await page.getByRole('button', { name: /^Open thread Content Writer/ }).first().click()
+        await page.locator('.thread-panel[aria-label="Thread Content Writer"]').waitFor()
+      }],
+      ['thread-expanded', '#p/project', async page => {
+        await page.getByText('I’ll split the work', { exact: false }).first().waitFor()
+        await page.getByRole('button', { name: /^Open thread Content Writer/ }).first().click()
+        await page.getByRole('button', { name: 'Expand', exact: true }).click()
+        await page.getByRole('button', { name: 'Open in side panel', exact: true }).waitFor()
+      }],
       ['thread', '#p/project/writer', async page => page.getByText('Done. The headings are shorter.').first().waitFor()],
       ['projects', '', async page => page.getByRole('heading', { name: 'Projects' }).waitFor(), 'projects'],
     ]

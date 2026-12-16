@@ -184,9 +184,30 @@ export function ProjectView({
     if (name !== undefined) onChanged()
   }, [name, archived, onChanged])
 
-  /** Open a thread in the chat column (docs/design/app.md, "Project"); the address remembers it. */
-  const openThread = useCallback((id: string) => onOpenThread(id), [onOpenThread])
+  /**
+   * Open a thread in the side panel, beside the project chat (docs/design/app.md, "Project").
+   * Expand moves it to the chat column, where the address remembers it; a phone has no
+   * panel beside the chat, so it opens there directly.
+   */
+  const narrow = useMediaQuery(SHEET_QUERY)
+  const labelOf = useRef((id: string) => id)
+  labelOf.current = id => state?.threads[id]?.label ?? 'Thread'
+  const openThread = useCallback((id: string) => {
+    if (narrow) {
+      onOpenThread(id)
+      return
+    }
+    onWorkbench(current => openDoc(current, { kind: 'thread', id, label: labelOf.current(id) }))
+  }, [narrow, onOpenThread, onWorkbench])
   const closeThread = useCallback(() => onOpenThread(undefined), [onOpenThread])
+  const expandThread = useCallback((id: string) => {
+    onWorkbench(current => closeDoc(current, `thread:${id}`, BOARD_KEY))
+    onOpenThread(id)
+  }, [onOpenThread, onWorkbench])
+  const collapseThread = useCallback((id: string) => {
+    onOpenThread(undefined)
+    onWorkbench(current => openDoc(current, { kind: 'thread', id, label: labelOf.current(id) }))
+  }, [onOpenThread, onWorkbench])
   // Links in messages open threads through the latest `openThread`.
   const openThreadRef = useRef(openThread)
   openThreadRef.current = openThread
@@ -246,7 +267,6 @@ export function ProjectView({
     if (loadedRef.current) onChanged()
     loadedRef.current = true
   }, [needs, live, asks, onChanged])
-  const narrow = useMediaQuery(SHEET_QUERY)
   const routineCount = state?.routines.filter(routine => routine.data.enabled).length ?? 0
   useEffect(() => {
     onPanelTabs([
@@ -404,7 +424,7 @@ export function ProjectView({
             ? <ExchangePanel workspace={workspace} state={state} firstId={activeDoc.firstId} secondId={activeDoc.secondId}
                 onOpenThread={openThread} onClose={() => onWorkbench(current => closeDoc(current, active, BOARD_KEY))} />
           : docThreadId
-            ? <ThreadPanel key={docThreadId} workspace={workspace} state={state} threadId={docThreadId} onBack={() => onWorkbench(current => select(current, BOARD_KEY))} onOpenExchange={openExchange} />
+            ? <ThreadPanel key={docThreadId} workspace={workspace} state={state} threadId={docThreadId} onBack={() => onWorkbench(current => select(current, BOARD_KEY))} onExpand={() => expandThread(docThreadId)} onOpenExchange={openExchange} />
             : null
 
   return (
@@ -483,6 +503,7 @@ export function ProjectView({
             state={state}
             threadId={threadId}
             onBack={closeThread}
+            {...(!narrow ? { onCollapse: () => collapseThread(threadId) } : {})}
             onOpenExchange={openExchange}
             composerContext={
               <>

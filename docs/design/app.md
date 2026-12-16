@@ -142,10 +142,14 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
 
 - A project's side panel opens on its board (Overview), with Library and Routines beside the
   work tabs. Project settings live in the project's ··· menu.
-- **A thread opens in the chat column**, not in the panel. The title is a crumb (project / thread;
-  the project word goes back). On top sits a filled "From the project chat" card: the brief, the
-  thread's status, Messages, Stop or Resolve, and "Back to project chat". The composer below
-  messages the thread.
+- **A thread opens in the side panel** as a tab beside Overview (Ocean Rain, 12-16), so the
+  project chat stays in view: its status, Messages, Stop or Resolve, and **Expand** on the
+  toolbar, its own composer docked below.
+- **Expand moves it to the chat column.** The title is a crumb (project / thread; the project
+  word goes back). On top sits a filled "From the project chat" card: the brief, the thread's
+  status, Messages, Stop or Resolve, "Open in side panel" and "Back to project chat". The
+  composer below messages the thread. On a phone there is no panel beside the chat, so a thread
+  opens in the column directly.
 
 ## Composer
 

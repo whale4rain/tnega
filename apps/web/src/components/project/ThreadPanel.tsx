@@ -24,6 +24,8 @@ export function ThreadPanel({
   state,
   threadId,
   onBack,
+  onExpand,
+  onCollapse,
   onOpenExchange,
   onSend,
   composerContext,
@@ -34,6 +36,10 @@ export function ThreadPanel({
   state: ProjectState
   threadId: string
   onBack?: () => void
+  /** In the side panel: move the thread to the chat column. */
+  onExpand?: () => void
+  /** In the chat column: put the thread back in the side panel. */
+  onCollapse?: () => void
   onSend?: (text: string) => Promise<boolean>
   composerContext?: ReactNode
   /** Beside an open artifact the outputs strip would only repeat what is already on screen. */
@@ -173,7 +179,10 @@ export function ThreadPanel({
         <section className="thread-origin" aria-label="From the project chat">
           <div className="thread-origin-head">
             <span className="thread-origin-kicker">From the project chat</span>
-            {onBack && <button type="button" className="text-button thread-origin-back" onClick={onBack}>Back to project chat</button>}
+            <span className="thread-origin-links">
+              {onCollapse && <button type="button" className="text-button thread-origin-back" onClick={onCollapse}>Open in side panel</button>}
+              {onBack && <button type="button" className="text-button thread-origin-back" onClick={onBack}>Back to project chat</button>}
+            </span>
           </div>
           <p className="thread-origin-goal">{thread.goal}</p>
           <div className="thread-origin-actions">{actions}</div>
@@ -234,6 +243,9 @@ export function ThreadPanel({
         {onBack && <button type="button" className="text-button thread-back" onClick={onBack} aria-label="Back to threads"><ChevronLeft size={14} aria-hidden />Threads</button>}
         <span className="wb-toolbar-title" title={thread.goal}>{thread.label}</span>
         {actions}
+        {onExpand && (
+          <button type="button" className="text-button thread-expand" onClick={onExpand} title="Open this thread in the main chat area">Expand</button>
+        )}
       </div>
       <div className="wb-card wb-flow thread-body">
       <div className="side-scroll" ref={scroller}>{body}</div>

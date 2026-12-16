@@ -118,10 +118,8 @@ try {
       assert.equal(await page.locator('.project-item .status-word.status-you').count(), 1)
       await link.click()
       await page.locator('.thread-panel[aria-label="Thread Research"]').waitFor()
-      assert.equal(new URL(page.url()).hash, '#p/project/research')
       await main.getByRole('button', { name: /^Open thread Content Writer/ }).first().click()
       await page.getByText('Done. The headings are shorter.', { exact: true }).waitFor()
-      assert.equal(new URL(page.url()).hash, '#p/project/writer')
     })
     await check(`${theme}: a push is a status card that opens in the browser`, async () => {
       const card = main.getByRole('group', { name: 'Pushed guide-headings: Pushed', exact: true })

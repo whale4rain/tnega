@@ -338,6 +338,7 @@ button.overview-row:hover {
   color: var(--text-3);
 }
 .thread-origin-back { font-size: var(--text-xs); }
+.thread-origin-links { display: inline-flex; gap: 12px; }
 .thread-origin-goal {
   margin: 0;
   font-size: var(--text-sm);
