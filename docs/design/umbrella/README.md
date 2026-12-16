@@ -1,6 +1,6 @@
 # Umbrella
 
-> **Replaced on 2026-12-04 by [Plain](../plain.md).** This folder is kept as history. Where it speaks of the hand layer, status marks or icon buttons, follow `plain.md` instead.
+> **Replaced on 2026-12-04 by Plain, which was itself replaced by [app.md](../app.md) in 2026-12.** This folder is kept as history; follow `app.md` instead.
 
 Umbrella is tnega's design language, from 2026-11-22. This folder is the detailed spec: one file per area, with every component designed from what it is for, not recoloured from the old design.
 

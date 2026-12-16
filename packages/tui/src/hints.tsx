@@ -60,7 +60,6 @@ export function keySheet(shiftEnter: boolean): { left: Row[]; right: Row[] } {
       ['enter', 'send; queue while it runs'],
       [shiftEnter ? 'shift+enter' : 'ctrl+j', `new line${shiftEnter ? ' (also ctrl+j)' : ' (also alt+enter)'}`],
       ['tab', 'steer now while it runs (also alt+enter)'],
-      ['shift+tab', 'auto · plan · goal'],
       ['↑ ↓', 'earlier prompts; a queued message'],
       ['ctrl+a ctrl+e', 'line start · end'],
       ['ctrl+u ctrl+k', 'delete to start · end'],

@@ -18,7 +18,6 @@ const request: ResidentRunRequest = {
   sessionId: 'session',
   approvals: new ApprovalBroker(),
   agentType: 'coding',
-  goalMode: false,
   effective: {
     apiKeySet: true,
     modelId: 'model',

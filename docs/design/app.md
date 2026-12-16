@@ -2,8 +2,8 @@
 
 The design of the tnega app from December 2026. The source of truth is the design canvas
 "tnega ideal interface" (28 boards, 1440 × 900); this file holds the rules that code follows.
-It replaces Plain (`plain.md`) piece by piece: where they disagree, this file wins. Plain and its
-leftovers are deleted in the last step of the rebuild.
+It replaced Plain, which was deleted with its leftovers (status words, weather around avatars,
+the session settings sheet) when the rebuild finished.
 
 Calm, like Claude's own app. No blue. Few icons. Words before icons. Rust only when something
 needs you.
@@ -122,8 +122,92 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
 - **The title bar** says what the task is doing as a small dot and a grey word ("Working",
   "Needs you"), with Stop beside it while it runs.
 
+## Side panel
+
+- **Tabs are underlined words** the height of the title bar: Overview, Changes, Files, Terminal,
+  Browser. No counts. A tab that needs you gets the rust dot after its word, nothing else. Tabs
+  never look like buttons.
+- **Overview comes first** and reads top to bottom: Plan ("N of M", the current step in bold),
+  Made (files changed with +/−, which opens Changes; outputs open a preview), Helpers (one line,
+  a signal dot), Running in background, Problems (last five). Empty sections are left out.
+- **The context meter** is pinned at the bottom of Overview: "Context · N% of 128k", one bar
+  coloured by kind (System, Tool output, Files and memory, Chat, from `--meter-*`), and a
+  "Compacts here" mark. Clicking it opens the full context view, which has no tab of its own
+  and a "Back to Overview" word.
+- The chat title bar no longer carries a meter or a work pill; a closed panel leaves one
+  panel icon there.
+
+## Project
+
+- A project's side panel opens on its board (Overview), with Library and Routines beside the
+  work tabs. Project settings live in the project's ··· menu.
+- **A thread opens in the chat column**, not in the panel. The title is a crumb (project / thread;
+  the project word goes back). On top sits a filled "From the project chat" card: the brief, the
+  thread's status, Messages, Stop or Resolve, and "Back to project chat". The composer below
+  messages the thread.
+
+## Composer
+
+- **One shell, two rows.** The text gets the whole top row. The bar below holds `+` and the
+  model on the left, and permissions and Send on the right. Send becomes Stop while tnega works.
+- **Model** reads "DeepSeek V4 · High": the model, and the Thinking level when it is not Auto. Its
+  menu is one plain list (a grey line each: context size, or "No API key"), then **Thinking** as one
+  row of words (Auto, then the levels the model offers), then "Manage models…".
+- **Permissions** are four bare words, no descriptions: Ask first (read only, you answer),
+  Edit in folder (writes in the folder, you answer), Auto review (writes in the folder, the
+  reviewer answers), Full access (no sandbox). Then "Hosts and secrets…" opens Settings.
+- **There is no Mode.** Auto / Plan / Goal and their backend are gone; the kind of work
+  (Code / Docs / Chat) is chosen in the sidebar. Model, Thinking and permissions can change while a
+  turn runs and apply from its next step.
+
+## Memory
+
+- **A side-panel tab, Memory**, beside the work tabs. A switch picks the scope: Workspace (this
+  folder, or the project's) or You (every folder). A Project scope joins when the backend has it.
+- **Always loaded** first: MEMORY.md as a filled tile with its first lines and "N / 3,000"
+  characters (rust only when over). Then **Read when needed · N**: one row per file, its path in
+  mono, its "Read when…" line in grey, the date at the right, an `unverified` tag when no person
+  stated it. Five rows, then "Show all". Then **Recent changes**: who (You, Agent, Compaction,
+  Dreaming, or a thread's name), what, when, and Undo on hover.
+- **A file opens in place**, under a crumb back to the list: description, scope, last change,
+  History, Edit. A file nobody confirmed ends in a tinted band, "Nobody has confirmed it.", with
+  Undo and Keep (Keep, like "Mark as checked", vouches for it).
+- **Settings, Memory** lists every file of a scope, makes a new one, and shows the whole history.
+  Undo puts a file back as it was before that change; later changes stay.
+
+## GitHub
+
+A pull request lives in the task that opened it (boards 21-24). The seam is `packages/github/`
+(`ctx.pulls`, the GitHub provider and `/api/pulls` routes); every call uses the person's own key
+(a saved `GITHUB_TOKEN`; on their own machine also `GITHUB_TOKEN` / `GH_TOKEN` or `gh auth token`).
+
+- **Pull request tab** in the side panel, after Changes, only while the task has a pull request
+  (the last GitHub pull request link in its tool output or replies). Header: title, `#N on GitHub`,
+  state word, `head → base` in mono, files and +/-. **Checks**: one row each (check or x mark, name,
+  time); a failing row has Log and "Ask tnega to fix". **Review**: open comments as filled tiles
+  with "Ask tnega to address", Reply and Resolve; resolved ones are one grey line.
+- **Merge box** pinned at the panel foot, a filled tile: rust dot + "Not ready to merge" + grey
+  reasons, or "Ready to merge". Squash and merge (disabled until ready), "Merge when ready" (turns
+  on GitHub's auto-merge and asks tnega to fix checks and comments), Close PR.
+- **Chat card**: one per task, under the transcript: `PR #N · title`, a grey line (checks, open
+  comments), a rust dot when it needs you. It opens the tab.
+- **Home**: "Pull requests · N" above the work lists, with Needs you / Mine / To review / All as a
+  radio group; each row has a rust dot when it needs you and at most one action (Ask tnega to fix,
+  Review, Merge, or a grey "Merge when ready" while it waits). Hidden without a key.
+- **Review mode**: someone else's open pull request opens as a review. Files on the left with a
+  viewed mark each and "tnega's read" under them; the diff on the right with tnega's draft notes
+  ("tnega suggests · draft, not posted", Keep / Edit / Drop) and the person's own pending comments
+  (press a line number to add one). A raised bar at the foot: the verdict as a radio group
+  (Comment / Approve / Request changes) and Submit review, which posts the kept notes and the
+  person's comments as their review. tnega drafts with the `draft_review` tool
+  (`packages/github/tool-pull-review`), whose call is the only record: nothing is posted. Choices
+  are kept per pull request on the device until submitted.
+- **Phone**: one's own pull request shows a short checklist (checks, approval, conflicts), "What
+  changed" (the description's first paragraph) and a raised sheet with Squash and merge, Merge
+  commit and Open on GitHub, each at least 44px tall.
+- "Ask tnega to …" puts the request in the composer for the person to send; tnega never merges,
+  closes, replies or posts a review by itself.
+
 ## Still to come
 
-The side panel (Overview, Changes, Files, Terminal, Browser, the context meter), project threads
-opening in the chat column, the composer's Model and Permissions menus, and the memory screens
-follow in their own changes, each adding its section here.
+Nothing from the 12-14 and 12-15 boards.

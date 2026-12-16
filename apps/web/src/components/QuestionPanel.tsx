@@ -4,6 +4,7 @@ import { api } from '../lib/api'
 import { notifyDesktopWaiting } from '../lib/desktop-completion'
 import { errorText } from '../lib/hooks'
 import type { PendingQuestionRequest, QuestionAnswerItem, UserQuestion } from '../lib/types'
+import { Signal } from './Signal'
 
 export function QuestionPanel({ workspace, sessionId, running, onResumeQueued }: {
   workspace: string
@@ -96,7 +97,7 @@ export function QuestionCard({ request, onAnswer }: {
   return (
     <form className="question-card" aria-label="会话问题" onSubmit={event => { event.preventDefault(); void submit() }}>
       <div className="question-layout">
-      <span className="question-mark"><span className="status-word status-you">需要你的意见</span></span>
+      <span className="question-mark"><Signal signal="you" /><span className="question-mark-word">需要你的意见</span></span>
       <div className="question-body">
         {request.questions.map(question => {
           const answer = draft[question.id]

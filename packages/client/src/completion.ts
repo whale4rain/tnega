@@ -49,9 +49,6 @@ export interface CommandSpec {
 
 /** Commands every session understands; the UI carries them out itself. */
 export const CLIENT_COMMANDS: readonly CommandSpec[] = [
-  { name: '/plan', usage: '[request]', description: 'Switch to Plan mode: draft a step-by-step plan first, then send the request.', source: 'client' },
-  { name: '/goal', usage: '[objective]', description: 'Switch to Goal mode: keep working across rounds until the objective is met.', source: 'client' },
-  { name: '/auto', description: 'Switch back to Auto mode: work on requests directly.', source: 'client' },
   { name: '/model', usage: '<model>', description: 'Use another model for this session.', source: 'client', hasArguments: true },
   { name: '/compact', description: 'Summarise the conversation so far to free up context.', source: 'client' },
   { name: '/codemode', usage: '[on|off]', description: 'Enable or disable CodeMode (PTC) for subsequent runs.', source: 'client', hasArguments: true },
@@ -65,13 +62,11 @@ export function asideQuestion(text: string): string | undefined {
   return parsed?.name === '/btw' ? parsed.rest : undefined
 }
 
-/** Server commands the client already covers better (mode switching lives in the UI). */
-const SHADOWED = new Set(['/plan', '/goal', '/mode'])
-
 export function mergeCommands(server: ReadonlyArray<{ name: string, description: string }>): CommandSpec[] {
   const extra = server
     .map(command => ({ ...command, name: command.name.startsWith('/') ? command.name : `/${command.name}` }))
-    .filter(command => !SHADOWED.has(command.name))
+    // The client carries out its own commands; a server command of the same name stays hidden.
+    .filter(command => !CLIENT_COMMANDS.some(client => client.name === command.name))
     .map((command): CommandSpec => ({ name: command.name, description: command.description, source: 'server', hasArguments: true }))
   return [...CLIENT_COMMANDS, ...extra]
 }

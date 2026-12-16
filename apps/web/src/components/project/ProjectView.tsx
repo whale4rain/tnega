@@ -1,4 +1,4 @@
-import { MoreHorizontal, X } from 'lucide-react'
+import { MoreHorizontal, PanelRight, X } from 'lucide-react'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { errorText } from '../../lib/hooks'
@@ -47,6 +47,7 @@ import { ThreadCard } from './ThreadCard'
 import { GitCard } from './GitCard'
 import { ChatRun as Run } from './ChatRun'
 import { Reactions } from './Reactions'
+import { Signal } from '../Signal'
 
 /**
  * The last state of recently opened projects. Coming back to one shows it at
@@ -183,12 +184,9 @@ export function ProjectView({
     if (name !== undefined) onChanged()
   }, [name, archived, onChanged])
 
-  /** Open a thread as a Workbench tab, and remember it in the address. */
-  const openThread = useCallback((id: string) => {
-    const label = state?.threads[id]?.label ?? 'Thread'
-    onWorkbench(current => openDoc(current, { kind: 'thread', id, label }))
-    onOpenThread(id)
-  }, [state?.threads, onWorkbench, onOpenThread])
+  /** Open a thread in the chat column (docs/design/app.md, "Project"); the address remembers it. */
+  const openThread = useCallback((id: string) => onOpenThread(id), [onOpenThread])
+  const closeThread = useCallback(() => onOpenThread(undefined), [onOpenThread])
   // Links in messages open threads through the latest `openThread`.
   const openThreadRef = useRef(openThread)
   openThreadRef.current = openThread
@@ -217,17 +215,9 @@ export function ProjectView({
     setSourceMessage(undefined)
   }, [sourceMessage, workbench.active, panelSlot, state])
 
-  // A thread named in the address (a link, a reload) opens once the project has loaded.
-  const loaded = Boolean(state)
-  const routed = useRef<string | undefined>(undefined)
-  useEffect(() => {
-    if (!loaded || !threadId || routed.current === threadId) return
-    routed.current = threadId
-    openThread(threadId)
-  }, [loaded, threadId, openThread])
-
-  // The thread whose tab is showing counts as read.
-  const shownThreadId = workbench.open && workbench.active.startsWith('thread:') ? workbench.active.slice('thread:'.length) : undefined
+  // The thread in the chat column (or, from an older layout, in a side-panel tab) counts as read.
+  const docThreadId = workbench.open && workbench.active.startsWith('thread:') ? workbench.active.slice('thread:'.length) : undefined
+  const shownThreadId = threadId && state?.threads[threadId] ? threadId : docThreadId
   const shownThread = shownThreadId && state ? state.threads[shownThreadId] : undefined
   useEffect(() => {
     if (shownThread) markSeen(shownThread.id, shownThread.updatedAt)
@@ -413,8 +403,8 @@ export function ProjectView({
           : activeDoc?.kind === 'exchange'
             ? <ExchangePanel workspace={workspace} state={state} firstId={activeDoc.firstId} secondId={activeDoc.secondId}
                 onOpenThread={openThread} onClose={() => onWorkbench(current => closeDoc(current, active, BOARD_KEY))} />
-          : shownThreadId
-            ? <ThreadPanel key={shownThreadId} workspace={workspace} state={state} threadId={shownThreadId} onBack={() => onWorkbench(current => select(current, BOARD_KEY))} onOpenExchange={openExchange} />
+          : docThreadId
+            ? <ThreadPanel key={docThreadId} workspace={workspace} state={state} threadId={docThreadId} onBack={() => onWorkbench(current => select(current, BOARD_KEY))} onOpenExchange={openExchange} />
             : null
 
   return (
@@ -431,36 +421,39 @@ export function ProjectView({
           </button>
           <div className="conv-title-wrap">
             <div className="conv-title-row">
-              <h1 className="conv-title"><span>{state.project.name}</span></h1>
-              {/* The project's own menu sits right after its name (plain.md, "The frame"). */}
+              <h1 className="conv-title">
+                {threadId && state.threads[threadId]
+                  ? <><button type="button" className="conv-crumb" onClick={closeThread}>{state.project.name}</button><span className="conv-crumb-sep" aria-hidden>/</span><span>{state.threads[threadId].label}</span></>
+                  : <span>{state.project.name}</span>}
+              </h1>
+              {/* The project's own menu sits right after its name (app.md, "The frame"). */}
               <Menu
                 label="Project actions"
                 align="start"
                 className="header-more"
                 trigger={<MoreHorizontal size={16} />}
                 items={[
+                  { key: 'settings', label: 'Project settings', onSelect: () => onWorkbench(current => openDoc(current, { kind: 'settings', label: 'Settings' })) },
                   { key: 'pause', label: state.project.paused ? 'Resume project' : 'Pause all work', onSelect: () => void pause() },
                   { key: 'temporary', label: 'Temporary chat', onSelect: () => onWorkbench(current => openSideChat(current)) },
                 ]}
               />
             </div>
-            <div className="conv-subtitle">
-              {state.project.archived && <span className="conv-tag">Archived</span>}
-              {working > 0 && <span className="conv-workspace">{working} thread{working === 1 ? '' : 's'} working</span>}
-              {!connected && <span className="conv-workspace">Reconnecting…</span>}
-            </div>
+            {state.project.archived && (
+              <div className="conv-subtitle"><span className="conv-tag">Archived</span></div>
+            )}
           </div>
           {inTitleBar(titleSlot, <div className="conv-header-actions">
+            {/* What the project is doing, as a small dot and a grey word (docs/design/app.md, "Frame"). */}
+            {!connected
+              ? <span className="title-status" role="status">Reconnecting…</span>
+              : working > 0 && (
+                <span className="title-status signal-working" role="status">
+                  <span className="signal-dot" aria-hidden />
+                  {working === 1 ? 'Working' : `${working} working`}
+                </span>
+              )}
             <BackgroundJobs workspace={workspace} onOpenBrowser={() => onWorkbench(current => openTool(current, 'browser'))} />
-            <button
-              type="button"
-              className="text-button header-word"
-              aria-label="Project settings"
-              title="Project settings: instructions, memory, models"
-              onClick={() => onWorkbench(current => openDoc(current, { kind: 'settings', label: 'Settings' }))}
-            >
-              Settings
-            </button>
             {narrow ? (
               // A phone opens on the room; the Board is one word away, with what needs you.
               <button
@@ -471,16 +464,10 @@ export function ProjectView({
               >
                 {needs || live ? `Threads · ${needs || live}` : 'Threads'}
               </button>
-            ) : (
-              <button
-                type="button"
-                className="text-button header-word"
-                onClick={() => onWorkbench(toggle)}
-                aria-label={workbench.open ? 'Hide workbench' : 'Show workbench'}
-                aria-pressed={workbench.open}
-                title={workbench.open ? 'Hide the Workbench (Ctrl+J)' : 'Open the Workbench (Ctrl+J)'}
-              >
-                Workbench
+            ) : !workbench.open && (
+              <button type="button" className="icon-button small header-panel" onClick={() => onWorkbench(toggle)}
+                aria-label="Show side panel" title="Show side panel (Ctrl+J)">
+                <PanelRight size={16} />
               </button>
             )}
           </div>)}
@@ -488,6 +475,10 @@ export function ProjectView({
 
         {/* The work surface (docs/design/app.md, "Frame"): white and rounded on the warm frame, under the title bar. */}
         <div className="work-surface">
+        {threadId && state.threads[threadId] ? (
+          <ThreadPanel key={threadId} layout="column" workspace={workspace} state={state} threadId={threadId}
+            onBack={closeThread} onOpenExchange={openExchange} />
+        ) : <>
         <div className="conv-scroll" ref={scroller} onScroll={() => {
           const el = scroller.current
           if (el) pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
@@ -551,6 +542,7 @@ export function ProjectView({
             />
           </div>
         </div>
+        </>}
         </div>
       </main>
       {panelSlot && panel && createPortal(panel, panelSlot)}
@@ -802,7 +794,7 @@ function AwayDigestNotice({ digest, onOpenThread, onClose }: {
           {rows.map(({ thread, word }) => (
             <li key={thread.id}>
               <button type="button" className="away-digest-thread" onClick={() => onOpenThread(thread.id)}>{thread.label}</button>
-              <span className={`status-word status-${word === 'Done' ? 'done' : 'failed'}`}>{word}</span>
+              {word === 'Failed' ? <Signal signal="you" /> : <span className="away-digest-word">{word}</span>}
             </li>
           ))}
         </ul>

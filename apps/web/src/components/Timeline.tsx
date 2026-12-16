@@ -60,7 +60,7 @@ export interface TimelineAgent {
   role?: 'coordinator' | 'agent'
 }
 
-/** Signals beyond the entries that shape the latest turn's weather. */
+/** Signals beyond the entries that shape the latest turn. */
 export interface TimelineSky {
   /** An approval or question is waiting on the user. */
   waiting?: boolean
@@ -78,7 +78,7 @@ export const Timeline = memo(function Timeline({ entries, running, actions, outc
   entries: readonly Entry[]
   running: boolean
   actions: TimelineActions
-  /** Kept for callers; replies carry no avatar or weather mark any more (plain.md, "The frame"). */
+  /** Kept for callers; replies carry no avatar or mark any more (app.md, "The frame"). */
   agent?: TimelineAgent | undefined
   sky?: TimelineSky | undefined
   /** Show each turn's answer and fold its steps (project threads). */
@@ -272,7 +272,7 @@ function AttachedFileChip({ path, onOpen }: { path: string; onOpen?: (path: stri
 }
 
 /** A turn action: a round 32 button under the turn, shown on hover or keyboard focus (Umbrella conversation.md). */
-/** A small word button under a message (plain.md): "Copy", "Edit", "Retry". The label is its full name. */
+/** A small word button under a message (app.md): "Copy", "Edit", "Retry". The label is its full name. */
 function TextAction({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   return (
     <button type="button" className="turn-action" aria-label={label} onClick={onClick}>
@@ -613,7 +613,7 @@ function ThinkingLine({ hasContent }: { hasContent: boolean }) {
   )
 }
 
-/** The word that leads a notice: what kind of thing it is, said rather than drawn (plain.md). */
+/** The word that leads a notice: what kind of thing it is, said rather than drawn (app.md). */
 const NOTICE_WORD = { info: 'Note', warn: 'Warning', error: 'Failed' } as const
 
 /**

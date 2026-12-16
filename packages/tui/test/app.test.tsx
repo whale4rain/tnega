@@ -110,14 +110,12 @@ describe('App', () => {
     expect(frame()).not.toContain('drop a queued message')
   })
 
-  it('labels a multi-line prompt and a non-default mode on the box', async () => {
+  it('labels a multi-line prompt on the box', async () => {
     const { type, frame } = await mount()
     await type('one')
     await type('\n')
     await type('two')
     expect(frame()).toContain('2 lines')
-    await type('\u001B[Z')
-    await until(() => frame().includes('2 lines · plan'))
   })
 
   it('queues with Enter while the agent works, and Tab steers with the queue', async () => {

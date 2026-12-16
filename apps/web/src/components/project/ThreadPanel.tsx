@@ -28,6 +28,7 @@ export function ThreadPanel({
   onSend,
   composerContext,
   hideOutputs = false,
+  layout = 'panel',
 }: {
   workspace: string
   state: ProjectState
@@ -37,6 +38,11 @@ export function ThreadPanel({
   composerContext?: ReactNode
   /** Beside an open artifact the outputs strip would only repeat what is already on screen. */
   hideOutputs?: boolean
+  /**
+   * `column` opens the thread in the chat column (docs/design/app.md, "Project"):
+   * a "From the project chat" card on top, the composer docked below.
+   */
+  layout?: 'panel' | 'column'
   /** Open what this thread and the Agent that started it said to each other. */
   onOpenExchange?: (firstId: string, secondId: string) => void
 }) {
@@ -131,59 +137,95 @@ export function ThreadPanel({
     }
   }
 
+  const actions = (
+    <>
+      <ThreadStatus state={state} thread={thread} />
+      {parentId && onOpenExchange && (
+        <button type="button" className="text-button" onClick={() => onOpenExchange(parentId, threadId)}
+          aria-label={`Messages with ${agentLabel(state, parentId)}`} title={`Messages with ${agentLabel(state, parentId)}`}>Messages</button>
+      )}
+      {working && (
+        <button type="button" className="button ghost small" onClick={() => void stop()} title="Stop this thread">
+          Stop
+        </button>
+      )}
+      {!working && (current === 'resolved'
+        ? <button type="button" className="button ghost small" onClick={() => void resolve(false)} title="Reopen this thread">Reopen</button>
+        : <button type="button" className="button ghost small" onClick={() => void resolve(true)} title="You took the result: move it to Resolved">Resolve</button>)}
+    </>
+  )
+  const column = layout === 'column'
+  const body = (
+    <>
+      {column && (
+        <section className="thread-origin" aria-label="From the project chat">
+          <div className="thread-origin-head">
+            <span className="thread-origin-kicker">From the project chat</span>
+            {onBack && <button type="button" className="text-button thread-origin-back" onClick={onBack}>Back to project chat</button>}
+          </div>
+          <p className="thread-origin-goal">{thread.goal}</p>
+          <div className="thread-origin-actions">{actions}</div>
+        </section>
+      )}
+      {thread.checklist && thread.checklist.length > 0 && <Checklist items={thread.checklist} working={working} />}
+      {!hideOutputs && (outputs.length > 0 || pushes.length > 0) && (
+        <section className="thread-outputs" aria-label="Outputs">
+          {pushes.length > 0 && <div className="git-stack">{pushes.map(resource => <GitCard key={resource.id} resource={resource} />)}</div>}
+          {outputs.length > 0 && <ArtifactCards workspace={workspace} projectId={projectId} artifacts={outputs} />}
+        </section>
+      )}
+      {!column && !messages.some(message => message.sender.id === parentId && message.text.startsWith(thread.goal)) && <Brief goal={thread.goal} />}
+      {notice && <div className="notice notice-info">{notice}</div>}
+      {error && <div className="error-banner">{error}</div>}
+      {!events && !error && <div className="skeleton"><div className="skeleton-line w90" /><div className="skeleton-line w60" /></div>}
+      {events && events.length === 0 && <p className="muted small">Starting up…</p>}
+      <ThreadMessages messages={messages} label={thread.label} running={working} threadId={threadId} goal={thread.goal} authorOf={authorOf} workspace={workspace} state={state} />
+      <details className="thread-execution">
+        <summary>Execution details</summary>
+        <Timeline entries={entries} running={working} actions={NO_ACTIONS} agent={timelineAgent} outcomeFirst />
+      </details>
+    </>
+  )
+  const composer = (
+    <>
+      {composerContext}
+      <PromptBox
+        inline
+        placeholder={`Message ${thread.label}…`}
+        onSubmit={text => send(text)}
+        {...(!onSend ? { onInterruptSubmit: (text: string) => send(text, true) } : {})}
+        onStop={() => void stop()}
+        running={working}
+        allowWhileRunning
+        autoFocusKey={threadId}
+        resetKey={threadId}
+      />
+    </>
+  )
+
+  if (column) {
+    return (
+      <div className="thread-column" aria-label={`Thread ${thread.label}`}>
+        <div className="conv-scroll" ref={scroller}>
+          <div className="conv-column">{body}</div>
+        </div>
+        <div className="conv-dock">
+          <div className="conv-column">{composer}</div>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="wb-view thread-panel" aria-label={`Thread ${thread.label}`}>
       <div className="wb-toolbar">
         {onBack && <button type="button" className="text-button thread-back" onClick={onBack} aria-label="Back to threads"><ChevronLeft size={14} aria-hidden />Threads</button>}
         <span className="wb-toolbar-title" title={thread.goal}>{thread.label}</span>
-        <ThreadStatus state={state} thread={thread} />
-        {parentId && onOpenExchange && (
-          <button type="button" className="text-button" onClick={() => onOpenExchange(parentId, threadId)}
-            aria-label={`Messages with ${agentLabel(state, parentId)}`} title={`Messages with ${agentLabel(state, parentId)}`}>Messages</button>
-        )}
-        {working && (
-          <button type="button" className="button ghost small" onClick={() => void stop()} title="Stop this thread">
-            Stop
-          </button>
-        )}
-        {!working && (current === 'resolved'
-          ? <button type="button" className="button ghost small" onClick={() => void resolve(false)} title="Reopen this thread">Reopen</button>
-          : <button type="button" className="button ghost small" onClick={() => void resolve(true)} title="You took the result: move it to Resolved">Resolve</button>)}
+        {actions}
       </div>
       <div className="wb-card wb-flow thread-body">
-      <div className="side-scroll" ref={scroller}>
-        {thread.checklist && thread.checklist.length > 0 && <Checklist items={thread.checklist} working={working} />}
-        {!hideOutputs && (outputs.length > 0 || pushes.length > 0) && (
-          <section className="thread-outputs" aria-label="Outputs">
-            {pushes.length > 0 && <div className="git-stack">{pushes.map(resource => <GitCard key={resource.id} resource={resource} />)}</div>}
-            {outputs.length > 0 && <ArtifactCards workspace={workspace} projectId={projectId} artifacts={outputs} />}
-          </section>
-        )}
-        {!messages.some(message => message.sender.id === parentId && message.text.startsWith(thread.goal)) && <Brief goal={thread.goal} />}
-        {notice && <div className="notice notice-info">{notice}</div>}
-        {error && <div className="error-banner">{error}</div>}
-        {!events && !error && <div className="skeleton"><div className="skeleton-line w90" /><div className="skeleton-line w60" /></div>}
-        {events && events.length === 0 && <p className="muted small">Starting up…</p>}
-        <ThreadMessages messages={messages} label={thread.label} running={working} threadId={threadId} goal={thread.goal} authorOf={authorOf} workspace={workspace} state={state} />
-        <details className="thread-execution">
-          <summary>Execution details</summary>
-          <Timeline entries={entries} running={working} actions={NO_ACTIONS} agent={timelineAgent} outcomeFirst />
-        </details>
-      </div>
-      <div className="side-dock">
-        {composerContext}
-        <PromptBox
-          inline
-          placeholder={`Message ${thread.label}…`}
-          onSubmit={text => send(text)}
-          {...(!onSend ? { onInterruptSubmit: (text: string) => send(text, true) } : {})}
-          onStop={() => void stop()}
-          running={working}
-          allowWhileRunning
-          autoFocusKey={threadId}
-          resetKey={threadId}
-        />
-      </div>
+      <div className="side-scroll" ref={scroller}>{body}</div>
+      <div className="side-dock">{composer}</div>
       </div>
     </div>
   )

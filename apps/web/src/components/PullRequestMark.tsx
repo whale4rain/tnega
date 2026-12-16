@@ -1,7 +1,7 @@
 import { pullRequestMark } from '../lib/project-model'
 import type { ProjectPullRequest, PullRequestState } from '../lib/project-types'
 
-/** A pull request's state as the word a row shows (plain.md: words, not icons). */
+/** A pull request's state as the word a row shows (app.md: words, not icons). */
 export const PULL_REQUEST_WORD: Record<PullRequestState, string> = {
   open: 'PR open',
   draft: 'PR draft',

@@ -7,6 +7,7 @@ import { secretEnvExecution, type SecretEnvOptions } from '@tnega/execution-secr
 import { sandboxedExecution } from '@tnega/execution-sandbox'
 import { computerCua } from '@tnega/computer-cua'
 import { jobsLocal } from '@tnega/jobs-local'
+import type { MemoryFolder } from '@tnega/memory'
 import { memoryLocal } from '@tnega/memory-local'
 import { ptcRuntimeQuickjs, type PtcRuntimeQuickjsConfig } from '@tnega/ptc-runtime-quickjs'
 import { canonicalPath, resolveSandboxPolicy, type SandboxExecutionPolicy, type SandboxNetworkRequest } from '@tnega/sandbox'
@@ -33,6 +34,7 @@ import { toolRecall } from '@tnega/tool-recall'
 import { toolMemory } from '@tnega/tool-memory'
 import { toolPtc } from '@tnega/tool-ptc'
 import { toolSendFile } from '@tnega/tool-send-file'
+import { toolPullReview } from '@tnega/tool-pull-review'
 import { toolUi } from '@tnega/tool-ui'
 import { toolSearch } from '@tnega/tool-search'
 import { toolSecrets } from '@tnega/tool-secrets'
@@ -188,8 +190,13 @@ export interface RuntimeSpec {
   spill?: boolean
   /** Mount the office tools. Defaults to `auto`: only when the workspace holds one. */
   office?: boolean | 'auto'
-  /** Mount the memory service and its tool. */
-  memory?: boolean
+  /**
+   * Mount the memory service and its tool. `workspace` overrides whose
+   * workspace memory this is; `shared` adds a third scope kept elsewhere,
+   * such as a Project's shared records; `user` keeps the user scope
+   * elsewhere, such as a server account's rows.
+   */
+  memory?: boolean | { workspace?: string; shared?: MemoryFolder; user?: MemoryFolder }
   /** Mount the run summary tool. */
   summary?: boolean
   /**
@@ -477,13 +484,13 @@ export const skillsCapability: Plugin = {
   },
 }
 
-export interface MemoryCapabilitySpec { workspace: string; writeTool?: boolean }
+export interface MemoryCapabilitySpec { workspace: string; writeTool?: boolean; shared?: MemoryFolder; user?: MemoryFolder }
 
 export const memoryCapability: Plugin = {
   name: 'capability:memory',
   inject: ['tools'],
   async apply(ctx: Context, spec: MemoryCapabilitySpec) {
-    await ctx.plugin(memoryLocal, { cwd: spec.workspace })
+    await ctx.plugin(memoryLocal, { cwd: spec.workspace, ...(spec.shared ? { shared: spec.shared } : {}), ...(spec.user ? { user: spec.user } : {}) })
     await ctx.plugin(toolMemory, { writeTool: spec.writeTool !== false })
   },
 }
@@ -587,6 +594,8 @@ export const replyCapability: Plugin = {
     // daemon cannot show one yet; it keeps the agent-rendered interfaces.
     if (spec.local !== false) await ctx.plugin(toolSendFile, { cwd: spec.workspace })
     await ctx.plugin(toolUi)
+    // Draft review notes the app's review screen shows beside a pull request's diff; never posted by tnega.
+    await ctx.plugin(toolPullReview)
   },
 }
 
@@ -638,7 +647,9 @@ export const runtimeCapabilities: Plugin = {
     }
     if (local && (spec.skills ?? builtinOn)) await ctx.plugin(skillsCapability, { workspace: spec.workspace })
     if (spec.memory) {
-      await ctx.plugin(memoryCapability, { workspace: hostWorkspace, writeTool: builtinOn })
+      const options = typeof spec.memory === 'object' ? spec.memory : {}
+      const { shared, user } = options
+      await ctx.plugin(memoryCapability, { workspace: options.workspace ?? hostWorkspace, writeTool: builtinOn, ...(shared ? { shared } : {}), ...(user ? { user } : {}) })
     }
 
     if (spec.jobs) {

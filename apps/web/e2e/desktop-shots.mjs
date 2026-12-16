@@ -37,10 +37,58 @@ try {
       ['project', '#p/project', async page => page.getByText('I’ll split the work', { exact: false }).first().waitFor()],
       ['files', '#session-fixture', async page => {
         await page.locator('.agent-body').first().waitFor()
-        await page.getByRole('button', { name: /^Show workbench/ }).click()
+        if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
         await page.getByRole('tab', { name: /^Files/ }).click().catch(() => undefined)
         await page.locator('.file-tree-row', { hasText: 'docs' }).click()
         await page.locator('.file-tree-row', { hasText: 'brief.md' }).click()
+      }],
+      ['work', '#session-work', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
+        await page.getByRole('tab', { name: 'Overview' }).click()
+        await page.locator('.overview-section').first().waitFor()
+      }],
+      ['model-menu', '#session-work', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        await page.getByRole('button', { name: /^Model:/ }).click()
+        await page.getByRole('group', { name: 'Thinking' }).waitFor()
+      }],
+      ['permissions-menu', '#session-work', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        await page.getByRole('button', { name: /^Permissions:/ }).click()
+        await page.getByRole('option', { name: 'Full access' }).waitFor()
+      }],
+      ['pull', '#session-work', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
+        await page.getByRole('tab', { name: 'Pull request' }).click()
+        await page.locator('.pull-merge, .pull-sheet').first().waitFor()
+      }],
+      ['review', '#session-review', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
+        await page.getByRole('tab', { name: 'Pull request' }).click()
+        await page.getByText('tnega suggests').first().waitFor()
+        await page.getByRole('button', { name: 'Keep' }).first().click()
+        await page.getByRole('button', { name: 'Comment on line 19' }).click()
+        await page.getByRole('textbox', { name: 'Comment on line 19' }).fill('Only retry 429 and 5xx here; a 400 will never succeed.')
+        await page.getByRole('button', { name: 'Add comment' }).click()
+        await page.getByRole('radio', { name: 'Request changes' }).click()
+      }],
+      ['home-pulls', '', async page => page.getByRole('region', { name: 'Pull requests' }).waitFor()],
+      ['memory', '#session-work', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
+        await page.getByRole('tab', { name: 'Memory' }).click()
+        await page.getByText('Read when needed', { exact: false }).waitFor()
+        await page.getByText('Dreaming').first().waitFor()
+      }],
+      ['memory-file', '#session-work', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
+        await page.getByRole('tab', { name: 'Memory' }).click()
+        await page.getByRole('button', { name: 'Open conventions.md, not checked' }).click()
+        await page.getByText('Nobody has confirmed it.').waitFor()
       }],
       ['thread', '#p/project/writer', async page => page.getByText('Done. The headings are shorter.').first().waitFor()],
       ['projects', '', async page => page.getByRole('heading', { name: 'Projects' }).waitFor(), 'projects'],

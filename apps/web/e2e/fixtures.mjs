@@ -40,15 +40,137 @@ export const snapshot = { project, coordinatorId: 'coordinator', cursor: 10, thr
     { messageId: 'user-1', emoji: '👀', by: { kind: 'agent', id: 'coordinator' }, createdAt: at + 500 },
     { messageId: 'thread-user', emoji: '👍', by: { kind: 'agent', id: 'writer' }, createdAt: at + 10500 },
   ] }
+/** Memory for the Memory tab (docs/design/app.md, "Memory"). */
+const day = new Date(Date.now()).toISOString().slice(0, 10)
+export const memoryScopes = [
+  { scope: 'workspace', core: 'Goal: finish the frontend rebuild. Design follows the canvas. Ask before any release. Run tests locally, CI is paused.', files: [
+    { path: 'conventions.md', description: 'Read before running tests or preparing a PR', updated: day, unverified: true, size: 210 },
+    { path: 'decisions/design.md', description: 'Read before any frontend layout change', updated: day, size: 640 },
+    { path: 'decisions/memory.md', description: 'Read when touching memory or the frame', updated: '2026-12-13', size: 420 },
+    { path: 'release.md', description: 'Read before tagging or writing CHANGELOG', updated: '2026-12-09', size: 300 },
+    { path: 'people.md', description: 'Who owns which package', updated: '2026-11-20', size: 180 },
+    { path: 'routines.md', description: 'What the nightly e2e routine checks', updated: '2026-11-02', size: 150 },
+  ] },
+  { scope: 'user', core: 'Prefers short replies that link the detail.', files: [] },
+]
+export const memoryHistory = [
+  { at: new Date(Date.now() - 2 * 3600_000).toISOString(), by: 'dream', op: 'edit', path: 'conventions.md', before: 'a1', after: 'b1', restorable: true },
+  { at: new Date(Date.now() - 5 * 3600_000).toISOString(), by: 'Redesign the project board', op: 'edit', path: 'decisions/design.md', before: 'a2', after: 'b2', restorable: true },
+  { at: new Date(Date.now() - 7 * 3600_000).toISOString(), by: 'user', op: 'edit', path: 'MEMORY.md', before: 'a3', after: 'b3', restorable: true },
+]
+const memoryConventions = '## Tests\n\n- Run one file with `pnpm test -- path/to/file.test.ts`.\n- CI is paused, so run tests locally before a PR.\n\n## Pull requests\n\n- Feature PRs never edit CHANGELOG.md.\n- Conventional Commits, subject under 72 characters.\n'
+
 export const totals = { responses: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, activeMs: 0 }
 export const config = { effective: { baseUrl: '', model: 'fixture', modelId: 'fixture' },
-  config: { apiKeySet: true, path: 'fixture.json', models: [] }, env: { apiKeySet: false }, models: [], apiKeySet: true }
+  config: { apiKeySet: true, path: 'fixture.json', models: [] }, env: { apiKeySet: false }, apiKeySet: true,
+  models: [
+    { id: 'fixture', name: 'DeepSeek V4', protocol: 'openai', apiKeySet: true, contextWindow: 128000, reasoningEfforts: ['low', 'medium', 'high'], source: 'provider' },
+    { id: 'fixture-flash', name: 'DeepSeek V4 Flash', protocol: 'openai', apiKeySet: true, contextWindow: 128000, reasoningEfforts: [], source: 'provider' },
+  ] }
 export const session = { id: 'session-fixture', title: 'Short general chat', workspace, createdAt: at, updatedAt: at,
   eventCount: 2, agentType: 'general', mode: 'auto', permission: 'read-only', approvalMode: 'manual' }
 const sessionEvents = [
   { id: 'session-user', seq: 1, ts: at, type: 'user/message', payload: { content: 'Review docs/brief.md and the [user reference](https://example.com/user).' } },
   { id: 'session-agent', seq: 2, ts: at + 1000, type: 'assistant/message', payload: { content: 'Done. See docs/brief.md and the [agent reference](https://example.com/agent).' } },
 ]
+
+/** A coding task with steps, a plan, a helper and changed files: the chat and the side panel's Overview. */
+export const workSession = { id: 'session-work', title: 'Fix Safari export button', workspace, createdAt: at, updatedAt: at,
+  eventCount: 16, agentType: 'coding', mode: 'auto', permission: 'workspace-write', approvalMode: 'manual' }
+const helperId = '0f8f6c1e-3b0a-4a39-9d7e-7f1d2a3b4c5d'
+const workEvents = [
+  { id: 'w1', seq: 1, ts: at - 300_000, type: 'turn/start', payload: { turn: 1 } },
+  { id: 'w2', seq: 2, ts: at - 300_000, type: 'user/message', payload: { content: 'The export button does nothing on Safari. Can you look?' } },
+  { id: 'w3', seq: 3, ts: at - 290_000, type: 'plan', payload: { status: 'running', items: [
+    { id: 'p1', title: 'Reproduce, find cause, fix, add test', status: 'done' },
+    { id: 'p2', title: 'Run Safari e2e tests', status: 'pending' },
+    { id: 'p3', title: 'Open a pull request', status: 'pending' },
+  ] } },
+  { id: 'w4', seq: 4, ts: at - 280_000, type: 'assistant/message', payload: { content: 'Looking at the export code first.', toolCalls: [
+    { id: 'c1', name: 'read_file', arguments: { path: 'src/download.ts' } },
+    { id: 'c2', name: 'shell', arguments: { command: 'pnpm test download' } },
+    { id: 'c3', name: 'spawn_subagent', arguments: { label: 'Reviewer', task: 'Read the diff' } },
+  ] } },
+  { id: 'w5', seq: 5, ts: at - 279_000, type: 'tool/result', payload: { toolCallId: 'c1', name: 'read_file', ok: true, output: 'export function download() {}', durationMs: 300 } },
+  { id: 'w6', seq: 6, ts: at - 270_000, type: 'tool/result', payload: { toolCallId: 'c2', name: 'shell', ok: true, output: 'ok', durationMs: 9000 } },
+  { id: 'w7', seq: 7, ts: at - 269_000, type: 'tool/result', payload: { toolCallId: 'c3', name: 'spawn_subagent', ok: true, output: `Started subagent ${helperId}`, durationMs: 100 } },
+  { id: 'w8', seq: 8, ts: at - 100_000, type: 'meta', payload: { kind: 'files/edited', files: [{ path: 'src/download.ts', additions: 48, deletions: 9 }, { path: 'src/download.test.ts', additions: 12, deletions: 0 }] } },
+  { id: 'w9', seq: 9, ts: at - 60_000, type: 'assistant/message', payload: { content: 'Fixed: the link is created before the blob is ready, so Safari keeps the click.' } },
+  { id: 'w10', seq: 10, ts: at - 60_000, type: 'turn/end', payload: { turn: 1, finishReason: 'stop' } },
+  { id: 'w11', seq: 11, ts: at - 50_000, type: 'turn/start', payload: { turn: 2 } },
+  { id: 'w12', seq: 12, ts: at - 50_000, type: 'user/message', payload: { content: 'Run the Safari e2e tests, then open the PR.' } },
+  { id: 'w13', seq: 13, ts: at - 40_000, type: 'assistant/message', payload: { content: '', toolCalls: [{ id: 'c4', name: 'shell', arguments: { command: 'gh pr create --fill' } }] } },
+  { id: 'w14', seq: 14, ts: at - 39_000, type: 'tool/result', payload: { toolCallId: 'c4', name: 'shell', ok: true, output: 'https://github.com/example/site/pull/131', durationMs: 2000 } },
+  { id: 'w15', seq: 15, ts: at - 30_000, type: 'assistant/message', payload: { content: 'CI failed on the webkit job and dana asked for a finally block. Both are in the Pull request tab.' } },
+  { id: 'w16', seq: 16, ts: at - 30_000, type: 'turn/end', payload: { turn: 2, finishReason: 'stop' } },
+]
+
+/** A task reviewing someone else's pull request: tnega's draft notes wait beside the diff. */
+export const reviewSession = { id: 'session-review', title: 'Review #140 Retry with backoff', workspace, createdAt: at, updatedAt: at,
+  eventCount: 6, agentType: 'coding', permission: 'workspace-write', approvalMode: 'manual' }
+const REVIEW_URL = 'https://github.com/example/gateway/pull/140'
+const reviewEvents = [
+  { id: 'v1', seq: 1, ts: at - 200_000, type: 'turn/start', payload: { turn: 1 } },
+  { id: 'v2', seq: 2, ts: at - 200_000, type: 'user/message', payload: { content: 'Review sam’s retry PR, #140.' } },
+  { id: 'v3', seq: 3, ts: at - 150_000, type: 'assistant/message', payload: { content: '', toolCalls: [{ id: 'r1', name: 'draft_review', arguments: { url: REVIEW_URL,
+    summary: 'Sound change. One real risk (no jitter), one nit. Tests cover the happy path only.',
+    notes: [
+      { path: 'packages/client/src/retry.ts', line: 13, body: 'No jitter: every client that failed together retries together. Add a random 0-20% spread.' },
+      { path: 'packages/client/src/retry.ts', line: 19, body: 'Nit: name the 5 in tries = 5.' },
+    ] } }] } },
+  { id: 'v4', seq: 4, ts: at - 149_000, type: 'tool/result', payload: { toolCallId: 'r1', name: 'draft_review', ok: true, output: { drafted: 2, posted: false }, durationMs: 10 } },
+  { id: 'v5', seq: 5, ts: at - 140_000, type: 'assistant/message', payload: { content: 'I read it and left two draft notes on the right. They are not posted: keep, edit or drop them, then submit the review as yours.' } },
+  { id: 'v6', seq: 6, ts: at - 140_000, type: 'turn/end', payload: { turn: 1, finishReason: 'stop' } },
+]
+const reviewDetail = { url: REVIEW_URL, repo: 'example/gateway', number: 140, title: 'Retry with backoff', summary: 'Retries failed requests with exponential backoff.',
+  author: 'sam', state: 'open', head: 'sam/retry', base: 'main', files: 4, additions: 118, deletions: 6, mine: false,
+  checks: [{ name: 'test', status: 'passed', seconds: 70 }], threads: [], reviews: [], requested: ['you'], readiness: { ready: false, reasons: ['Needs approval'] }, autoMerge: false }
+const reviewFiles = [
+  { path: 'packages/client/src/retry.ts', status: 'modified', additions: 38, deletions: 2,
+    patch: '@@ -12,4 +12,9 @@ export function retryDelay(attempt: number) {\n export function retryDelay(attempt: number) {\n-  return 1000 * attempt\n+  return Math.min(30_000, 500 * 2 ** attempt)\n }\n \n+export async function withRetry(fn: () => Promise<unknown>, tries = 5) {\n+  for (let i = 0; ; i++) {\n+    try { return await fn() } catch (e) {\n+      if (i + 1 >= tries) throw e\n+      await sleep(retryDelay(i))' },
+  { path: 'packages/client/test/retry.test.ts', status: 'added', additions: 71, deletions: 0, patch: '@@ -0,0 +1,2 @@\n+import { it } from \'vitest\'\n+it(\'retries\', () => {})' },
+  { path: 'packages/client/src/client.ts', status: 'modified', additions: 6, deletions: 4, patch: '@@ -1,2 +1,2 @@\n-import a\n+import b\n x' },
+  { path: 'README.md', status: 'modified', additions: 3, deletions: 0, patch: '@@ -1,1 +1,2 @@\n # gateway\n+Retries use backoff.' },
+]
+
+/** The pull request the coding task opened: one failing check, one open comment, changes requested. */
+export const pullDetail = {
+  url: 'https://github.com/example/site/pull/131', repo: 'example/site', number: 131, title: 'fix(web): keep the click gesture in Safari export', summary: 'Creates the link before the blob is ready, so Safari keeps the click gesture.',
+  author: 'you', state: 'open', head: 'claude/safari-export', base: 'main', files: 2, additions: 64, deletions: 9, mine: true,
+  checks: [
+    { name: 'typecheck', status: 'passed', seconds: 42 },
+    { name: 'lint', status: 'passed', seconds: 18 },
+    { name: 'unit tests', status: 'passed', seconds: 110 },
+    { name: 'build', status: 'passed', seconds: 62 },
+    { name: 'e2e (webkit)', status: 'failed', seconds: 180, summary: 'export works in Safari', url: 'https://github.com/example/site/actions/runs/1' },
+  ],
+  threads: [
+    { id: 'T1', path: 'download.ts', line: 43, resolved: false, comments: [{ id: 9, author: 'dana', body: 'Should link.remove() run in a finally, so a failed click still cleans up?', at: new Date(at - 1_200_000).toISOString() }] },
+    { id: 'T2', path: 'download.ts', line: 12, resolved: true, comments: [] },
+    { id: 'T3', path: 'download.test.ts', line: 3, resolved: true, comments: [] },
+  ],
+  reviews: [{ author: 'dana', state: 'changes', at: new Date(at - 1_200_000).toISOString() }],
+  requested: [],
+  readiness: { ready: false, reasons: ['1 check failing', 'Changes requested'] },
+  autoMerge: false,
+}
+const pullItem = (over) => ({ url: pullDetail.url, repo: 'example/site', number: 131, title: 'Safari export fix', author: 'you', state: 'open', relation: 'mine',
+  updatedAt: new Date(at).toISOString(), checks: { failed: 1, running: 0, total: 5 }, changesRequestedBy: 'dana', approved: false, autoMerge: false,
+  readiness: { ready: false, reasons: ['1 check failing', 'Changes requested'] }, ...over })
+export const pullList = [
+  pullItem({}),
+  pullItem({ url: 'https://github.com/example/gateway/pull/140', repo: 'example/gateway', number: 140, title: 'Retry with backoff', author: 'sam', relation: 'review', checks: { failed: 0, running: 0, total: 3 }, changesRequestedBy: undefined, readiness: { ready: false, reasons: ['Needs approval'] } }),
+  pullItem({ url: 'https://github.com/example/site/pull/129', number: 129, title: 'Slow shutdown fix', checks: { failed: 0, running: 0, total: 4 }, changesRequestedBy: undefined, approved: true, readiness: { ready: true, reasons: [] } }),
+  pullItem({ url: 'https://github.com/example/site/pull/135', number: 135, title: 'Project board redesign', checks: { failed: 0, running: 1, total: 4 }, changesRequestedBy: undefined, autoMerge: true, readiness: { ready: false, reasons: ['1 check running'] } }),
+  pullItem({ url: 'https://github.com/example/virga/pull/22', repo: 'example/virga', number: 22, title: 'Desk Slack source', checks: { failed: 0, running: 0, total: 0 }, changesRequestedBy: undefined, readiness: { ready: false, reasons: ['Needs approval'] } }),
+]
+const composition = (system, tools, user, injected, assistant, results) => ({ system, tools, user, injected, assistant, results })
+const workContext = { title: workSession.title, model: 'fixture', window: 128_000, compactAt: 0.8,
+  current: { estimate: composition(4_000, 6_000, 3_000, 8_000, 9_000, 36_000), tokens: 66_000, source: 'provider' },
+  stats: { turns: 1, steps: 3, userInputs: 1, toolCalls: 3, toolErrors: 0, compactions: 0, promptTokens: 120_000, completionTokens: 4_000, cachedTokens: 90_000, reasoningTokens: 0, pricedSteps: 0 },
+  billed: { composition: composition(12_000, 18_000, 9_000, 24_000, 27_000, 30_000), output: 4_000 },
+  timing: { activeMs: 240_000, waitingMs: 20_000, thinkingMs: 30_000, respondingMs: 40_000, toolMs: 140_000, otherMs: 10_000 },
+  steps: [], turns: [{ turn: 1, start: at - 300_000, end: at - 60_000 }], tools: [], updatedAt: at }
 
 /** Unknown routes are errors, so new app requests require an explicit fixture. */
 export async function installFixtures(context) {
@@ -76,8 +198,28 @@ export async function installFixtures(context) {
     if (path === '/api/browser/viewport' && method === 'POST') return json({})
     const reaction = /^\/api\/projects\/project\/messages\/([^/]+)\/reactions$/.exec(path)
     if (reaction && method === 'POST') { reactions.push({ messageId: reaction[1], ...request.postDataJSON() }); return json({ reaction: null }) }
+    if (path.startsWith('/api/pulls/') && method === 'POST') return json({ ok: true })
     if (method === 'GET') {
       if (path === '/api/config') return json(config)
+      if (path === '/api/memory') return json({ scopes: memoryScopes })
+      if (path === '/api/pulls') return json({ pulls: pullList })
+      if (path === '/api/pulls/view') return json(url.searchParams.get('url') === REVIEW_URL ? reviewDetail : pullDetail)
+      if (path === '/api/pulls/files') return json({ files: url.searchParams.get('url') === REVIEW_URL ? reviewFiles : [] })
+      if (path === '/api/sessions/session-review') return json({ summary: reviewSession, events: reviewEvents, surface: reviewEvents,
+        context: { tokens: 20_000, limit: 128_000, ratio: 0.16 }, metrics: totals, usage: totals, running: false })
+      if (path === '/api/sessions/session-review/jobs') return json({ jobs: [] })
+      if (path === '/api/sessions/session-review/questions') return json({ questions: [] })
+      if (path === '/api/sessions/session-review/coding/commands') return json({ commands: [] })
+      if (path === '/api/memory/history') {
+        const file = url.searchParams.get('path')
+        return json({ entries: memoryHistory.filter(entry => !file || entry.path === file) })
+      }
+      if (path === '/api/memory/file') {
+        const file = url.searchParams.get('path')
+        return json(file === 'MEMORY.md'
+          ? { scope: 'workspace', path: file, text: memoryScopes[0].core, description: '', body: memoryScopes[0].core }
+          : { scope: 'workspace', path: file, text: '', description: 'Read before running tests or preparing a PR', body: memoryConventions, unverified: true })
+      }
       // This computer's own tnega: everything a local host offers.
       if (path === '/api/info') return json({ name: 'tnega', protocol: 1, features: { folderPicker: true, folderList: false, terminal: true, browser: true, signIn: false } })
       // Local host without accounts, and nothing missing to install: hints stay out of the walk.
@@ -86,10 +228,17 @@ export async function installFixtures(context) {
       if (path === '/api/computer/setup') return json({ driver: 'installed', install: { command: '', url: '' } })
       if (path === '/api/workspaces') return json({ workspaces: [workspace] })
       if (path === '/api/servers') return json({ servers: [] })
-      if (path === '/api/sessions') return json({ sessions: [session] })
+      if (path === '/api/sessions') return json({ sessions: [session, workSession, reviewSession] })
       if (path === '/api/sessions/session-fixture') return json({ summary: session, events: sessionEvents, surface: sessionEvents,
         context: { tokens: 40, limit: 10000, ratio: 0.004 }, metrics: totals, usage: totals, running: false })
       if (path === '/api/sessions/session-fixture/jobs') return json({ jobs: [] })
+      if (path === '/api/context') return json(url.searchParams.get('session') === 'session-work' ? workContext : { ...workContext, title: session.title, current: { ...workContext.current, tokens: 40 } })
+      if (path === '/api/sessions/session-work') return json({ summary: workSession, events: workEvents, surface: workEvents,
+        context: { tokens: 66_000, limit: 128_000, ratio: 0.52 }, metrics: totals, usage: totals, running: false })
+      if (path === '/api/sessions/session-work/jobs') return json({ jobs: [] })
+      if (path === '/api/sessions/session-work/questions') return json({ questions: [] })
+      if (path === '/api/sessions/session-work/coding/commands') return json({ commands: [] })
+      if (path === `/api/sessions/${helperId}`) return json({ summary: { ...workSession, id: helperId, title: 'Reviewer' }, events: [], surface: [], context: { tokens: 0, limit: 0, ratio: 0 }, metrics: totals, usage: totals, running: false })
       if (path === '/api/sessions/session-fixture/questions') return json({ questions: [] })
       // Before the saved General Session arrives, the App briefly consults the draft coding settings.
       if (path === '/api/sessions/session-fixture/coding/commands') return json({ commands: [] })

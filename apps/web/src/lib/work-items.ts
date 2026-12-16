@@ -8,6 +8,13 @@ import type { AgentType, SessionSummary } from './types'
  */
 export type WorkSignal = 'you' | 'working' | 'idle'
 
+/** Where a project thread stands; drawn as a signal (a failure needs you too). */
+export type StatusKind = 'you' | 'working' | 'waiting' | 'done' | 'failed' | 'idle'
+
+export function signalOf(kind: StatusKind): WorkSignal {
+  return kind === 'you' || kind === 'failed' ? 'you' : kind === 'working' ? 'working' : 'idle'
+}
+
 /** A loose task or a project thread, as the sidebar, Home and search list them. */
 export interface WorkItem {
   key: string

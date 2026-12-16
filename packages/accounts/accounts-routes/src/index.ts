@@ -80,6 +80,19 @@ const MEMBER_WORKSPACE_ROUTES = [
   '/api/folders',
 ]
 
+/**
+ * Exact routes a member may use, scoped the same way: their memory folder,
+ * but not `/api/memory/dream`, which runs the host's model.
+ */
+const MEMBER_WORKSPACE_EXACT_ROUTES: ReadonlySet<string> = new Set([
+  '/api/memory',
+  '/api/memory/file',
+  '/api/memory/history',
+  '/api/memory/version',
+  '/api/memory/restore',
+  '/api/memory/candidates',
+])
+
 /** The folders directly inside `folder`, hidden ones left out, by name. */
 async function childFolders(folder: string): Promise<string[]> {
   try {
@@ -307,7 +320,7 @@ export const accountsRoutes = {
         await homeOf(principal.account)
         return false
       }
-      if (MEMBER_WORKSPACE_ROUTES.some(route => matchesRoute(url.pathname, route))) {
+      if (MEMBER_WORKSPACE_EXACT_ROUTES.has(url.pathname) || MEMBER_WORKSPACE_ROUTES.some(route => matchesRoute(url.pathname, route))) {
         const workspace = workspaceParam(url)
         if (workspace && await memberMayUse(principal.account, workspace)) return false
         sendError(res, 403, 'this workspace belongs to someone else')

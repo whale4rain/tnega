@@ -27,8 +27,13 @@ const COORDINATOR_TOOLS: ReadonlySet<string> = new Set([
   'run_code',
 ])
 
-/** Routines are scheduled by the coordinator; a thread is one run, not a scheduler. */
+/**
+ * Routines are scheduled by the coordinator; a thread is one run, not a
+ * scheduler. A thread keeps shared memory through the `memory` tool's
+ * "project" scope, which reads and writes the same records as `write_memory`.
+ */
 const THREAD_HIDDEN: ReadonlySet<string> = new Set([
+  'write_memory',
   'create_routine',
   'update_routine',
   'list_routines',

@@ -1,3 +1,4 @@
+import type { MemoryFolder } from '@tnega/memory'
 import type { SessionBackend } from '@tnega/session'
 import type {
   AgentContextBudget,
@@ -90,6 +91,8 @@ export interface AgentRuntimeOptions {
   office?: boolean | 'auto'
   /** Secrets the user gives this Session (see `capability:secrets`). */
   secrets?: SecretsCapabilitySpec
+  /** The user scope kept elsewhere (a server member's rows); without it, the tnega home. */
+  userMemory?: MemoryFolder
   /** Computer use (see `capability:computer`); off unless given. `false` also overrides a profile. */
   computer?: ComputerCapabilitySpec | false
   /** Mount `send_file` and `show_ui` for a client that renders them. */
