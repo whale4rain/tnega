@@ -8,7 +8,6 @@ import type { ChecklistItem } from '../../lib/project-types'
 import type { SessionEvent } from '../../lib/types'
 import { fromEvents, type Entry } from '../../lib/timeline'
 import { PromptBox } from '../Composer'
-import { Timeline } from '../Timeline'
 import { ArtifactCards } from './Artifacts'
 import { GitCard } from './GitCard'
 import { ThreadStatus } from './ThreadCard'
@@ -96,7 +95,6 @@ export function ThreadPanel({
 
   // The parent's brief is the thread's first input; it is shown folded above, not as a message.
   const goal = thread?.goal
-  const timelineAgent = useMemo(() => ({ id: threadId }), [threadId])
   const entries = useMemo<Entry[]>(() => {
     const all = events ? fromEvents(events) : []
     return goal ? all.filter(entry => !(entry.kind === 'user' && entry.text.startsWith(goal))) : all
@@ -201,10 +199,6 @@ export function ThreadPanel({
       {!events && !error && <div className="skeleton"><div className="skeleton-line w90" /><div className="skeleton-line w60" /></div>}
       {events && events.length === 0 && <p className="muted small">Starting up…</p>}
       <ThreadMessages messages={messages} label={thread.label} running={working} threadId={threadId} goal={thread.goal} authorOf={authorOf} workspace={workspace} state={state} />
-      <details className="thread-execution">
-        <summary>Execution details</summary>
-        <Timeline entries={entries} running={working} actions={NO_ACTIONS} agent={timelineAgent} outcomeFirst />
-      </details>
     </>
   )
   const composer = (
@@ -294,6 +288,3 @@ function Brief({ goal }: { goal: string }) {
     </div>
   )
 }
-
-/** Thread turns offer no actions; one object keeps the memoized Timeline from re-rendering. */
-const NO_ACTIONS = {}

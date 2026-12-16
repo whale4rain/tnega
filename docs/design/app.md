@@ -145,6 +145,9 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
 - **A thread opens in the side panel** as a tab beside Overview (Ocean Rain, 12-16), so the
   project chat stays in view: its status, Messages, Stop or Resolve, and **Expand** on the
   toolbar, its own composer docked below.
+- **A thread shows only what it says on purpose** (Ocean Rain, 12-16): its short
+  `send_project_message` bubbles, its answers to you in it, and its outputs. No execution
+  details; its final report goes to its parent.
 - **Expand moves it to the chat column.** The title is a crumb (project / thread; the project
   word goes back). On top sits a filled "From the project chat" card: the brief, the thread's
   status, Messages, Stop or Resolve, "Open in side panel" and "Back to project chat". The
