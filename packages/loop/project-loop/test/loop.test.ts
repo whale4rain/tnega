@@ -11,7 +11,7 @@ import { blackboardLocal } from '../../../project/blackboard-local/src/index.js'
 import { boxBlackboard } from '../../../project/box-blackboard/src/index.js'
 import { threadLocal } from '../../../project/thread-local/src/index.js'
 import { toolThread } from '../../../project/tool-thread/src/index.js'
-import { REPORT_REMINDER, projectLoop, type ProjectLoopConfig } from '../src/index.js'
+import { ALL_DONE_NOTE, REPORT_REMINDER, projectLoop, type ProjectLoopConfig } from '../src/index.js'
 
 const directories: string[] = []
 afterEach(async () => {
@@ -285,7 +285,7 @@ it('accepts two user messages while the coordinator has not replied yet', async 
   }
 })
 
-it('keeps a finished thread result in its thread and out of the main conversation', async () => {
+it('keeps a finished thread result in its thread and out of the main conversation, waking the coordinator once all work is done', async () => {
   const root = await workspace()
   const ctx = await mount(root)
   try {
@@ -327,10 +327,11 @@ it('keeps a finished thread result in its thread and out of the main conversatio
       'the report to reach the coordinator',
     )
 
-    // 回报只进协调者的上下文，不起新一轮：主对话里只有派工卡片。
-    await new Promise(resolve => setTimeout(resolve, 100))
+    // 它是最后一份在跑的工作：回报起一轮，并提醒协调者收尾；这一轮不说话就不进主对话。
+    await coordinatorRead(ctx, coordinator.id, report.messageId)
     const parent = await ctx.threads.activate(coordinator.id)
-    expect(parent.status).toBe('idle')
+    const read = (await parent.session.read()).find(event => event.type === 'user/message' && event.payload.name === `box:${report.messageId}`)
+    expect(read?.type === 'user/message' && typeof read.payload.content === 'string' ? read.payload.content : '').toContain(ALL_DONE_NOTE)
     const main = (await timeline(ctx)).filter(entry => entry.placement.kind === 'main')
     expect(main.map(entry => entry.kind)).toEqual(['dispatch'])
     expect(main[0]).toMatchObject({ threadId: child.id })
@@ -356,24 +357,82 @@ it('keeps a finished thread result in its thread and out of the main conversatio
   }
 })
 
-it('answers the user in a thread in place, and keeps a handed-out result as a report', async () => {
+it('keeps reports quiet while other threads still work, then wakes the coordinator on the last one', async () => {
+  const root = await workspace()
+  const ctx = await mount(root)
+  try {
+    const coordinator = await ctx.threads.ensureRoot(project)
+    const first = await ctx.threads.spawn({ parentId: coordinator.id, goal: 'Write part 1', label: 'Part 1' })
+    const second = await ctx.threads.spawn({ parentId: coordinator.id, goal: 'Write part 2', label: 'Part 2' })
+    await ctx.threads.setState(first.id, 'working')
+    await ctx.threads.setState(second.id, 'working')
+    const parent = await ctx.threads.activate(coordinator.id)
+    const early = await ctx.box.send({
+      sender: agentAddress(first.id),
+      recipients: [agentAddress(coordinator.id)],
+      placement: { kind: 'thread', threadId: first.id },
+      kind: 'complete',
+      text: 'Part 1 is in part1.md.',
+    })
+    await waitFor(
+      async () => (await ctx.box.delivery(early.messageId, agentAddress(coordinator.id)))?.status === 'acked' ? true : undefined,
+      'the first report to reach the coordinator',
+    )
+    // Part 2 still works: the first report only joins the coordinator's context.
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect((await parent.session.read()).some(event => event.type === 'turn/start')).toBe(false)
+
+    const last = await ctx.box.send({
+      sender: agentAddress(second.id),
+      recipients: [agentAddress(coordinator.id)],
+      placement: { kind: 'thread', threadId: second.id },
+      kind: 'complete',
+      text: 'Part 2 is in part2.md.',
+    })
+    await coordinatorRead(ctx, coordinator.id, last.messageId)
+    const inputs = (await parent.session.read()).filter(event => event.type === 'user/message')
+    const content = (id: string) => {
+      const input = inputs.find(event => event.payload.name === `box:${id}`)
+      return input?.type === 'user/message' && typeof input.payload.content === 'string' ? input.payload.content : ''
+    }
+    expect(content(early.messageId)).not.toContain(ALL_DONE_NOTE)
+    expect(content(last.messageId)).toContain(ALL_DONE_NOTE)
+    expect((await parent.session.read()).filter(event => event.type === 'turn/start')).toHaveLength(1)
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+it('answers the user in a thread in place without waking the coordinator', async () => {
   const root = await workspace()
   const ctx = await mount(root)
   try {
     const coordinator = await ctx.threads.ensureRoot(project)
     const child = await ctx.threads.spawn({ parentId: coordinator.id, goal: 'Explain the result' })
-    await ctx.box.send({
+    const parent = await ctx.threads.activate(coordinator.id)
+    const question = await ctx.box.send({
       sender: USER_ADDRESS,
       recipients: [agentAddress(child.id)],
       placement: { kind: 'thread', threadId: child.id },
       kind: 'user-thread',
       text: 'Why did you pick that?',
     })
-    const answer = await waitFor(
+    const reply = await waitFor(
       async () => (await timeline(ctx)).find(entry => entry.kind === 'agent-reply' && entry.sender.id === child.id),
       'the answer in the thread',
     )
-    expect(answer.placement).toEqual({ kind: 'thread', threadId: child.id })
+    expect(reply.placement).toEqual({ kind: 'thread', threadId: child.id })
+    const report = await waitFor(
+      async () => (await timeline(ctx)).find(entry => entry.kind === 'complete' && entry.sender.id === child.id),
+      'the thread report',
+    )
+    expect(report.causationId).toBe(question.messageId)
+    await waitFor(
+      async () => (await ctx.box.delivery(report.messageId, agentAddress(coordinator.id)))?.status === 'acked' ? true : undefined,
+      'the report to reach the coordinator',
+    )
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect((await parent.session.read()).some(event => event.type === 'turn/start')).toBe(false)
   } finally {
     await ctx.fiber.dispose()
   }
