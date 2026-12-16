@@ -35,6 +35,9 @@ import { toolMemory } from '@tnega/tool-memory'
 import { toolPtc } from '@tnega/tool-ptc'
 import { toolSendFile } from '@tnega/tool-send-file'
 import { toolPullReview } from '@tnega/tool-pull-review'
+import { libraryLocal } from '@tnega/library-local'
+import { toolArtifact } from '@tnega/tool-artifact'
+import { workspaceStateDir } from '@tnega/home'
 import { toolUi } from '@tnega/tool-ui'
 import { toolSearch } from '@tnega/tool-search'
 import { toolSecrets } from '@tnega/tool-secrets'
@@ -589,10 +592,16 @@ export const remoteBrowserCapability: Plugin = {
 export const replyCapability: Plugin = {
   name: 'capability:reply',
   inject: ['tools'],
-  async apply(ctx: Context, spec: { workspace: string; local?: boolean }) {
+  async apply(ctx: Context, spec: { workspace: string; local?: boolean; sessionId?: string }) {
     // The chat serves a shown file from this machine's disk, so a scope on a
     // daemon cannot show one yet; it keeps the agent-rendered interfaces.
     if (spec.local !== false) await ctx.plugin(toolSendFile, { cwd: spec.workspace })
+    // A task's artifacts, with versions, kept in the workspace's state folder in the tnega home
+    // (the host's /api/artifacts routes read the same folder). Projects have their own Library.
+    if (spec.local !== false) {
+      await ctx.plugin(libraryLocal, { root: join(workspaceStateDir(spec.workspace), 'artifacts') })
+      await ctx.plugin(toolArtifact, { cwd: spec.workspace, ...(spec.sessionId ? { sessionId: spec.sessionId } : {}) })
+    }
     await ctx.plugin(toolUi)
     // Draft review notes the app's review screen shows beside a pull request's diff; never posted by tnega.
     await ctx.plugin(toolPullReview)
@@ -665,7 +674,7 @@ export const runtimeCapabilities: Plugin = {
     }
     if (spec.ptc) await ctx.plugin(ptcCapability, spec.ptc)
     if (spec.computer) await ctx.plugin(computerCapability, spec.machine ? { ...spec.computer, machine: spec.machine } : spec.computer)
-    if (spec.reply) await ctx.plugin(replyCapability, { workspace: spec.workspace, local })
+    if (spec.reply) await ctx.plugin(replyCapability, { workspace: spec.workspace, local, ...(spec.sessionId !== undefined ? { sessionId: spec.sessionId } : {}) })
     if (spec.machine && spec.browser !== false && spec.machine.link.capabilities.services?.includes('browser')) {
       await ctx.plugin(remoteBrowserCapability, { machine: spec.machine })
     }

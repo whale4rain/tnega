@@ -1,0 +1,19 @@
+{
+  "name": "@tnega/tool-artifact",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tnega/core": "workspace:*",
+    "@tnega/library": "workspace:*",
+    "@tnega/fs": "workspace:*",
+    "@tnega/tools": "workspace:*"
+  },
+  "devDependencies": {
+    "@tnega/fs-local": "workspace:*",
+    "@tnega/library-local": "workspace:*"
+  }
+}
