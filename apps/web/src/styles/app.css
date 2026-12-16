@@ -2002,7 +2002,8 @@ input[type="radio"]:focus-visible {
 }
 
 .conv-title-row { flex: 0 1 auto; margin-left: -6px; }
-.conv-title-row > .conv-title { margin-left: 0; }
+.conv-title-row > .conv-title,
+.conv-title-row > .conv-title-input { margin-left: 0; }
 
 .conv-title-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
 /* The session's menu sits right after its title, as in Claude's app (app.md, "The frame"). */
@@ -5815,7 +5816,8 @@ input[type="radio"]:focus-visible {
   --window-controls-width: max(138px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)));
 }
 
-.desktop-chrome .window-controls-header {
+.desktop-chrome .window-controls-header,
+.desktop-chrome .app .window-controls-header {
   padding-right: calc(max(0px, var(--window-controls-width) - var(--window-controls-gap, 0px)) + 16px);
 }
 
@@ -5845,7 +5847,8 @@ input[type="radio"]:focus-visible {
   --window-controls-width: 0px;
 }
 
-.desktop-chrome .window-controls-header-start {
+.desktop-chrome .window-controls-header-start,
+.desktop-chrome .app .window-controls-header-start {
   padding-left: 80px;
 }
 
@@ -5892,6 +5895,7 @@ input[type="radio"]:focus-visible {
 .desktop-chrome .conv-header-actions,
 .desktop-chrome .wb-titlebar button,
 .desktop-chrome .conv-title,
+.desktop-chrome .conv-title-input,
 .desktop-chrome .conv-title-row .menu-root,
 .desktop-chrome .conv-subtitle,
 .desktop-chrome .wb-rail,

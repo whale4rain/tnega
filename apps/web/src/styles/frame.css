@@ -34,6 +34,19 @@
   font-weight: 500;
 }
 
+.app .conv-title-row {
+  margin-left: 0;
+}
+
+.app .conv-title-input {
+  height: 26px;
+  margin-left: 0;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
 .work-surface {
   /* Everything inside paints the surface where it used to paint the page. */
   --bg: var(--surface);
