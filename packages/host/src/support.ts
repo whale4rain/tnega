@@ -165,6 +165,15 @@ export function searchApiKey(effective: EffectiveLlmConfig, modelApiKey: string)
   return undefined
 }
 
+/**
+ * The DeepSeek key for DeepSeek's own tools (speech): `DEEPSEEK_API_KEY`, or
+ * the default model route's key when that route is DeepSeek's API.
+ */
+export function deepSeekToolKey(config: SystemConfig): string | undefined {
+  const { effective, apiKey } = resolveSessionLlm(config, undefined, undefined)
+  return searchApiKey(effective, apiKey ?? '') || undefined
+}
+
 export function canonicalWorkspace(workspace: string): string {
   const resolved = resolve(workspace)
   return process.platform === 'win32' ? resolved.toLowerCase() : resolved

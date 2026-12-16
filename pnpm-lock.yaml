@@ -1337,6 +1337,12 @@ importers:
       '@tnega/side-chat':
         specifier: workspace:*
         version: link:../side-chat
+      '@tnega/speech-deepseek':
+        specifier: workspace:*
+        version: link:../voice/speech-deepseek
+      '@tnega/speech-routes':
+        specifier: workspace:*
+        version: link:../voice/speech-routes
       '@tnega/subagent':
         specifier: workspace:*
         version: link:../subagent/subagent
@@ -3152,6 +3158,37 @@ importers:
       '@tnega/session-store-jsonl':
         specifier: workspace:*
         version: link:../session-store/session-store-jsonl
+
+  packages/voice/speech:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+
+  packages/voice/speech-deepseek:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/speech':
+        specifier: workspace:*
+        version: link:../speech
+
+  packages/voice/speech-routes:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/speech':
+        specifier: workspace:*
+        version: link:../speech
+      '@tnega/web-kit':
+        specifier: workspace:*
+        version: link:../../web-kit
+    devDependencies:
+      '@tnega/speech-deepseek':
+        specifier: workspace:*
+        version: link:../speech-deepseek
 
   packages/web-kit:
     dependencies:

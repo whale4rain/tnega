@@ -1,0 +1,17 @@
+{
+  "name": "@tnega/speech-routes",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tnega/core": "workspace:*",
+    "@tnega/speech": "workspace:*",
+    "@tnega/web-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@tnega/speech-deepseek": "workspace:*"
+  }
+}

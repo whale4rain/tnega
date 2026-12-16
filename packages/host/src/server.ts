@@ -24,10 +24,12 @@ import { memoryLocal } from '@tnega/memory-local'
 import { memoryRoutes } from '@tnega/memory-routes'
 import { githubPulls } from '@tnega/pulls-github'
 import { pullsRoutes } from '@tnega/pulls-routes'
+import { speechDeepSeek } from '@tnega/speech-deepseek'
+import { speechRoutes } from '@tnega/speech-routes'
 import { execFile } from 'node:child_process'
 import { defaultWorkspace } from '@tnega/home'
 import { dedupe } from '@tnega/web-kit'
-import { adapterFromConfig, compactionAdapter, resolveSessionLlm } from './support.js'
+import { adapterFromConfig, compactionAdapter, deepSeekToolKey, resolveSessionLlm } from './support.js'
 import { chatgptRoutes } from '@tnega/auth-chatgpt'
 import { usageRoutes } from '@tnega/usage'
 import { contextInsightsRoutes } from '@tnega/context-insights'
@@ -465,6 +467,10 @@ export async function startWebServer(
       return adapterFromConfig(effective, apiKey ?? '')
     },
   })
+  // Dictation: the composer's microphone. DeepSeek recognises speech with the chat API's key, read
+  // on every call so a key saved in Settings works at once.
+  await root.plugin(speechDeepSeek, { apiKey: async () => deepSeekToolKey(await readSystemConfig(configFile)) })
+  await root.plugin(speechRoutes)
   await root.plugin(workspacePromptRoutes)
   // This computer's host links tnega servers so their sessions list next to its own; a server does not link others.
   if (!options.accounts) await root.plugin(serverLinksCapability)

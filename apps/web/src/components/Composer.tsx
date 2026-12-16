@@ -1,9 +1,11 @@
 import { memo, type ReactNode } from 'react'
 import type { CommandSpec } from '../lib/completion'
+import { useHost } from '../lib/host'
 import type { AgentType, ApprovalMode, ConfigSnapshot, ImageAttachment, ModelOption, Permission, SessionEffort } from '../lib/types'
 import { SectionChoice, choiceSection, type ChoiceOption } from './Menu'
 import { PromptBox, type ArgumentSuggestion } from './PromptBox'
 import { ModelPicker } from './ModelPicker'
+import { VoiceInput } from './VoiceInput'
 export { modelOptions } from './ModelPicker'
 
 export { PromptBox }
@@ -98,6 +100,7 @@ export const Composer = memo(function Composer({
   placeholder,
   autoFocusKey,
   resetKey,
+  workspace,
 }: {
   settings: RunSettings
   onSettingsChange: (patch: Partial<RunSettings>) => void
@@ -132,7 +135,11 @@ export const Composer = memo(function Composer({
   autoFocusKey?: string | undefined
   /** Clears an unsent draft when the conversation changes. */
   resetKey?: string | undefined
+  /** The workspace whose host recognises dictation; without it there is no microphone. */
+  workspace?: string | undefined
 }) {
+  const host = useHost()
+  const dictation = Boolean(workspace) && host.features.speech === true
   const active = models.find(model => model.id === (settings.model || defaultModelId))
   return (
     <PromptBox
@@ -153,6 +160,7 @@ export const Composer = memo(function Composer({
       placeholder={placeholder}
       autoFocusKey={autoFocusKey}
       resetKey={resetKey}
+      {...(dictation && workspace ? { voice: (insert: (text: string) => void) => <VoiceInput workspace={workspace} onText={insert} disabled={locked && !running} /> } : {})}
       stacked
       leading={
         <ModelPicker

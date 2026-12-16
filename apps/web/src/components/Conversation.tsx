@@ -1145,6 +1145,7 @@ export function Conversation({
             placeholder={live ? 'Queue a message for after this run… (Ctrl+Enter steers now)' : sessionId ? 'Reply… (/ for commands, @ for files)' : PLACEHOLDERS[settings.agentType]}
             autoFocusKey={sessionId ?? 'draft'}
             resetKey={`${workspace}:${sessionId ?? 'draft'}`}
+            workspace={workspace}
           />
           </div>
           {empty && !sessionId && home}
