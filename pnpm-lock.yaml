@@ -1182,6 +1182,37 @@ importers:
         specifier: workspace:*
         version: link:../../control/leases
 
+  packages/github/pulls:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+
+  packages/github/pulls-github:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/pulls':
+        specifier: workspace:*
+        version: link:../pulls
+
+  packages/github/pulls-routes:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/pulls':
+        specifier: workspace:*
+        version: link:../pulls
+      '@tnega/web-kit':
+        specifier: workspace:*
+        version: link:../../web-kit
+    devDependencies:
+      '@tnega/pulls-github':
+        specifier: workspace:*
+        version: link:../pulls-github
+
   packages/home: {}
 
   packages/host:
@@ -1264,6 +1295,12 @@ importers:
       '@tnega/ptc-runtime-quickjs':
         specifier: workspace:*
         version: link:../ptc/ptc-runtime-quickjs
+      '@tnega/pulls-github':
+        specifier: workspace:*
+        version: link:../github/pulls-github
+      '@tnega/pulls-routes':
+        specifier: workspace:*
+        version: link:../github/pulls-routes
       '@tnega/run-settings':
         specifier: workspace:*
         version: link:../run-settings

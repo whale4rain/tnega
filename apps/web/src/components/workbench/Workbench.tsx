@@ -13,6 +13,8 @@ import { BrowserView } from './BrowserView'
 import { ChangesView } from './ChangesView'
 import { ContextView } from './ContextView'
 import { FilesView } from './FilesView'
+import { PullRequestView } from '../github/PullRequestView'
+import { useOverview } from '../../lib/run-overview'
 import { MemoryView } from '../memory/MemoryView'
 import { OverviewView } from './OverviewView'
 import { SubagentView } from './SubagentView'
@@ -39,6 +41,7 @@ const TOOL_META: Record<ToolId, { label: string; hint: string }> = {
   overview: { label: 'Overview', hint: 'Plan, what it made, helpers and problems' },
   files: { label: 'Files', hint: 'Browse and edit workspace files' },
   changes: { label: 'Changes', hint: 'What changed since the last commit' },
+  pull: { label: 'Pull request', hint: 'This task’s pull request: checks, review and merge' },
   terminal: { label: 'Terminal', hint: 'Your shell in this workspace (Ctrl+`)' },
   browser: { label: 'Browser', hint: 'The agent’s browser' },
   memory: { label: 'Memory', hint: 'What tnega remembers here and about you' },
@@ -96,7 +99,11 @@ export function Workbench({
   // Outside a project its tabs do not exist; show the first tool instead.
   // A terminal only where the host offers one to this person: not to a member on a server, nor where the work runs in a box.
   const terminal = useHost().features.terminal !== false
+  // The Pull request tab exists while the open task has one (docs/design/app.md, "GitHub").
+  const overview = useOverview()
+  const pullUrl = !project && sessionId && overview?.key === `${workspace}\n${sessionId}` ? overview.pullRequest : undefined
   const active = !project && isProjectKey(state.active) ? 'overview'
+    : state.active === 'pull' && !pullUrl ? (project ? BOARD_KEY : 'overview')
     : project && (state.active === 'context' || state.active === 'overview') ? BOARD_KEY
     : !terminal && state.active === 'terminal' ? (project ? BOARD_KEY : 'files')
     : state.active
@@ -106,7 +113,7 @@ export function Workbench({
   if (isTool(active) && !visited.has(active)) setVisited(new Set([...visited, active]))
   // Overview and Context belong to a session; a project screen has its own panels instead. Context has
   // no tab of its own: the meter at the foot of Overview opens it.
-  const tools = (['overview', 'changes', 'files', 'terminal', 'browser', 'memory'] as const).filter(tool => (tool !== 'browser' || browser) && (tool !== 'overview' || !project) && (tool !== 'terminal' || terminal))
+  const tools = (['overview', 'changes', 'pull', 'files', 'terminal', 'browser', 'memory'] as const).filter(tool => (tool !== 'browser' || browser) && (tool !== 'overview' || !project) && (tool !== 'terminal' || terminal) && (tool !== 'pull' || pullUrl !== undefined))
   const keep = (tool: ToolId, view: ReactNode) => (visited.has(tool) || active === tool) && (
     <div className="wb-pane" hidden={active !== tool} key={tool}>{view}</div>
   )
@@ -187,6 +194,7 @@ export function Workbench({
             onOpenContext={() => onChange(current => select(current, 'context'))}
           />
         ))}
+        {pullUrl && keep('pull', <PullRequestView workspace={workspace} url={pullUrl} visible={open && active === 'pull'} />)}
         {keep('files', <FilesView workspace={workspace} focus={state.focus} onPreview={path => onChange(current => openDoc(current, { kind: 'preview', path }))} />)}
         {keep('changes', <ChangesView workspace={workspace} visible={open && active === 'changes'} focus={state.focus} onCount={onChangeCount} onOpenInFiles={path => onChange(current => openTool(current, 'files', path))} onPreview={path => onChange(current => openDoc(current, { kind: 'preview', path }))} />)}
         {terminal && keep('terminal', <TerminalView workspace={workspace} visible={open && active === 'terminal'} />)}

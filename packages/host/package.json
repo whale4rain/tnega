@@ -27,6 +27,8 @@
     "@tnega/memory-dream": "workspace:*",
     "@tnega/memory-local": "workspace:*",
     "@tnega/memory-routes": "workspace:*",
+    "@tnega/pulls-github": "workspace:*",
+    "@tnega/pulls-routes": "workspace:*",
     "@tnega/persona": "workspace:*",
     "@tnega/plugin-host": "workspace:*",
     "@tnega/process-local": "workspace:*",

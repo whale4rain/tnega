@@ -20,6 +20,7 @@ import './styles/frame.css'
 import './styles/chat.css'
 import './styles/panel.css'
 import './styles/memory.css'
+import './styles/pulls.css'
 import './styles/phone.css'
 
 // Phones: the visible height and the keyboard, for styles/phone.css (lib/viewport.ts).
