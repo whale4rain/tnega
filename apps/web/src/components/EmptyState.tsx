@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react'
 
-/** Kept for callers from the hand-drawn days; Plain draws no arrow (plain.md). */
+/** Kept for callers from the hand-drawn days; Plain draws no arrow (app.md). */
 export type ArrowDirection = 'left' | 'right' | 'up' | 'down'
 
 /**
- * An empty room (plain.md): one sentence in reading size and at most one sunken button, centred in
+ * An empty room (app.md): one sentence in reading size and at most one sunken button, centred in
  * its card. No icon, no drawing, no grey small print.
  */
 export function EmptyState({ children, action, className }: {

@@ -32,7 +32,7 @@ it('deduplicates artifact documents by snapshot hash and removes them on leaving
   const again = openDoc(first, { kind: 'artifact', artifact: { ...artifact, id: 'another-fact' }, label: 'Report' })
   expect(again.docs).toHaveLength(1)
   expect(again.active).toBe('artifact:snapshot-hash')
-  expect(enterProject(again, undefined, 'p')).toMatchObject({ docs: [], active: 'files' })
+  expect(enterProject(again, undefined, 'p')).toMatchObject({ docs: [], active: 'overview' })
 })
 
 it('keeps the edit version and draft after a concurrent memory update rejects the save', async () => {
@@ -118,8 +118,10 @@ it('opens and highlights the referenced Thread message from the Library', async 
   document.body.append(slot)
   function Harness() {
     const [workbench, setWorkbench] = useState({ ...INITIAL_WORKBENCH, open: true, active: 'project:library' })
-    return createElement(ProjectView, { workspace: '/repo', projectId: 'p', threadId: undefined, config: undefined,
-      onOpenThread: vi.fn(), onDeleted: vi.fn(), onChanged: vi.fn(), sidebarOpen: true, onToggleSidebar: vi.fn(),
+    // A thread opens in the chat column, through the address.
+    const [threadId, setThreadId] = useState<string | undefined>(undefined)
+    return createElement(ProjectView, { workspace: '/repo', projectId: 'p', threadId, config: undefined,
+      onOpenThread: setThreadId, onDeleted: vi.fn(), onChanged: vi.fn(), sidebarOpen: true, onToggleSidebar: vi.fn(),
       workbench, onWorkbench: setWorkbench, panelSlot: slot, onPanelTabs: vi.fn() })
   }
   const view = render(createElement(Harness))

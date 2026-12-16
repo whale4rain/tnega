@@ -1,29 +1,23 @@
 import type { Context, Plugin } from '@tnega/core'
-import { defineAgent, HUMAN_COMMUNICATION_PROMPT, type LLMAdapter } from '@tnega/agent'
-import type { ModelMessage, SessionMode } from '@tnega/session'
+import { defineAgent, HUMAN_COMMUNICATION_PROMPT } from '@tnega/agent'
 import { resolve } from 'node:path'
 import type { ToolDefinition } from '@tnega/tools'
 import { MCP_CONFIG_FILE, connectMcpServers, type McpLaunchOptions, type McpRuntime } from './mcp.js'
-import { generatePlan } from './plan.js'
 import { skillTools } from './skills.js'
 import { createSlashRegistry, type SlashCommandResult } from './slash.js'
-import type { CodingSurvey, Plan, SlashCommand, SlashSuggestion } from './types.js'
+import type { CodingSurvey, SlashCommand, SlashSuggestion } from './types.js'
 
 export interface CodingAgentOptions {
   cwd: string
-  mode?: SessionMode
-  setMode?: (mode: SessionMode) => void | Promise<void>
   skills?: boolean
   /** MCP servers: on this machine (default), off, or started elsewhere (a box). */
   mcp?: boolean | McpLaunchOptions
   planTools?: boolean
   registerAgent?: boolean
   systemPrompt?: string
-  planPrompt?: string
 }
 
 export interface CodingService {
-  generatePlan(adapter: LLMAdapter, messages: readonly ModelMessage[], signal?: AbortSignal): Promise<Plan>
   commands(): SlashCommand[]
   runCommand(name: string, args: string[]): Promise<SlashCommandResult>
   suggestCommand(name: string): Promise<SlashSuggestion[]>
@@ -50,8 +44,6 @@ For web frontends, check your changes in the browser when browser_* tools are av
 - Each browser action returns what changed on the page. Find text or elements with browser_find instead of scrolling, read a block or section with browser_read, interact by ref, run known sequences such as a form fill with browser_steps, and use browser_take_screenshot to judge layout and styling.
 - Check browser_console_messages and browser_network_requests for errors before calling the work done.
 
-In plan mode, produce a plan only. Do not edit files or execute the plan.
-
 ${HUMAN_COMMUNICATION_PROMPT}`
 
 export function createCodingAgentPlugin(
@@ -61,8 +53,6 @@ export function createCodingAgentPlugin(
   const skillsEnabled = options.skills ?? true
   const mcpEnabled = options.mcp !== false
   const mcpRemote = typeof options.mcp === 'object' ? options.mcp : undefined
-  const mode = options.mode
-  const setMode = options.setMode
   const registerAgent = options.registerAgent ?? true
 
   return {
@@ -110,8 +100,6 @@ export function createCodingAgentPlugin(
           return result.output
         },
         tools: service.tools.list(),
-        ...(mode ? { mode } : {}),
-        ...(setMode ? { setMode } : {}),
         ...(mcpRuntime ? {
           mcp: {
             surveys: mcpRuntime.surveys,
@@ -121,7 +109,6 @@ export function createCodingAgentPlugin(
       })
       const survey = (): CodingSurvey => ({
         agentType: 'coding',
-        mode: mode ?? 'auto',
         planTools: 0,
         skillsEnabled,
         skills: skillCount,
@@ -131,8 +118,6 @@ export function createCodingAgentPlugin(
       })
 
       ctx.provide('coding', {
-        generatePlan: (adapter, messages, signal) =>
-          generatePlan(adapter, messages, signal, options.planPrompt),
         commands: () => slash.list(),
         runCommand: async (name, args) => slash.run(name, args, slashContext()),
         suggestCommand: async (name) => slash.suggest(name, slashContext()),

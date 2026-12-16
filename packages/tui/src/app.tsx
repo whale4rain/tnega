@@ -267,7 +267,7 @@ export function App({ controller, webUrl, openUrl, shiftEnter = false }: AppProp
                     placeholder={live ? 'Queue a message' : state.session ? 'Reply…' : 'Ask tnega to do something'}
                     width={width}
                     origin={composerBox}
-                    label={composerLabel(editor, controller.settings.mode)}
+                    label={composerLabel(editor)}
                     keys={{
                       completing,
                       onCompletionMove: delta => setSelection(index => Math.max(0, Math.min(suggestions.length - 1, index + delta))),
@@ -278,7 +278,6 @@ export function App({ controller, webUrl, openUrl, shiftEnter = false }: AppProp
                           if (!ok && text.trim()) setEditor(current => current.text ? current : { text, caret: text.length })
                         })
                         : undefined,
-                      onCycleMode: () => void controller.cycleMode(),
                       onEmptyKey: input => {
                         if (input !== '?') return false
                         setShowKeys(value => !value)
@@ -375,25 +374,14 @@ function StatusLine({ state, controller, width }: { state: TuiState; controller:
   const ratio = state.context && state.context.limit > 0 ? state.context.ratio : undefined
   const cost = formatCost(state.usage?.cost)
   const right = [ratio !== undefined ? `${Math.round(ratio * 100)}% context` : undefined, cost].filter(Boolean).join(` ${glyph.bullet} `)
-  const mode = settings.mode !== 'auto' ? settings.mode : undefined
-  const left = [model?.name, settings.agentType, mode, settings.permission, settings.approvalMode === 'auto' ? 'auto-approve' : undefined]
+  const left = [model?.name, settings.agentType, settings.permission, settings.approvalMode === 'auto' ? 'auto-approve' : undefined]
     .filter(Boolean).join(` ${glyph.bullet} `)
   const shown = truncate(left, Math.max(10, width - 20 - STRIP_WIDTH - 2 - right.length))
-  // A non-default mode changes what Enter does, so it stands out from the rest.
-  const modeAt = mode ? shown.indexOf(` ${glyph.bullet} ${mode}`) : -1
   return (
     <Box width={width} justifyContent="space-between">
       <Text>
         <WeatherStrip weather={weather} /> <Text {...tint(tone)} bold={turn === 'you'}>{turn === 'idle' ? '' : `${mark[turn]} `}{WEATHER_LABEL[weather]}</Text>
-        {modeAt < 0
-          ? <Text dimColor>  {shown}</Text>
-          : (
-              <>
-                <Text dimColor>  {shown.slice(0, modeAt + 3)}</Text>
-                <Text bold>{mode}</Text>
-                <Text dimColor>{shown.slice(modeAt + 3 + (mode ?? '').length)}</Text>
-              </>
-            )}
+        <Text dimColor>  {shown}</Text>
       </Text>
       <Text dimColor>{right}</Text>
     </Box>
@@ -538,11 +526,10 @@ function Suggestions({ items, selected, width }: { items: readonly Suggestion[];
   )
 }
 
-/** The composer's border label: the line count and a non-default mode. */
-export function composerLabel(editor: EditorState, mode: string): string | undefined {
+/** The composer's border label: the line count once there is more than one line. */
+export function composerLabel(editor: EditorState): string | undefined {
   const lines = editor.text ? editor.text.split('\n').length : 1
-  const parts = [lines > 1 ? `${lines} lines` : undefined, mode !== 'auto' ? mode : undefined].filter(Boolean)
-  return parts.length ? parts.join(` ${glyph.bullet} `) : undefined
+  return lines > 1 ? `${lines} lines` : undefined
 }
 
 /** Tool steps folded away in the last finished turn, for the Ctrl+O hint. */

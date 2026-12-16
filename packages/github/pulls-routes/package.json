@@ -1,0 +1,13 @@
+{
+  "name": "@tnega/pulls-routes",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@tnega/core": "workspace:*",
+    "@tnega/pulls": "workspace:*",
+    "@tnega/web-kit": "workspace:*"
+  },
+  "devDependencies": { "@tnega/pulls-github": "workspace:*" }
+}

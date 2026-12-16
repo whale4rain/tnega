@@ -32,6 +32,7 @@ const FAMILY: Record<string, ToolFamily> = {
   spawn_thread: 'agent',
   list_threads: 'agent',
   send_thread_message: 'agent',
+  memory: 'memory',
   remember_global: 'memory',
   write_memory: 'memory',
   get_goal: 'memory',
@@ -51,10 +52,12 @@ const VERB: Record<string, [running: string, done: string]> = {
   web_fetch: ['Reading', 'Read'],
   request_network_access: ['Asking for network access', 'Asked for network access'],
   skill: ['Skill', 'Skill'],
+  memory: ['Using memory', 'Used memory'],
   remember_global: ['Remembering', 'Remembered'],
   write_memory: ['Saving memory', 'Saved memory'],
   update_goal: ['Updating goal', 'Updated goal'],
   send_file: ['Sending', 'Sent'],
+  draft_review: ['Drafting review notes', 'Drafted review notes'],
   show_ui: ['Showing a form', 'Showed a form'],
 }
 

@@ -1,4 +1,4 @@
-/** A file's type as its extension in mono (plain.md: no file-type icons): "PDF", "XLSX", "MD". */
+/** A file's type as its extension in mono (app.md: no file-type icons): "PDF", "XLSX", "MD". */
 export function fileExtension(name: string): string | undefined {
   return /\.([a-z0-9]{1,5})$/i.exec(name)?.[1]?.toUpperCase()
 }

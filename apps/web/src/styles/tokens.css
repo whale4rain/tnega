@@ -5,10 +5,7 @@
  * Palette idea: sky. Light mode is a bright daylight sky — cool, airy
  * neutrals with a little blue in them, slate ink and a clear-sky blue accent.
  * Dark mode is the same sky at night: deep navy surfaces and a moonlit blue.
- * Weather tokens (`--wx-*`) colour the state language drawn around the
- * agent (see lib/weather.ts); status colours stay muted so they inform
- * without shouting, and each matches its weather: success is clear, warning
- * is the sun, danger is the storm.
+ * Status colours stay muted so they inform without shouting.
  */
 :root {
   /* Geist first so Latin, digits and punctuation always come from it; Noto Sans SC covers CJK (Geist has no
@@ -18,7 +15,7 @@
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Noto Sans SC Variable", "Cascadia Code", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
   /* Umbrella titles: Geist at 700 with tight tracking, sturdy like the handle (tnega-design §6.1). A few words only. */
   --font-display: "Geist Variable", "Geist", "Noto Sans SC Variable", ui-sans-serif, -apple-system, "Segoe UI Variable Display", "Segoe UI", sans-serif;
-  /* The greeting on a new session only (plain.md, "Chat column"). */
+  /* The greeting on a new session only (app.md, "Chat column"). */
   --font-serif: "Fraunces Variable", "Noto Serif SC", Georgia, serif;
   --display-weight: 700;
   --display-tracking: -0.025em;
@@ -196,7 +193,7 @@
   --shadow-panel: 0 0 0 1px rgba(14, 14, 14, 0.04), 0 1px 3px rgba(14, 14, 14, 0.05), 0 18px 40px -22px rgba(14, 14, 14, 0.16);
   --shadow-md: 0 0 0 1px rgba(14, 14, 14, 0.06), 0 4px 12px -2px rgba(14, 14, 14, 0.07), 0 20px 44px -14px rgba(14, 14, 14, 0.22);
   --shadow-lg: 0 0 0 1px rgba(14, 14, 14, 0.06), 0 10px 24px -8px rgba(14, 14, 14, 0.12), 0 36px 80px -24px rgba(14, 14, 14, 0.34);
-  /* The composer (plain.md, "Composer"): a wide, faint lift with no hard edge under it. */
+  /* The composer (app.md, "Composer"): a wide, faint lift with no hard edge under it. */
   --shadow-composer: 0 0 0 1px rgba(14, 14, 14, 0.045), 0 1px 2px rgba(14, 14, 14, 0.03), 0 8px 28px -10px rgba(14, 14, 14, 0.09);
   --shadow-composer-focus: 0 0 0 1px rgba(14, 14, 14, 0.07), 0 1px 3px rgba(14, 14, 14, 0.04), 0 12px 36px -12px rgba(14, 14, 14, 0.13);
   --disc: #b6b6b6;
@@ -204,17 +201,6 @@
   --scrim: rgba(18, 26, 40, 0.3);
   --avatar-ink: #1d2230;
 
-  --wx-sun: #f6b23a;
-  --wx-cloud: #c9d4e2;
-  --wx-rain: #3d8be8;
-  --wx-snow: #9ec3ec;
-  --wx-storm: #5b4fc8;
-  --wx-bolt: #ffc62e;
-  --wx-fog: #aab5c3;
-  --wx-sprite: #ff4f8b;
-  --wx-rainbow-1: #ff6f91;
-  --wx-rainbow-2: #ffc145;
-  --wx-rainbow-3: #4fb5ff;
 }
 
 /*
@@ -292,18 +278,6 @@
   --scrim: rgba(4, 6, 10, 0.62);
   --avatar-ink: #4d566a;
 
-  /* Weather at night: brighter precipitation, a dim cloud, a warm moonlit sun. */
-  --wx-sun: #f5c25c;
-  --wx-cloud: #3a4458;
-  --wx-rain: #7ab3f5;
-  --wx-snow: #d2e3f8;
-  --wx-storm: #a59cf5;
-  --wx-bolt: #ffd257;
-  --wx-fog: #6b7891;
-  --wx-sprite: #ff7aab;
-  --wx-rainbow-1: #ff8fab;
-  --wx-rainbow-2: #ffd06e;
-  --wx-rainbow-3: #7cc7ff;
 }
 
 /*
@@ -840,7 +814,7 @@
 :root,
 [data-theme],
 [data-palette] {
-  /* "Your turn" (plain.md, Status words): the palette's warm signal colour. */
+  /* "Your turn" (app.md, Status words): the palette's warm signal colour. */
   --status-you: var(--warn);
   --series-system: var(--syntax-comment);
   --series-tools: var(--syntax-number);
@@ -850,6 +824,12 @@
   --series-results: var(--syntax-property);
   --series-output: var(--syntax-type);
   --series-other: var(--border-strong);
+  /* The side panel's context meter (app.md, "Side panel"): ink, then three earth tones from the
+     palette's own signal colours, so every palette and both themes follow. */
+  --meter-system: var(--text);
+  --meter-tools: color-mix(in srgb, var(--attention) 45%, var(--text-2));
+  --meter-files: color-mix(in srgb, var(--attention) 30%, var(--border-strong));
+  --meter-chat: color-mix(in srgb, var(--success) 45%, var(--border-strong));
 }
 
 /*

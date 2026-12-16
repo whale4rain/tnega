@@ -1,4 +1,4 @@
-import type { AgentType, SessionMode } from '@tnega/session'
+import type { AgentType } from '@tnega/session'
 
 export type PlanStatus = 'pending' | 'done' | 'failed'
 
@@ -33,7 +33,6 @@ export type SlashCommandResult =
 
 export interface CodingSurvey {
   agentType: AgentType
-  mode: SessionMode
   planTools: number
   skillsEnabled: boolean
   skills: number
@@ -42,4 +41,4 @@ export interface CodingSurvey {
   mcpTools: number
 }
 
-export { type AgentType, type SessionMode }
+export { type AgentType }

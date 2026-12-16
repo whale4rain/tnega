@@ -372,57 +372,36 @@ describe('web server', () => {
     }
   })
 
-  it('creates coding sessions with agent type and mode and patches mode', async () => {
+  it('creates coding sessions with an agent type, and has no session mode', async () => {
     const dir = await tempDir('tnega-web-meta-')
     const workspace = await mkdir(dir, 'workspace')
     const configFile = join(dir, 'config.json')
     const server = await startWebServer({ port: 0, host: '127.0.0.1', configFile })
     servers.push(server)
 
+    // An older client may still send a mode; it is ignored.
     const created = await apiFetch(
       server.url,
       `/api/sessions?workspace=${encodeURIComponent(workspace)}`,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          title: 'coding session',
-          agentType: 'coding',
-          mode: 'plan',
-        }),
-      },
-    ).then(r => r.json()) as { session: { id: string; agentType: string; mode: string } }
-    expect(created.session).toMatchObject({
-      agentType: 'coding',
-      mode: 'plan',
-    })
+      { method: 'POST', body: JSON.stringify({ title: 'coding session', agentType: 'coding', mode: 'plan' }) },
+    ).then(r => r.json()) as { session: { id: string; agentType: string; mode?: string } }
+    expect(created.session.agentType).toBe('coding')
+    expect(created.session.mode).toBeUndefined()
     const id = created.session.id
-
-    const detail = await apiFetch(
-      server.url,
-      `/api/sessions/${id}?workspace=${encodeURIComponent(workspace)}`,
-    ).then(r => r.json()) as {
-      summary: { agentType?: string; mode?: string }
-    }
-    expect(detail.summary).toMatchObject({ agentType: 'coding', mode: 'plan' })
 
     const patched = await apiFetch(
       server.url,
       `/api/sessions/${id}?workspace=${encodeURIComponent(workspace)}`,
-      {
-        method: 'PATCH',
-        body: JSON.stringify({ mode: 'auto' }),
-      },
-    ).then(r => r.json()) as { summary: { mode: string; agentType: string } }
-    expect(patched.summary).toMatchObject({ mode: 'auto', agentType: 'coding' })
+      { method: 'PATCH', body: JSON.stringify({ mode: 'goal' }) },
+    )
+    expect(patched.status).toBe(400)
 
     const fork = await apiFetch(
       server.url,
       `/api/sessions/${id}/fork?workspace=${encodeURIComponent(workspace)}`,
       { method: 'POST', body: '{}' },
-    ).then(r => r.json()) as {
-      session: { mode?: string; agentType?: string }
-    }
-    expect(fork.session).toMatchObject({ mode: 'auto', agentType: 'coding' })
+    ).then(r => r.json()) as { session: { agentType?: string } }
+    expect(fork.session).toMatchObject({ agentType: 'coding' })
   })
 
   it('forks a session with all history up to the selected user message', async () => {
@@ -767,7 +746,8 @@ describe('web server', () => {
       { method: 'POST', body: '{}' },
     )
     expect(compact.status).toBe(200)
-    expect(await readFile(join(workspace, '.tnega', 'MEMORY.md'), 'utf8')).toBe('x\n')
+    // The fake model answers prose, not memory operations: memory stays as it was.
+    await expect(readFile(join(workspace, '.tnega', 'MEMORY.md'), 'utf8')).rejects.toThrow(/ENOENT/)
 
     const after = await apiFetch(
       server.url,
@@ -1223,177 +1203,6 @@ describe('web server', () => {
     await second.text()
   })
 
-  it('streams a generated plan and runs a coding session in plan mode', async () => {
-    const dir = await tempDir('tnega-web-coding-plan-')
-    const workspace = await mkdir(dir, 'workspace')
-    const configFile = join(dir, 'config.json')
-    const planJson = JSON.stringify({
-      summary: 'Implement a greeting endpoint',
-      items: [
-        { title: 'Inspect the project' },
-        { title: 'Add the endpoint' },
-      ],
-    })
-    const mock = await startMockLlm(planJson)
-    await writeFile(configFile, JSON.stringify({
-      apiKey: 'test-key',
-      baseUrl: mock.url,
-      model: 'mock-model',
-      temperature: 0,
-    }), 'utf8')
-    const server = await startWebServer({ port: 0, host: '127.0.0.1', configFile })
-    servers.push(server)
-
-    const created = await apiFetch(
-      server.url,
-      `/api/sessions?workspace=${encodeURIComponent(workspace)}`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ agentType: 'coding', mode: 'plan' }),
-      },
-    ).then(r => r.json()) as { session: { id: string } }
-    const id = created.session.id
-
-    const response = await apiFetch(
-      server.url,
-      `/api/sessions/${id}/runs?workspace=${encodeURIComponent(workspace)}`,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          prompt: 'build a greeting endpoint',
-          allowNetwork: false,
-          allowShell: false,
-        }),
-      },
-    )
-    expect(response.status).toBe(200)
-    const text = await response.text()
-    expect(text).toContain('event: plan/start')
-    expect(text).toContain('event: plan/items')
-    expect(text).toContain('event: plan/item')
-    expect(text).toContain('event: plan/done')
-    expect(text).toContain('Implement a greeting endpoint')
-    expect(text).toContain('event: done')
-
-    const detail = await apiFetch(
-      server.url,
-      `/api/sessions/${id}?workspace=${encodeURIComponent(workspace)}`,
-    ).then(r => r.json()) as {
-      events: Array<{
-        type: string
-        payload: {
-          items?: Array<{ id: string; title: string; status: string }>
-          role?: string
-          content?: string
-        }
-      }>
-    }
-    const plans = detail.events.filter(event => event.type === 'plan')
-    expect(plans).toHaveLength(1)
-    expect(plans[0]!.payload.items).toMatchObject([
-      { id: 'plan-1', title: 'Inspect the project', status: 'pending' },
-      { id: 'plan-2', title: 'Add the endpoint', status: 'pending' },
-    ])
-    const messages = detail.events.filter(isMessageEvent)
-    const contents = messages.map(message => message.payload.content)
-    expect(contents).toContain('build a greeting endpoint')
-    expect(contents).toContain('Implement a greeting endpoint\n1. Inspect the project\n2. Add the endpoint')
-    expect(detail.events.some(message => message.type === 'system/message')).toBe(false)
-  })
-
-  it('keeps a persisted plan when switching to auto mode without regenerating it', async () => {
-    const dir = await tempDir('tnega-web-coding-execute-')
-    const workspace = await mkdir(dir, 'workspace')
-    const configFile = join(dir, 'config.json')
-    const planJson = JSON.stringify({
-      summary: 'Refactor the worker',
-      items: [{ title: 'Extract helper' }, { title: 'Add tests' }],
-    })
-    const mock = await startMockLlm(planJson)
-    await writeFile(configFile, JSON.stringify({
-      apiKey: 'test-key',
-      baseUrl: mock.url,
-      model: 'mock-model',
-      temperature: 0,
-    }), 'utf8')
-    const server = await startWebServer({ port: 0, host: '127.0.0.1', configFile })
-    servers.push(server)
-
-    const created = await apiFetch(
-      server.url,
-      `/api/sessions?workspace=${encodeURIComponent(workspace)}`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ agentType: 'coding', mode: 'plan' }),
-      },
-    ).then(r => r.json()) as { session: { id: string } }
-    const id = created.session.id
-
-    async function run(prompt: string): Promise<string> {
-      const response = await apiFetch(
-        server.url,
-        `/api/sessions/${id}/runs?workspace=${encodeURIComponent(workspace)}`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            prompt,
-            allowNetwork: false,
-            allowShell: false,
-          }),
-        },
-      )
-      expect(response.status).toBe(200)
-      const text = await response.text()
-      await new Promise(resolve => setTimeout(resolve, 20))
-      return text
-    }
-
-    const first = await run('refactor the worker')
-    expect(first).toContain('event: plan/start')
-    expect(mock.requestCount()).toBe(1)
-
-    const patched = await apiFetch(
-      server.url,
-      `/api/sessions/${id}?workspace=${encodeURIComponent(workspace)}`,
-      {
-        method: 'PATCH',
-        body: JSON.stringify({ mode: 'auto' }),
-      },
-    )
-    expect(patched.status).toBe(200)
-
-    const second = await run('continue with the plan')
-    expect(second).toContain('event: message_start')
-    expect(second).not.toContain('event: plan/start')
-    expect(mock.requestCount()).toBe(2)
-
-    // A resumed coding run must not double the coding system prompt: the first
-    // run persisted it as a durable system/message, which already leads the
-    // derived history, so the server prepends it again only on a fresh log.
-    const resumedRun = mock.bodies().at(-1)
-    const codingSystems = (resumedRun?.messages ?? []).filter(
-      message => message.role === 'system'
-        && (message.content ?? '').includes('You are Tnega'),
-    )
-    expect(codingSystems).toHaveLength(1)
-
-    const detail = await apiFetch(
-      server.url,
-      `/api/sessions/${id}?workspace=${encodeURIComponent(workspace)}`,
-    ).then(r => r.json()) as {
-      events: Array<{
-        type: string
-        payload: { items?: Array<{ id: string; status: string }> }
-      }>
-    }
-    const plans = detail.events.filter(event => event.type === 'plan')
-    expect(plans).toHaveLength(1)
-    expect(plans.at(-1)!.payload.items).toMatchObject([
-      { id: 'plan-1', status: 'pending' },
-      { id: 'plan-2', status: 'pending' },
-    ])
-  })
-
   it('runs a coding session in auto mode without generating a plan', async () => {
     const dir = await tempDir('tnega-web-coding-auto-')
     const workspace = await mkdir(dir, 'workspace')
@@ -1526,10 +1335,7 @@ describe('web server', () => {
     const created = await apiFetch(
       server.url,
       `/api/sessions?workspace=${encodeURIComponent(workspace)}`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ agentType: 'coding', mode: 'plan' }),
-      },
+      { method: 'POST', body: JSON.stringify({ agentType: 'coding' }) },
     ).then(r => r.json()) as { session: { id: string } }
     const id = created.session.id
 
@@ -1540,76 +1346,28 @@ describe('web server', () => {
     expect(commands.status).toBe(200)
     const commandsBody = await commands.json() as {
       agentType: string
-      mode: string
       commands: Array<{ name: string; description: string }>
     }
-    expect(commandsBody).toMatchObject({
-      agentType: 'coding',
-      mode: 'plan',
-    })
-    expect(commandsBody.commands.map(command => command.name)).toEqual([
-      '/plan',
-      '/goal',
-      '/mode',
-      '/skills',
-      '/mcp',
-    ])
+    expect(commandsBody.agentType).toBe('coding')
+    expect(commandsBody.commands.map(command => command.name)).toEqual(['/skills', '/mcp'])
 
     const slash = await apiFetch(
       server.url,
       `/api/sessions/${id}/coding/slash?workspace=${encodeURIComponent(workspace)}`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ name: '/mode', args: [] }),
-      },
+      { method: 'POST', body: JSON.stringify({ name: '/skills', args: [] }) },
     )
     expect(slash.status).toBe(200)
-    const slashBody = await slash.json() as {
-      result: { kind: string; value: { current: string } }
-    }
-    expect(slashBody.result).toMatchObject({
-      kind: 'json',
-      value: { current: 'plan' },
-    })
+    const slashBody = await slash.json() as { result: { kind: string } }
+    expect(slashBody.result.kind).toBe('json')
     const history = await apiFetch(
       server.url,
       `/api/sessions/${id}?workspace=${encodeURIComponent(workspace)}`,
     ).then(r => r.json()) as {
       events: Array<{ type: string; payload: { kind?: string; command?: string; args?: string[] } }>
     }
-    const slashMeta = history.events.filter(
-      event => event.type === 'meta' && event.payload.kind === 'slash',
-    )
+    const slashMeta = history.events.filter(event => event.type === 'meta' && event.payload.kind === 'slash')
     expect(slashMeta).toHaveLength(1)
-    expect(slashMeta[0]?.payload).toMatchObject({
-      command: '/mode',
-      args: [],
-    })
-
-    const switched = await apiFetch(
-      server.url,
-      `/api/sessions/${id}/coding/slash?workspace=${encodeURIComponent(workspace)}`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ name: '/mode', args: ['goal'] }),
-      },
-    )
-    expect(switched.status).toBe(200)
-    const switchedBody = await switched.json() as {
-      mode: string
-      result: { kind: string; value: { current: string; switched: boolean } }
-    }
-    expect(switchedBody.mode).toBe('goal')
-    expect(switchedBody.result).toMatchObject({
-      kind: 'json',
-      value: { current: 'goal', switched: true },
-    })
-
-    const summary = await apiFetch(
-      server.url,
-      `/api/sessions/${id}?workspace=${encodeURIComponent(workspace)}`,
-    ).then(r => r.json()) as { summary: { mode: string } }
-    expect(summary.summary.mode).toBe('goal')
+    expect(slashMeta[0]?.payload).toMatchObject({ command: '/skills', args: [] })
 
     const general = await apiFetch(
       server.url,
@@ -1619,10 +1377,7 @@ describe('web server', () => {
     const rejected = await apiFetch(
       server.url,
       `/api/sessions/${general.session.id}/coding/slash?workspace=${encodeURIComponent(workspace)}`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ name: '/mode', args: [] }),
-      },
+      { method: 'POST', body: JSON.stringify({ name: '/skills', args: [] }) },
     )
     expect(rejected.status).toBe(400)
   })

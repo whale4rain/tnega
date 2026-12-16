@@ -1,3 +1,4 @@
+import type { MemoryFolder } from '@tnega/memory'
 import { IncomingMessage, ServerResponse } from 'node:http'
 import { HttpError, errorMessage, readJsonBody, sendError, sendJson, writeSse } from '@tnega/web-kit'
 import { MAX_RUN_BODY_BYTES, adapterFromConfig, browserWorkerProfiles, compactionAdapter, computerSpec, hostPlugins, isActive, mountBrowser, parseRunAttachments, permissionNotice, processesFor, resolveSessionLlm, runKey, searchApiKey, sessionModelRoute, userMessage, withSessionLog } from './support.js'
@@ -12,12 +13,10 @@ import type { PtcRuntimeQuickjsConfig } from '@tnega/ptc-runtime-quickjs'
 import { userQuestions, formatQuestionAnswer, type PendingQuestionRequest, type QuestionAnswers } from '@tnega/user-questions'
 import { toolQuestion } from '@tnega/tool-question'
 import { mountApprovalReview, reviewAutomaticApproval } from '@tnega/approval-host'
-import { createCodingAgentPlugin, createSlashRegistry, generatePlan, type CodingService, type Plan, type SlashCommandResult } from '@tnega/coding-agent'
-import { openaiCompatAdapter } from '@tnega/llm'
+import { createCodingAgentPlugin, createSlashRegistry, type CodingService, type SlashCommandResult } from '@tnega/coding-agent'
 import { routedAdapter, runSettings } from '@tnega/run-settings'
-import { changeGoal, createGoal, goalTools, readGoal, writeGoal } from '@tnega/goal'
 import { personaFor } from '@tnega/persona'
-import { repairUnclosed, session, SessionLockedError, SessionLog, type AgentType, type ModelAttachment, type ModelMessage, type PlanPayload, type SessionEvent } from '@tnega/session'
+import { repairUnclosed, session, SessionLockedError, SessionLog, type AgentType, type ModelAttachment, type ModelMessage, type SessionEvent } from '@tnega/session'
 import { PlaywrightBrowserHost } from '@tnega/browser-playwright'
 import { subagentLocal } from '@tnega/subagent-local'
 import { toolSubagent } from '@tnega/tool-subagent'
@@ -68,7 +67,6 @@ export async function handleRun(
   // The persona opens the prompt frame the agent assembles (skills, memory
   // and workspace instructions are added after it), rebuilt at compaction.
   const persona = personaFor(agentType)
-  const mode = summary.mode ?? 'auto'
 
   const config = await readSystemConfig(context.configFile)
   const { effective, apiKey } = resolveSessionLlm(config, summary.model, summary.reasoningEffort)
@@ -81,7 +79,7 @@ export async function handleRun(
     return
   }
 
-  if (resumeQueued || context.resident && (mode === 'auto' || mode === 'goal')) {
+  if (resumeQueued || context.resident) {
     await runResidentTurn(context, res, workspace, id, {
       prompt,
       permission,
@@ -89,7 +87,6 @@ export async function handleRun(
       sessionId: id,
       approvals: context.approvals,
       agentType,
-      goalMode: mode === 'goal',
       effective,
       apiKey,
       route: sessionModelRoute(context.sessions, context.configFile, workspace, id),
@@ -104,6 +101,7 @@ export async function handleRun(
       ...(context.browser ? { browser: context.browser } : {}),
       processes: processesFor(context, workspace),
       ...(context.secrets ? { secrets: context.secrets } : {}),
+      ...userMemoryOf(context, workspace),
       hostPlugins: hostPlugins(context, workspace),
     })
     return
@@ -137,6 +135,7 @@ export async function handleRun(
       sandboxNetwork: sandboxNetworkFrom(context.configFile),
       office: agentType === 'work' ? true : 'auto',
       ...(context.secrets ? { secrets: { vault: context.secrets, sessionId: id } } : {}),
+      ...userMemoryOf(context, workspace),
       ...computerSpec(config, route.vision),
       // The web and desktop clients render sent files and agent UI.
       reply: true,
@@ -152,7 +151,7 @@ export async function handleRun(
       plugins: [
         // In a box, MCP servers run in the box (none when its image cannot run them), and no
         // skill tools read this host's disk.
-        ...(coding ? [createCodingAgentPlugin({ cwd: workspace, mode, registerAgent: false, ...(box ? { mcp: boxMcp(box.machine, box.cwd) ?? false, skills: false } : {}) })] : []),
+        ...(coding ? [createCodingAgentPlugin({ cwd: workspace, registerAgent: false, ...(box ? { mcp: boxMcp(box.machine, box.cwd) ?? false, skills: false } : {}) })] : []),
         ...hostPlugins(context, workspace),
       ],
     })
@@ -234,32 +233,6 @@ export async function handleRun(
       return undefined
     })
     const history = await sessionLog.deriveMessages()
-    const emitSse = (event: Record<string, unknown>): void => {
-      stream.emit(event)
-    }
-    let plan: Plan | undefined
-    if (mode === 'plan') {
-      plan = await ensurePlanForRun({
-        adapter,
-        session: sessionLog,
-        messages: [...history, userMessage(prompt, attachments)],
-        signal: controller.signal,
-        emit: emitSse,
-      })
-      await sessionLog.append('user/message', {
-        content: prompt,
-        ...(attachments.length ? { attachments } : {}),
-      })
-      await sessionLog.append('assistant/message', {
-        content: [plan.summary ?? 'Plan', ...plan.items.map((item, index) => `${index + 1}. ${item.title}`)].join('\n'),
-      })
-      await sessionLog.flush()
-      await autoNameSession(sessionLog, adapter)
-      await runtime.dispose()
-      runtime = undefined
-      stream.emit({ type: 'done' })
-      return
-    }
     // The agent builds the frame (persona, skills, memory, workspace
     // instructions) on a Session's first request; later runs reuse it from
     // the durable history until a compaction rebuilds it.
@@ -550,6 +523,8 @@ export interface ResidentRunRequest {
   processes?: ProcessRegistry
   /** The host's secret vault; the runtime binds it to this Session. */
   secrets?: SecretVault
+  /** The person's user memory kept on the server (`ServerContext.userMemory`). */
+  userMemory?: MemoryFolder
   /** Host-level plugins: the hot profile carrier and the plugin dev workshop. */
   hostPlugins?: readonly Plugin[]
   /** The signed-in person who asked; with boxes on, the turn works in their box. */
@@ -564,7 +539,6 @@ export interface ResidentRunRequest {
   sessionId: string
   approvals: ApprovalBroker
   agentType: AgentType
-  goalMode: boolean
   effective: EffectiveLlmConfig
   apiKey: string
   /** The Session's live model selection, read at every step. */
@@ -608,7 +582,7 @@ export async function createResidentRuntime(
       allowPrivateNetwork: async () => (await currentPermission()) === 'bypass',
       ...(req.processes ? { processes: req.processes } : {}),
     },
-    memory: true,
+    memory: req.userMemory ? { user: req.userMemory } : true,
     summary: true,
     // Documents are what a work session delivers, so its office tools are not
     // conditional on finding one first.
@@ -636,7 +610,6 @@ export async function createResidentRuntime(
   if (req.agentType === 'coding') {
     await root.plugin(createCodingAgentPlugin({
       cwd: workspace,
-      mode: 'auto',
       registerAgent: false,
       // In a box, MCP servers run in the box (none when its image cannot run them), and no
       // skill tools read this host's disk.
@@ -681,7 +654,6 @@ export async function createResidentRuntime(
       return meta.subagentPermission ?? (meta.subagentAllowShell ? 'workspace-write' : 'read-only')
     },
   }))
-  await root.plugin(goalTools)
   // Subagents share this scope's tools, so in a box their commands and files are the box's too.
   // Their Sessions stay with the host's state, keyed by the host folder like the parent's.
   await root.plugin(subagentLocal, {
@@ -778,7 +750,6 @@ export async function createResidentAgent(
       file: req.sessions.backend(workspace, id),
       sessionId: id,
       id,
-      mode: 'auto',
       llm: routedAdapter(req.route.adapterFor, adapterFromConfig(req.effective, req.apiKey)),
       ...(req.effective.contextWindow !== undefined ? { contextWindow: req.effective.contextWindow } : {}),
       // Long sessions compact themselves (see auto-compaction.ts).
@@ -855,14 +826,20 @@ export async function residentQuestionRequest(context: ServerContext, workspace:
   return {
     prompt: '', permission: sandboxRequired ? sandboxedPermission(permission) : permission, sessionId: id,
     ...(sandboxRequired ? { sandboxRequired: true } : {}),
-    approvals: context.approvals, agentType: summary.agentType ?? 'general', goalMode: false,
+    approvals: context.approvals, agentType: summary.agentType ?? 'general',
     effective, apiKey, config, sandboxNetwork: sandboxNetworkFrom(context.configFile), resumeQueued: true,
     route: sessionModelRoute(context.sessions, context.configFile, workspace, id),
     sessions: context.sessions,
     processes: processesFor(context, workspace),
     ...(context.secrets ? { secrets: context.secrets } : {}),
+    ...userMemoryOf(context, workspace),
     ...(context.ptcRuntime ? { ptcRuntime: context.ptcRuntime } : {}),
   }
+}
+
+function userMemoryOf(context: ServerContext, workspace: string): { userMemory?: MemoryFolder } {
+  const userMemory = context.userMemory?.(workspace)
+  return userMemory ? { userMemory } : {}
 }
 
 export async function runResidentTurn(
@@ -919,8 +896,6 @@ export async function runResidentTurn(
       }
       return undefined
     })
-    let goal = req.goalMode ? await readGoal(agent.session) : undefined
-    if (req.goalMode && !goal) goal = await createGoal(agent.session, req.prompt)
     if (!req.resumeQueued) {
       await agent.followup({
         text: req.prompt,
@@ -928,31 +903,9 @@ export async function runResidentTurn(
         ...(req.requestId ? { requestId: req.requestId } : {}),
       })
     }
-    while (true) {
-      for await (const event of agent.runTurns(controller.signal)) {
-        markReady(true)
-        stream.emit(event)
-      }
-      if (!req.goalMode) break
-      goal = await readGoal(agent.session)
-      if (!goal || goal.status !== 'active') break
-      if (controller.signal.aborted) {
-        await changeGoal(agent.session, 'paused', 'Run cancelled by the user')
-        break
-      }
-      const lastTurn = [...await agent.session.read()].reverse()
-        .find(event => event.type === 'turn/end')
-      if (lastTurn?.type === 'turn/end' && lastTurn.payload.finishReason !== 'stop') {
-        await changeGoal(agent.session, 'blocked', `Agent turn ended: ${lastTurn.payload.finishReason ?? 'unknown'}`)
-        break
-      }
-      const rounds = goal.rounds + 1
-      if (rounds >= goal.maxRounds) {
-        await writeGoal(agent.session, { ...goal, rounds, status: 'blocked', detail: 'Automatic round limit reached' })
-        break
-      }
-      await writeGoal(agent.session, { ...goal, rounds })
-      await agent.followup({ text: `<goal_round>\nObjective: ${JSON.stringify(goal.objective)}\nRound ${rounds + 1}/${goal.maxRounds}. Continue toward the objective using the current Session and Workspace. Call update_goal when complete, paused, or blocked.\n</goal_round>` })
+    for await (const event of agent.runTurns(controller.signal)) {
+      markReady(true)
+      stream.emit(event)
     }
     await agent.session.flush()
     if (req.prompt) await autoNameSession(agent.session, adapterFromConfig(req.effective, req.apiKey))
@@ -991,44 +944,6 @@ export async function runResidentTurn(
   }
 }
 
-export interface EnsurePlanForRunOptions {
-  adapter: ReturnType<typeof openaiCompatAdapter>
-  session: SessionLog
-  messages: readonly ModelMessage[]
-  signal?: AbortSignal
-  emit: (event: Record<string, unknown>) => void
-}
-
-export async function ensurePlanForRun(options: EnsurePlanForRunOptions): Promise<Plan> {
-  options.emit({ type: 'plan/start' })
-  try {
-    const plan = await generatePlan(options.adapter, options.messages, options.signal)
-    await options.session.append('plan', planPayload(plan))
-    options.emit({ type: 'plan/items', plan })
-    for (const item of plan.items) {
-      options.emit({ type: 'plan/item', item })
-    }
-    options.emit({ type: 'plan/done', plan })
-    return plan
-  } catch (error) {
-    options.emit({ type: 'plan/error', message: errorMessage(error) })
-    throw error
-  }
-}
-
-export function planPayload(plan: Plan): PlanPayload {
-  return {
-    items: plan.items.map(item => ({
-      id: item.id,
-      title: item.title,
-      status: item.status,
-      ...(item.detail ? { detail: item.detail } : {}),
-    })),
-    status: plan.status,
-    ...(plan.summary ? { summary: plan.summary } : {}),
-  }
-}
-
 export async function handleCodingCommands(
   sessions: SessionStore,
   res: ServerResponse,
@@ -1039,7 +954,6 @@ export async function handleCodingCommands(
   sendJson(res, 200, {
     commands: createSlashRegistry().list(),
     agentType: summary.agentType ?? 'general',
-    mode: summary.mode ?? 'auto',
   })
 }
 
@@ -1071,43 +985,6 @@ export async function handleCodingSlash(
     sendError(res, 403, 'Skill creation and installation require workspace-write permission.')
     return
   }
-  if (name === '/plan') {
-    await sessions.patchMeta(workspace, id, { mode: 'plan' })
-    const result: SlashCommandResult = { kind: 'text', text: 'Plan mode selected. Send a request to generate a plan.' }
-    await appendSlashMeta(sessions, workspace, id, name, args, result)
-    sendJson(res, 200, { result, mode: 'plan' })
-    return
-  }
-
-  if (name === '/goal') {
-    const result = await withCodingAgent(sessions, workspace, id, async (_coding, log): Promise<SlashCommandResult> => {
-      const action = args[0]?.toLowerCase()
-      if (!action) {
-        return { kind: 'json', value: await readGoal(log) ?? { status: 'none' } }
-      }
-      if (args.length === 1 && action === 'clear') {
-        await log.append('meta', { kind: 'goal/clear' })
-        await log.append('meta/patch', { fields: ['mode'], mode: 'auto' })
-        await log.flush()
-        return { kind: 'text', text: 'Goal cleared.' }
-      }
-      if (args.length === 1 && (action === 'pause' || action === 'resume')) {
-        const goal = await changeGoal(log, action === 'pause' ? 'paused' : 'active')
-        if (action === 'resume') {
-          await log.append('meta/patch', { fields: ['mode'], mode: 'goal' })
-          await log.flush()
-        }
-        return { kind: 'json', value: goal }
-      }
-      const goal = await createGoal(log, args.join(' '))
-      await log.append('meta/patch', { fields: ['mode'], mode: 'goal' })
-      await log.flush()
-      return { kind: 'json', value: goal }
-    })
-    await appendSlashMeta(sessions, workspace, id, name, args, result)
-    sendJson(res, 200, { result, mode: (await sessions.summary(workspace, id)).mode ?? 'auto' })
-    return
-  }
   const result = await withCodingAgent(sessions, workspace, id, async (coding, sessionLog) => {
     const result: SlashCommandResult = await coding.runCommand(name, args)
     await sessionLog.append('meta', {
@@ -1118,7 +995,7 @@ export async function handleCodingSlash(
     })
     return result
   })
-  sendJson(res, 200, { result, mode: (await sessions.summary(workspace, id)).mode ?? 'auto' })
+  sendJson(res, 200, { result })
 }
 
 export async function handleCodingSlashCandidates(
@@ -1171,12 +1048,6 @@ export async function withCodingAgent<T>(
       skills: true,
       mcp: true,
       planTools: true,
-      ...(summary.mode ? { mode: summary.mode } : {}),
-      setMode: async (next) => {
-        const activeLog = root.get('session')
-        await activeLog.append('meta/patch', { fields: ['mode'], mode: next })
-        await activeLog.flush()
-      },
     }))
     const coding = root.get('coding')
     const sessionLog = root.get('session')
