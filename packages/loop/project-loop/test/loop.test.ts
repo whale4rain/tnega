@@ -312,12 +312,10 @@ it('keeps a finished thread result in its thread and out of the main conversatio
       'the child thread to settle',
     )
 
-    // 结果留在完成它的 Thread 里：它的回复发布在 Thread 自己的时间线上。
-    const own = await waitFor(
-      async () => (await timeline(ctx)).find(entry => entry.kind === 'agent-reply' && entry.sender.id === child.id),
-      'the thread reply in its own thread',
-    )
-    expect(own.placement).toEqual({ kind: 'thread', threadId: child.id })
+    // 结果留在完成它的 Thread 里：回报在 Thread 自己的位置上；最终回答不作为聊天消息发布，
+    // 用户读的是 Thread 用 send_project_message 主动发出的那条。
+    expect(report.placement).toEqual({ kind: 'thread', threadId: child.id })
+    expect((await timeline(ctx)).some(entry => entry.kind === 'agent-reply' && entry.sender.id === child.id)).toBe(false)
     // The brief reaches the thread with a reminder to report like a colleague; the Box copy stays as sent.
     const brief = (await (await ctx.threads.activate(child.id)).session.read()).find(event => event.type === 'user/message')
     expect(brief?.type === 'user/message' && typeof brief.payload.content === 'string' ? brief.payload.content : '')
@@ -405,7 +403,7 @@ it('keeps reports quiet while other threads still work, then wakes the coordinat
   }
 })
 
-it('does not wake the coordinator when the user chats inside a finished thread', async () => {
+it('answers the user in a thread in place without waking the coordinator', async () => {
   const root = await workspace()
   const ctx = await mount(root)
   try {
@@ -419,14 +417,19 @@ it('does not wake the coordinator when the user chats inside a finished thread',
       kind: 'user-thread',
       text: 'Why did you pick that?',
     })
-    const answer = await waitFor(
-      async () => (await timeline(ctx)).find(entry => entry.kind === 'complete' && entry.sender.id === child.id),
-      'the thread answer',
+    const reply = await waitFor(
+      async () => (await timeline(ctx)).find(entry => entry.kind === 'agent-reply' && entry.sender.id === child.id),
+      'the answer in the thread',
     )
-    expect(answer.causationId).toBe(question.messageId)
+    expect(reply.placement).toEqual({ kind: 'thread', threadId: child.id })
+    const report = await waitFor(
+      async () => (await timeline(ctx)).find(entry => entry.kind === 'complete' && entry.sender.id === child.id),
+      'the thread report',
+    )
+    expect(report.causationId).toBe(question.messageId)
     await waitFor(
-      async () => (await ctx.box.delivery(answer.messageId, agentAddress(coordinator.id)))?.status === 'acked' ? true : undefined,
-      'the answer to reach the coordinator',
+      async () => (await ctx.box.delivery(report.messageId, agentAddress(coordinator.id)))?.status === 'acked' ? true : undefined,
+      'the report to reach the coordinator',
     )
     await new Promise(resolve => setTimeout(resolve, 100))
     expect((await parent.session.read()).some(event => event.type === 'turn/start')).toBe(false)
@@ -591,7 +594,7 @@ it.each([
   }
 })
 
-it('attaches artifacts published during a turn to that reply', async () => {
+it('attaches artifacts published during a turn to that report', async () => {
   const root = await workspace()
   const ctx = await mount(root)
   try {
@@ -614,8 +617,8 @@ it('attaches artifacts published during a turn to that reply', async () => {
       threadId: child.id,
     })
     const reply = await waitFor(
-      async () => (await timeline(ctx)).find(entry => entry.kind === 'agent-reply' && entry.sender.id === child.id),
-      'the thread reply',
+      async () => (await timeline(ctx)).find(entry => entry.kind === 'complete' && entry.sender.id === child.id),
+      'the thread report',
     )
     expect(reply.refs).toEqual([{ artifactId: hash, hash, size: 12, mediaType: 'text/html' }])
     await new Promise(resolve => setTimeout(resolve, 5))
@@ -625,7 +628,7 @@ it('attaches artifacts published during a turn to that reply', async () => {
     await ctx.box.send({ sender: agentAddress(coordinator.id), recipients: [agentAddress(child.id)],
       placement: { kind: 'thread', threadId: child.id }, kind: 'dispatch', text: 'Revise the report.' })
     const revisedReply = await waitFor(async () => (await timeline(ctx)).find(entry =>
-      entry.kind === 'agent-reply' && entry.sender.id === child.id && entry.messageId !== reply.messageId), 'the revised reply')
+      entry.kind === 'complete' && entry.sender.id === child.id && entry.messageId !== reply.messageId), 'the revised report')
     expect(revisedReply.refs).toEqual([{ artifactId: hash, hash: revisedHash, size: 20, mediaType: 'text/html' }])
   } finally {
     await ctx.fiber.dispose()

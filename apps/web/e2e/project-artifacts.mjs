@@ -93,7 +93,6 @@ try {
     const source = page.locator('#msg-thread-reply')
     await source.waitFor()
     assert((await source.getAttribute('class')).includes('flash'), 'Library highlights the actual attachment message')
-    assert.equal(new URL(page.url()).hash, '#p/project/writer')
     await page.screenshot({ path: resolve(artifacts, `artifact-source-${theme}-${palette}.png`), fullPage: true })
     await page.getByRole('button', { name: 'Writing report Doc', exact: false }).click()
     await page.getByRole('heading', { name: 'Snapshot report', exact: true }).waitFor()

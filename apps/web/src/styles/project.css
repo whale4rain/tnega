@@ -1196,21 +1196,6 @@
   gap: 6px;
 }
 
-.thread-execution {
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-}
-
-.thread-execution > summary {
-  cursor: pointer;
-  color: var(--text-2);
-  font-size: var(--text-sm);
-}
-
-.thread-execution .timeline {
-  margin-top: 12px;
-}
-
 .room-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
