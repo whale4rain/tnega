@@ -13,6 +13,7 @@ import { BrowserView } from './BrowserView'
 import { ChangesView } from './ChangesView'
 import { ContextView } from './ContextView'
 import { FilesView } from './FilesView'
+import { MemoryView } from '../memory/MemoryView'
 import { OverviewView } from './OverviewView'
 import { SubagentView } from './SubagentView'
 import { TerminalView } from './TerminalView'
@@ -40,6 +41,7 @@ const TOOL_META: Record<ToolId, { label: string; hint: string }> = {
   changes: { label: 'Changes', hint: 'What changed since the last commit' },
   terminal: { label: 'Terminal', hint: 'Your shell in this workspace (Ctrl+`)' },
   browser: { label: 'Browser', hint: 'The agent’s browser' },
+  memory: { label: 'Memory', hint: 'What tnega remembers here and about you' },
   context: { label: 'Context', hint: 'What this session’s context is made of' },
 }
 
@@ -104,7 +106,7 @@ export function Workbench({
   if (isTool(active) && !visited.has(active)) setVisited(new Set([...visited, active]))
   // Overview and Context belong to a session; a project screen has its own panels instead. Context has
   // no tab of its own: the meter at the foot of Overview opens it.
-  const tools = (['overview', 'changes', 'files', 'terminal', 'browser'] as const).filter(tool => (tool !== 'browser' || browser) && (tool !== 'overview' || !project) && (tool !== 'terminal' || terminal))
+  const tools = (['overview', 'changes', 'files', 'terminal', 'browser', 'memory'] as const).filter(tool => (tool !== 'browser' || browser) && (tool !== 'overview' || !project) && (tool !== 'terminal' || terminal))
   const keep = (tool: ToolId, view: ReactNode) => (visited.has(tool) || active === tool) && (
     <div className="wb-pane" hidden={active !== tool} key={tool}>{view}</div>
   )
@@ -188,6 +190,7 @@ export function Workbench({
         {keep('files', <FilesView workspace={workspace} focus={state.focus} onPreview={path => onChange(current => openDoc(current, { kind: 'preview', path }))} />)}
         {keep('changes', <ChangesView workspace={workspace} visible={open && active === 'changes'} focus={state.focus} onCount={onChangeCount} onOpenInFiles={path => onChange(current => openTool(current, 'files', path))} onPreview={path => onChange(current => openDoc(current, { kind: 'preview', path }))} />)}
         {terminal && keep('terminal', <TerminalView workspace={workspace} visible={open && active === 'terminal'} />)}
+        {keep('memory', <MemoryView workspace={workspace} visible={open && active === 'memory'} />)}
         {open && active === 'browser' && browser && <div className="wb-pane"><BrowserView width={width} /></div>}
         {active === 'context' && !project && (
           <div className="wb-pane">

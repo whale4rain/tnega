@@ -58,6 +58,20 @@ try {
         await page.getByRole('button', { name: /^Permissions:/ }).click()
         await page.getByRole('option', { name: 'Full access' }).waitFor()
       }],
+      ['memory', '#session-work', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
+        await page.getByRole('tab', { name: 'Memory' }).click()
+        await page.getByText('Read when needed', { exact: false }).waitFor()
+        await page.getByText('Dreaming').first().waitFor()
+      }],
+      ['memory-file', '#session-work', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
+        await page.getByRole('tab', { name: 'Memory' }).click()
+        await page.getByRole('button', { name: 'Open conventions.md, not checked' }).click()
+        await page.getByText('Nobody has confirmed it.').waitFor()
+      }],
       ['thread', '#p/project/writer', async page => page.getByText('Done. The headings are shorter.').first().waitFor()],
       ['projects', '', async page => page.getByRole('heading', { name: 'Projects' }).waitFor(), 'projects'],
     ]

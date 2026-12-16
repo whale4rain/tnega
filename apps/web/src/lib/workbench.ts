@@ -15,9 +15,9 @@
 
 import type { ArtifactFact } from './project-types'
 
-export type ToolId = 'overview' | 'files' | 'changes' | 'terminal' | 'browser' | 'context'
+export type ToolId = 'overview' | 'files' | 'changes' | 'terminal' | 'browser' | 'memory' | 'context'
 
-export const TOOLS: readonly ToolId[] = ['overview', 'files', 'changes', 'terminal', 'browser', 'context']
+export const TOOLS: readonly ToolId[] = ['overview', 'files', 'changes', 'terminal', 'browser', 'memory', 'context']
 
 export type ProjectTabId = 'board' | 'library' | 'routines'
 

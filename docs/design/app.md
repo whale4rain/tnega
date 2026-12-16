@@ -160,6 +160,21 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
   (Code / Docs / Chat) is chosen in the sidebar. Model, Thinking and permissions can change while a
   turn runs and apply from its next step.
 
+## Memory
+
+- **A side-panel tab, Memory**, beside the work tabs. A switch picks the scope: Workspace (this
+  folder, or the project's) or You (every folder). A Project scope joins when the backend has it.
+- **Always loaded** first: MEMORY.md as a filled tile with its first lines and "N / 3,000"
+  characters (rust only when over). Then **Read when needed · N**: one row per file, its path in
+  mono, its "Read when…" line in grey, the date at the right, an `unverified` tag when no person
+  stated it. Five rows, then "Show all". Then **Recent changes**: who (You, Agent, Compaction,
+  Dreaming, or a thread's name), what, when, and Undo on hover.
+- **A file opens in place**, under a crumb back to the list: description, scope, last change,
+  History, Edit. A file nobody confirmed ends in a tinted band, "Nobody has confirmed it.", with
+  Undo and Keep (Keep, like "Mark as checked", vouches for it).
+- **Settings, Memory** lists every file of a scope, makes a new one, and shows the whole history.
+  Undo puts a file back as it was before that change; later changes stay.
+
 ## Still to come
 
-The memory screens follow in their own change, adding their section here.
+Nothing from the 12-14 design. Step 6 deletes Plain and the old pieces.
