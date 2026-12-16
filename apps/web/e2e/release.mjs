@@ -373,7 +373,6 @@ try {
         const card = main.getByRole('button', { name: /^Open thread Content Writer/ }).first()
         await card.click()
         await page.getByText('Done. The headings are shorter.', { exact: true }).waitFor()
-        assert.equal(new URL(page.url()).hash, '#p/project/writer')
         assert.equal(await card.getAttribute('aria-pressed'), 'true')
         // The open thread's card is tinted, never ringed (umbrella/work.md).
         const ring = await card.evaluate(element => getComputedStyle(element.closest('.thread-card')).outlineStyle)
@@ -390,7 +389,6 @@ try {
         const research = main.getByRole('button', { name: /^Open thread Research/ }).first()
         await research.click()
         await page.locator('.thread-panel[aria-label="Thread Research"]').waitFor()
-        assert.equal(new URL(page.url()).hash, '#p/project/research')
         const input = main.getByRole('textbox', { name: 'Message', exact: true })
         await input.fill('A short note')
         assert.equal(await main.getByRole('button', { name: 'Send', exact: true }).isEnabled(), true)

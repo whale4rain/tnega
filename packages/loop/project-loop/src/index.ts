@@ -900,15 +900,16 @@ export class ProjectLoopRuntime {
       if (!isReply(event)) continue
       const messageId = publishedMessageId(this.projectId, agentId, event.id)
       if (await this.box.delivery(messageId, USER_ADDRESS)) continue
-      if (record.parentId === undefined) {
-        // Only the user's own main-room messages count; a notice about a thread
-        // message joins context without making the coordinator speak.
-        spoken ??= new Set((await this.box.timeline())
-          .filter(entry => entry.sender.kind === 'user' && entry.kind === 'user-message')
-          .map(entry => entry.messageId))
-        const said = spoken
-        if (!userTurn(history, event.id, id => said.has(id))) continue
-      }
+      // A turn only the user started is answered in place. Otherwise the final
+      // answer is a report for the parent: what the user should read, the Agent
+      // sends on purpose, briefly (send_project_message). For the coordinator only
+      // main-room messages count; for a thread, the user's messages in it.
+      const userKind = record.parentId === undefined ? 'user-message' : 'user-thread'
+      spoken ??= new Set((await this.box.timeline())
+        .filter(entry => entry.sender.kind === 'user' && entry.kind === userKind)
+        .map(entry => entry.messageId))
+      const said = spoken
+      if (!userTurn(history, event.id, id => said.has(id))) continue
       const refs = await this.turnArtifacts(agentId, history, event)
       await this.box.send({
         sender: { kind: 'agent', id: agentId },
