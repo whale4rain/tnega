@@ -173,6 +173,47 @@ const workContext = { title: workSession.title, model: 'fixture', window: 128_00
   steps: [], turns: [{ turn: 1, start: at - 300_000, end: at - 60_000 }], tools: [], updatedAt: at }
 
 /** Unknown routes are errors, so new app requests require an explicit fixture. */
+/** A task that made a page and revised it: the card in chat opens it as a side-panel tab. */
+export const artifactSession = { id: 'session-artifact', title: 'Compare model costs', workspace, createdAt: at, updatedAt: at,
+  eventCount: 10, agentType: 'coding', permission: 'workspace-write', approvalMode: 'manual' }
+const costPage = (rows, extra = '') => `<!doctype html><html><head><style>
+body{font:15px/1.55 system-ui,sans-serif;color:#2b2a27;background:#fbfaf7;margin:0;padding:28px 36px}
+.k{font-size:11px;letter-spacing:.08em;color:#8a877f;text-transform:uppercase}h1{font:500 26px Georgia,serif;margin:6px 0 10px}
+figure{margin:18px 0;padding:16px 18px;background:#f1efe9;border-radius:10px}figcaption{font-weight:600;font-size:13px;margin-bottom:10px}
+.r{display:grid;grid-template-columns:110px 1fr;align-items:center;gap:10px;font-size:13px;margin:6px 0}.b{height:12px;background:#9b978d;border-radius:2px}
+.b span{font:12px ui-monospace,monospace;margin-left:calc(100% + 8px);white-space:nowrap}h2{font-size:16px;margin:22px 0 6px}
+</style></head><body><div class="k">Report · Dec 16</div><h1>Which model should tnega default to?</h1>
+<p>Six real tasks, three runs each. DeepSeek Flash finishes 17 of 18 at a third of the cost of V4 Pro; V4 Pro is the only one with 18 of 18.</p>
+<figure><figcaption>Cost per finished task</figcaption>${rows.map(([name, cost, width]) => `<div class="r"><span>${name}</span><div class="b" style="width:${width}%"><span>${cost}</span></div></div>`).join('')}</figure>
+<h2>Recommendation</h2><p>Default to Flash; switch to V4 Pro for runs with more than 20 steps${extra}.</p></body></html>`
+export const artifactVersions = [
+  costPage([['V4 Pro', '$1.84', 80], ['Flash', '$0.39', 17], ['GPT-5 mini', '$0.71', 31]]),
+  costPage([['V4 Pro', '$2.19', 80], ['Flash', '$0.42', 15], ['Flash, no think', '$0.28', 10], ['GPT-5 mini', '$0.90', 33]]),
+  costPage([['V4 Pro', '$2.19', 80], ['Flash', '$0.42', 15], ['Flash, no think', '$0.28', 10], ['GPT-5 mini', '$0.90', 33]], ' and for reviews'),
+]
+const ARTIFACT_ID = 'cost-report'
+export const libraryArtifact = { id: ARTIFACT_ID, title: 'Which model should tnega default to?', sessionId: artifactSession.id, createdAt: new Date(at - 500_000).toISOString(), updatedAt: new Date(at - 20_000).toISOString(),
+  versions: [
+    { version: 1, hash: 'h1', size: 900, mediaType: 'text/html', at: new Date(at - 500_000).toISOString(), by: 'agent', note: 'First draft: total cost per model' },
+    { version: 2, hash: 'h2', size: 980, mediaType: 'text/html', at: new Date(at - 300_000).toISOString(), by: 'agent', note: 'Cost per finished task; added Flash, no think' },
+    { version: 3, hash: 'h3', size: 990, mediaType: 'text/html', at: new Date(at - 20_000).toISOString(), by: 'agent', note: 'Added a rule for reviews' },
+  ] }
+const published = (version) => ({ artifact_id: ARTIFACT_ID, title: libraryArtifact.title, version, media_type: 'text/html', size: 900 })
+const artifactEvents = [
+  { id: 'a1', seq: 1, ts: at - 560_000, type: 'turn/start', payload: { turn: 1 } },
+  { id: 'a2', seq: 2, ts: at - 560_000, type: 'user/message', payload: { content: 'Compare the models on our six real tasks and write it up as a page.' } },
+  { id: 'a3', seq: 3, ts: at - 500_000, type: 'assistant/message', payload: { content: '', toolCalls: [{ id: 'p1', name: 'publish_artifact', arguments: { title: libraryArtifact.title, path: 'report.html' } }] } },
+  { id: 'a4', seq: 4, ts: at - 499_000, type: 'tool/result', payload: { toolCallId: 'p1', name: 'publish_artifact', ok: true, output: published(1), durationMs: 20 } },
+  { id: 'a5', seq: 5, ts: at - 498_000, type: 'assistant/message', payload: { content: 'Flash finishes 17 of 18 at a third of the cost, so I recommend it as the default.' } },
+  { id: 'a6', seq: 6, ts: at - 498_000, type: 'turn/end', payload: { turn: 1, finishReason: 'stop' } },
+  { id: 'a7', seq: 7, ts: at - 60_000, type: 'turn/start', payload: { turn: 2 } },
+  { id: 'a8', seq: 8, ts: at - 60_000, type: 'user/message', payload: { content: 'Show cost per finished task instead.' } },
+  { id: 'a9', seq: 9, ts: at - 20_000, type: 'assistant/message', payload: { content: '', toolCalls: [{ id: 'p2', name: 'publish_artifact', arguments: { title: libraryArtifact.title, artifact_id: ARTIFACT_ID, path: 'report.html', note: 'Added a rule for reviews' } }] } },
+  { id: 'a10', seq: 10, ts: at - 19_000, type: 'tool/result', payload: { toolCallId: 'p2', name: 'publish_artifact', ok: true, output: published(3), durationMs: 20 } },
+  { id: 'a11', seq: 11, ts: at - 18_000, type: 'assistant/message', payload: { content: 'Done in v3. I also added a rule for reviews.' } },
+  { id: 'a12', seq: 12, ts: at - 18_000, type: 'turn/end', payload: { turn: 2, finishReason: 'stop' } },
+]
+
 export async function installFixtures(context) {
   const unexpected = []
   const navigation = []
@@ -210,6 +251,17 @@ export async function installFixtures(context) {
       if (path === '/api/sessions/session-review/jobs') return json({ jobs: [] })
       if (path === '/api/sessions/session-review/questions') return json({ questions: [] })
       if (path === '/api/sessions/session-review/coding/commands') return json({ commands: [] })
+      if (path === '/api/sessions/session-artifact') return json({ summary: artifactSession, events: artifactEvents, surface: artifactEvents,
+        context: { tokens: 30_000, limit: 128_000, ratio: 0.23 }, metrics: totals, usage: totals, running: false })
+      if (path === '/api/sessions/session-artifact/jobs') return json({ jobs: [] })
+      if (path === '/api/sessions/session-artifact/questions') return json({ questions: [] })
+      if (path === '/api/sessions/session-artifact/coding/commands') return json({ commands: [] })
+      if (path === '/api/artifacts') return json({ artifacts: [libraryArtifact] })
+      if (path === '/api/artifacts/item') return json(libraryArtifact)
+      if (path === '/api/artifacts/content') {
+        const version = Number(url.searchParams.get('version') ?? 3)
+        return route.fulfill({ contentType: 'text/html', body: artifactVersions[version - 1] ?? artifactVersions[2] })
+      }
       if (path === '/api/memory/history') {
         const file = url.searchParams.get('path')
         return json({ entries: memoryHistory.filter(entry => !file || entry.path === file) })
@@ -228,7 +280,7 @@ export async function installFixtures(context) {
       if (path === '/api/computer/setup') return json({ driver: 'installed', install: { command: '', url: '' } })
       if (path === '/api/workspaces') return json({ workspaces: [workspace] })
       if (path === '/api/servers') return json({ servers: [] })
-      if (path === '/api/sessions') return json({ sessions: [session, workSession, reviewSession] })
+      if (path === '/api/sessions') return json({ sessions: [session, workSession, reviewSession, artifactSession] })
       if (path === '/api/sessions/session-fixture') return json({ summary: session, events: sessionEvents, surface: sessionEvents,
         context: { tokens: 40, limit: 10000, ratio: 0.004 }, metrics: totals, usage: totals, running: false })
       if (path === '/api/sessions/session-fixture/jobs') return json({ jobs: [] })

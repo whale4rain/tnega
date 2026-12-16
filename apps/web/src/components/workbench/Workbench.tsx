@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMediaQuery } from '../../lib/panels'
 import { useSwipeClose } from '../../lib/swipe'
 import { SHEET_QUERY } from '../Menu'
@@ -14,6 +14,7 @@ import { ChangesView } from './ChangesView'
 import { ContextView } from './ContextView'
 import { FilesView } from './FilesView'
 import { PullRequestView } from '../github/PullRequestView'
+import { ArtifactPanel } from '../artifacts/ArtifactPanel'
 import { useOverview } from '../../lib/run-overview'
 import { MemoryView } from '../memory/MemoryView'
 import { OverviewView } from './OverviewView'
@@ -108,6 +109,8 @@ export function Workbench({
     : !terminal && state.active === 'terminal' ? (project ? BOARD_KEY : 'files')
     : state.active
   const projectDocs = project ? state.docs.filter(doc => doc.kind === 'artifact' || doc.kind === 'thread' || doc.kind === 'exchange' || doc.kind === 'settings') : []
+  // An artifact's tab sits right after Changes (docs/design/app.md, "Artifacts").
+  const libraryDocs = state.docs.filter(doc => doc.kind === 'library')
   const otherDocs = state.docs.filter(doc => doc.kind === 'preview' || doc.kind === 'subagent' || doc.kind === 'sidechat')
   const sideChat = state.docs.find(item => item.kind === 'sidechat')
   if (isTool(active) && !visited.has(active)) setVisited(new Set([...visited, active]))
@@ -164,13 +167,15 @@ export function Workbench({
         {tools.map(tool => {
           const meta = TOOL_META[tool]
           return (
-            <ToolTab
-              key={tool}
-              label={meta.label}
-              hint={meta.hint}
-              active={active === tool || (tool === 'overview' && active === 'context')}
-              onSelect={() => onChange(current => select(current, tool))}
-            />
+            <Fragment key={tool}>
+              <ToolTab
+                label={meta.label}
+                hint={meta.hint}
+                active={active === tool || (tool === 'overview' && active === 'context')}
+                onSelect={() => onChange(current => select(current, tool))}
+              />
+              {tool === 'changes' && libraryDocs.map(item => <DocTabButton key={item.key} doc={item} active={active === item.key} onSelect={() => onChange(current => select(current, item.key))} onClose={() => onChange(current => closeDoc(current, item.key, 'changes'))} />)}
+            </Fragment>
           )
         })}
         {otherDocs.length > 0 && <span className="wb-rail-divider" aria-hidden />}
@@ -212,6 +217,11 @@ export function Workbench({
             <SideChatView workspace={workspace} ask={sideChat.ask} current={session} visible={open && active === sideChat.key} />
           </div>
         )}
+        {libraryDocs.map(item => item.kind === 'library' && (
+          <div className="wb-pane" key={item.key} hidden={active !== item.key}>
+            <ArtifactPanel workspace={workspace} id={item.id} visible={open && active === item.key} />
+          </div>
+        ))}
         {doc?.kind === 'preview' && <div className="wb-pane" key={doc.key}><PreviewView workspace={workspace} path={doc.path} /></div>}
         {doc?.kind === 'subagent' && (
           <div className="wb-pane" key={doc.key}>

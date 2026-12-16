@@ -216,6 +216,27 @@ A pull request lives in the task that opened it (boards 21-24). The seam is `pac
 - "Ask tnega to …" puts the request in the composer for the person to send; tnega never merges,
   closes, replies or posts a review by itself.
 
+## Artifacts
+
+Every task can make artifacts with versions (boards 25-28), not only Projects. The seam is
+`packages/artifacts/` (`ctx.library`, the local provider under the folder's state directory, the
+`publish_artifact` tool and `/api/artifacts` routes). Kinds: Page, Doc, Slides, Sheet, PDF, Image,
+Data, Code (`artifactKind()`).
+
+- **Chat card**: one filled card per artifact in a turn: a small drawn tile of its kind (shapes,
+  not icons), the title, a grey "Page · v3 · updated now" and Open. It opens the artifact's tab.
+- **Artifact tab** in the side panel, named after the artifact, right after Changes. Toolbar: the
+  version button "v3 of 3" (a menu with each version, when, and its one-line note, then Compare
+  with previous and Restore), the kind and who updated it in grey, Comment, Export (Download, Copy,
+  Open in browser) and Open full.
+- **Pages run in a sandboxed frame** (scripts, no same-origin); "Open in browser" uses the host's
+  route, which sends a `sandbox` content policy, never a blob URL in the app's origin.
+- **Comment on a part**: Comment turns clicks into numbered markers; each has a raised note ("You
+  on the chart") with Send to tnega and Delete. Send puts the comment in the composer as a context
+  chip ("On “title” (v3), the chart: …"), the request for the next version.
+- **Changes from vN** marks the words a version added with a green tint (`--success-soft`); it
+  reads a page as its words.
+
 ## Still to come
 
 Nothing from the 12-14 and 12-15 boards.

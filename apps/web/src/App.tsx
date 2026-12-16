@@ -681,6 +681,7 @@ export function App() {
             onOpenSettings={() => setDialog('settings')}
             onOpenSubagent={(id, label) => setWorkbench(current => openDoc(current, { kind: 'subagent', id, label }))}
             onOpenFile={path => setWorkbench(current => openDoc(current, { kind: 'preview', path }))}
+            onOpenArtifact={(id, label) => setWorkbench(current => openDoc(current, { kind: 'library', id, label }))}
             onOpenPath={openPath}
             onOpenChange={path => setWorkbench(current => openTool(current, 'changes', path))}
             onOpenPullRequest={() => setWorkbench(current => openTool(current, 'pull'))}

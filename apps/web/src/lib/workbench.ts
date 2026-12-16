@@ -32,6 +32,8 @@ export const BOARD_KEY = projectTabKey('board')
 export type DocTab =
   | { key: string; kind: 'artifact'; artifact: ArtifactFact; label: string }
   | { key: string; kind: 'preview'; path: string }
+  /** An artifact this task made (docs/design/app.md, "Artifacts"); its tab sits after Changes. */
+  | { key: string; kind: 'library'; id: string; label: string }
   | { key: string; kind: 'subagent'; id: string; label: string }
   | { key: string; kind: 'thread'; id: string; label: string }
   | { key: string; kind: 'exchange'; firstId: string; secondId: string; label: string }
@@ -96,6 +98,7 @@ export function toggle(state: WorkbenchState): WorkbenchState {
 export type NewDoc =
   | { kind: 'artifact'; artifact: ArtifactFact; label: string }
   | { kind: 'preview'; path: string }
+  | { kind: 'library'; id: string; label: string }
   | { kind: 'subagent'; id: string; label: string }
   | { kind: 'thread'; id: string; label: string }
   | { kind: 'exchange'; firstId: string; secondId: string; label: string }
@@ -106,6 +109,7 @@ function withKey(doc: NewDoc): DocTab {
   switch (doc.kind) {
     case 'artifact': return { ...doc, key: `artifact:${doc.artifact.data.hash}` }
     case 'preview': return { ...doc, key: `preview:${doc.path}` }
+    case 'library': return { ...doc, key: `library:${doc.id}` }
     case 'subagent': return { ...doc, key: `subagent:${doc.id}` }
     case 'thread': return { ...doc, key: `thread:${doc.id}` }
     case 'exchange': return { ...doc, key: `exchange:${[doc.firstId, doc.secondId].sort().join(':')}` }
@@ -147,7 +151,7 @@ export function openProjectTab(state: WorkbenchState, tab: ProjectTabId): Workbe
  * Board is chosen but stays folded: the room shows first, the Board one tap away.
  */
 export function enterProject(state: WorkbenchState, projectId: string | undefined, previous: string | undefined, sheet = false): WorkbenchState {
-  const docs = state.docs.filter(doc => doc.kind === 'preview' || doc.kind === 'subagent' || doc.kind === 'sidechat')
+  const docs = state.docs.filter(doc => doc.kind === 'preview' || doc.kind === 'library' || doc.kind === 'subagent' || doc.kind === 'sidechat')
   if (!projectId) {
     return { ...state, docs, active: isProjectKey(state.active) ? 'overview' : state.active }
   }
