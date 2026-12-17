@@ -221,7 +221,8 @@ export async function installFixtures(context) {
           : { scope: 'workspace', path: file, text: '', description: 'Read before running tests or preparing a PR', body: memoryConventions, unverified: true })
       }
       // This computer's own tnega: everything a local host offers.
-      if (path === '/api/info') return json({ name: 'tnega', protocol: 1, features: { folderPicker: true, folderList: false, terminal: true, browser: true, signIn: false } })
+      if (path === '/api/info') return json({ name: 'tnega', protocol: 1, features: { folderPicker: true, folderList: false, terminal: true, browser: true, signIn: false, speech: true, voice: true } })
+      if (path === '/api/speech') return json({ provider: 'deepseek', label: 'DeepSeek', ready: true, limits: { maxSeconds: 120, maxBytes: 8388608, formats: ['audio/wav', 'audio/ogg'], voices: ['stella', 'tide'] } })
       // Local host without accounts, and nothing missing to install: hints stay out of the walk.
       if (path === '/api/auth/session') return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'Not found' }) })
       if (path === '/api/sandbox/setup') return json({ mxc: 'unsupported', install: { command: '', url: '' } })

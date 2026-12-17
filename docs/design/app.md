@@ -164,6 +164,15 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
 - **Permissions** are four bare words, no descriptions: Ask first (read only, you answer),
   Edit in folder (writes in the folder, you answer), Auto review (writes in the folder, the
   reviewer answers), Full access (no sandbox). Then "Hosts and secrets…" opens Settings.
+- **Dictation** is a microphone before Send, shown when the host offers speech. Click to record;
+  while it records, a level meter, the time, Cancel and Done take its place (Escape cancels).
+  Done puts the words into the draft at the caret; nothing is sent by itself and the audio is not
+  kept. A refusal (no key, no microphone) is one grey line beside the microphone.
+- **Voice mode** is the waveform button beside the microphone. It opens a quiet sunken band on top
+  of the same composer shell (like an approval, but never rust): the live level or the speaking
+  bars at the left, what you said in grey, what tnega says in ink, then Mute and End. A pulsing grey
+  dot replaces the bars while tnega thinks or its agent works. Escape ends it. Real work the talker
+  hands off appears in the chat as your own message.
 - **There is no Mode.** Auto / Plan / Goal and their backend are gone; the kind of work
   (Code / Docs / Chat) is chosen in the sidebar. Model, Thinking and permissions can change while a
   turn runs and apply from its next step.

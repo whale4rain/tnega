@@ -6852,3 +6852,52 @@ input[type="checkbox"].switch::after {
   box-shadow: var(--shadow-sm-hover);
 }
 
+
+/* Dictation (app.md, "Composer"): the microphone sits before Send; while it records, a level meter,
+   the time, Cancel and Done take its place. */
+.voice-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.voice-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 20px;
+}
+
+.voice-meter > span {
+  width: 3px;
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--text-2);
+  transform-origin: center;
+  transition: transform var(--duration-fast) linear;
+}
+
+.voice-meter.is-idle > span {
+  background: var(--text-3);
+}
+
+.voice-clock {
+  min-width: 4.5em;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+.voice-note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-meter > span { transition: none; }
+}
