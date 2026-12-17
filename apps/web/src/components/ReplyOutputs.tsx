@@ -4,6 +4,7 @@ import { LinkContext } from '../lib/links'
 import { officeKind } from '../lib/office'
 import { formatBytes } from '../lib/project-model'
 import { formatAction, initialValues, isInteractive, parseAction, type A2uiComponent, type A2uiSurface, type A2uiValue, type ReplyItem, type SentFile } from '../lib/reply'
+import { ArtifactCard } from './artifacts/ArtifactCard'
 import { FileExt } from './FileExt'
 import { useFileMenu } from './FileMenu'
 import { ImageViewer } from './ImageStrip'
@@ -13,9 +14,11 @@ import { ImageViewer } from './ImageStrip'
  * sent show inline, other files as cards that open in the Workbench, and an
  * agent-rendered interface (A2UI) as a small form under the answer.
  */
-export function ReplyOutputs({ items, onOpen, answerable, answer, onAction }: {
+export function ReplyOutputs({ items, onOpen, onOpenArtifact, answerable, answer, onAction }: {
   items: readonly ReplyItem[]
   onOpen?: ((path: string) => void) | undefined
+  /** Open an artifact the turn made as its own side-panel tab. */
+  onOpenArtifact?: ((id: string, title: string) => void) | undefined
   /** The newest turn, idle: its form still waits for the person. */
   answerable: boolean
   /** The user message that answered a form in this turn, if one did. */
@@ -24,9 +27,13 @@ export function ReplyOutputs({ items, onOpen, answerable, answer, onAction }: {
 }) {
   return (
     <div className="reply-outputs">
-      {items.map(item => item.kind === 'files'
+      {items.map((item, index) => item.kind === 'files'
         ? <SentFiles key={item.id} files={item.files} onOpen={onOpen} />
-        : <UiSurface key={item.id} id={item.id} surface={item.surface} answerable={answerable} answer={answer} onAction={onAction} />)}
+        : item.kind === 'artifact'
+          // One card per artifact: a turn that revised it twice shows its last version.
+          ? !items.slice(index + 1).some(later => later.kind === 'artifact' && later.artifact.id === item.artifact.id)
+            && <ArtifactCard key={item.id} artifact={item.artifact} onOpen={onOpenArtifact} />
+          : <UiSurface key={item.id} id={item.id} surface={item.surface} answerable={answerable} answer={answer} onAction={onAction} />)}
     </div>
   )
 }

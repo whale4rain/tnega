@@ -77,6 +77,7 @@ export function Conversation({
   onConfigSaved,
   onOpenSubagent,
   onOpenFile,
+  onOpenArtifact,
   onOpenPath,
   onOpenChange,
   onOpenPullRequest,
@@ -104,6 +105,8 @@ export function Conversation({
   onConfigSaved?: (config: ConfigSnapshot) => void
   onOpenSubagent: (id: string, label: string) => void
   onOpenFile: (path: string) => void
+  /** Open an artifact the agent published as a side-panel tab (docs/design/app.md, "Artifacts"). */
+  onOpenArtifact?: (id: string, title: string) => void
   /** Open a workspace file a reply links to in the Workbench's Files view. */
   onOpenPath?: (path: string) => void
   /** Show one changed file in the Workbench's Changes view. */
@@ -928,9 +931,9 @@ export function Conversation({
   // The Timeline and each of its turns are memoized: props that keep their
   // identity across renders let a streamed frame re-render only the live turn,
   // instead of every message (and its markdown) in a long session.
-  const actionsRef = useRef({ resend, fork, onOpenSubagent, onOpenFile, onOpenChange, send })
+  const actionsRef = useRef({ resend, fork, onOpenSubagent, onOpenFile, onOpenArtifact, onOpenChange, send })
   useLayoutEffect(() => {
-    actionsRef.current = { resend, fork, onOpenSubagent, onOpenFile, onOpenChange, send }
+    actionsRef.current = { resend, fork, onOpenSubagent, onOpenFile, onOpenArtifact, onOpenChange, send }
   })
   const canOpenChange = Boolean(onOpenChange)
   const timelineActions = useMemo<TimelineActions>(() => ({
@@ -939,6 +942,7 @@ export function Conversation({
     onFork: messageId => void actionsRef.current.fork(messageId),
     onOpenSubagent: (id, label) => actionsRef.current.onOpenSubagent(id, label),
     onOpenFile: path => actionsRef.current.onOpenFile(path),
+    onOpenArtifact: (id, title) => actionsRef.current.onOpenArtifact?.(id, title),
     onUiAction: text => void actionsRef.current.send(text),
     ...(canOpenChange ? { onOpenChange: (path: string) => actionsRef.current.onOpenChange?.(path) } : {}),
   }), [canOpenChange])

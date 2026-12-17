@@ -75,6 +75,26 @@ try {
         await page.getByRole('button', { name: 'Add comment' }).click()
         await page.getByRole('radio', { name: 'Request changes' }).click()
       }],
+      ['artifact', '#session-artifact', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        await page.getByRole('button', { name: /^Open Which model should tnega default to\?, Page · v3/ }).click()
+        await page.frameLocator('.art-frame').getByText('Cost per finished task').waitFor()
+      }],
+      ['artifact-comment', '#session-artifact', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        await page.getByRole('button', { name: /^Open Which model should tnega default to\?, Page · v3/ }).click()
+        await page.frameLocator('.art-frame').getByText('Cost per finished task').waitFor()
+        await page.getByRole('button', { name: 'Comment' }).click()
+        await page.frameLocator('.art-frame').locator('figure').click({ position: { x: 6, y: 6 } })
+        await page.getByRole('textbox', { name: /^Comment 1 on the chart/ }).fill('Add how long each model took, next to the cost.')
+      }],
+      ['artifact-versions', '#session-artifact', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        await page.getByRole('button', { name: /^Open Which model should tnega default to\?, Page · v3/ }).click()
+        await page.frameLocator('.art-frame').getByText('Cost per finished task').waitFor()
+        await page.getByRole('button', { name: 'Version 3 of 3' }).click()
+        await page.getByRole('menuitem', { name: /Compare with previous/ }).waitFor()
+      }],
       ['home-pulls', '', async page => page.getByRole('region', { name: 'Pull requests' }).waitFor()],
       ['memory', '#session-work', async page => {
         await page.locator('.agent-body').first().waitFor()

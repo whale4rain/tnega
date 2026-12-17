@@ -48,6 +48,8 @@ export interface TimelineActions {
   onFork?: (messageId: string) => void
   onOpenSubagent?: (id: string, label: string) => void
   onOpenFile?: (path: string) => void
+  /** Open an artifact the agent published as a side-panel tab. */
+  onOpenArtifact?: (id: string, title: string) => void
   /** Show a file this turn changed in the Workbench diff. */
   onOpenChange?: (path: string) => void
   /** Send what a person did on an agent-rendered form, as their next message. */
@@ -444,7 +446,7 @@ const AgentTurn = memo(function AgentTurn({
             )}
           </div>
         )}
-        {replies.length > 0 && <ReplyOutputs items={replies} onOpen={actions.onOpenFile} answerable={answerable} answer={answer} onAction={actions.onUiAction} />}
+        {replies.length > 0 && <ReplyOutputs items={replies} onOpen={actions.onOpenFile} onOpenArtifact={actions.onOpenArtifact} answerable={answerable} answer={answer} onAction={actions.onUiAction} />}
         {files.length > 0 && <OfficeFiles files={files} onOpen={actions.onOpenFile} />}
         {thinking && <ThinkingLine hasContent={entry.blocks.length > 0} />}
         {!live && (text || entry.forkId) && (

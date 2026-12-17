@@ -10,6 +10,16 @@ export { formatAction, initialValues, isInteractive, parseAction, type A2uiActio
 
 export const SEND_FILE_TOOL = 'send_file'
 export const UI_TOOL = 'show_ui'
+/** A task's `publish_artifact` (a Project's own tool of that name answers with text and is not a reply item). */
+export const ARTIFACT_TOOL = 'publish_artifact'
+
+/** One artifact version a turn published, as its chat card shows it. */
+export interface PublishedArtifact {
+  id: string
+  title: string
+  version: number
+  mediaType: string
+}
 
 export interface SentFile {
   path: string
@@ -21,6 +31,17 @@ export interface SentFile {
 export type ReplyItem =
   | { kind: 'files'; id: string; files: SentFile[] }
   | { kind: 'ui'; id: string; surface: A2uiSurface }
+  | { kind: 'artifact'; id: string; artifact: PublishedArtifact }
+
+function publishedArtifact(output: unknown): PublishedArtifact | undefined {
+  if (!output || typeof output !== 'object') return undefined
+  const id: unknown = Reflect.get(output, 'artifact_id')
+  const title: unknown = Reflect.get(output, 'title')
+  const version: unknown = Reflect.get(output, 'version')
+  const mediaType: unknown = Reflect.get(output, 'media_type')
+  if (typeof id !== 'string' || typeof title !== 'string' || typeof version !== 'number') return undefined
+  return { id, title, version, mediaType: typeof mediaType === 'string' ? mediaType : 'text/plain' }
+}
 
 function sentFiles(output: unknown): SentFile[] {
   if (!output || typeof output !== 'object' || !('sent' in output) || !Array.isArray(output.sent)) return []
@@ -38,6 +59,10 @@ export function replyItem(tool: ToolView): ReplyItem | undefined {
   if (tool.name === SEND_FILE_TOOL) {
     const files = sentFiles(tool.output)
     return files.length ? { kind: 'files', id: tool.callId, files } : undefined
+  }
+  if (tool.name === ARTIFACT_TOOL) {
+    const artifact = publishedArtifact(tool.output)
+    return artifact ? { kind: 'artifact', id: tool.callId, artifact } : undefined
   }
   if (tool.name === UI_TOOL) {
     try {

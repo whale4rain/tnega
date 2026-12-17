@@ -364,6 +364,59 @@ importers:
         specifier: workspace:*
         version: link:../core
 
+  packages/artifacts/library:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+
+  packages/artifacts/library-local:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/library':
+        specifier: workspace:*
+        version: link:../library
+
+  packages/artifacts/library-routes:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/library':
+        specifier: workspace:*
+        version: link:../library
+      '@tnega/web-kit':
+        specifier: workspace:*
+        version: link:../../web-kit
+    devDependencies:
+      '@tnega/library-local':
+        specifier: workspace:*
+        version: link:../library-local
+
+  packages/artifacts/tool-artifact:
+    dependencies:
+      '@tnega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@tnega/fs':
+        specifier: workspace:*
+        version: link:../../fs/fs
+      '@tnega/library':
+        specifier: workspace:*
+        version: link:../library
+      '@tnega/tools':
+        specifier: workspace:*
+        version: link:../../tools
+    devDependencies:
+      '@tnega/fs-local':
+        specifier: workspace:*
+        version: link:../../fs/fs-local
+      '@tnega/library-local':
+        specifier: workspace:*
+        version: link:../library-local
+
   packages/auth-chatgpt:
     dependencies:
       '@tnega/core':
@@ -1271,6 +1324,12 @@ importers:
       '@tnega/jobs':
         specifier: workspace:*
         version: link:../jobs/jobs
+      '@tnega/library-local':
+        specifier: workspace:*
+        version: link:../artifacts/library-local
+      '@tnega/library-routes':
+        specifier: workspace:*
+        version: link:../artifacts/library-routes
       '@tnega/llm':
         specifier: workspace:*
         version: link:../llm
@@ -2433,6 +2492,9 @@ importers:
       '@tnega/gateway-routing':
         specifier: workspace:*
         version: link:../gateway/routing
+      '@tnega/home':
+        specifier: workspace:*
+        version: link:../home
       '@tnega/jobs-local':
         specifier: workspace:*
         version: link:../jobs/jobs-local
@@ -2442,6 +2504,9 @@ importers:
       '@tnega/leases-pg':
         specifier: workspace:*
         version: link:../control/leases-pg
+      '@tnega/library-local':
+        specifier: workspace:*
+        version: link:../artifacts/library-local
       '@tnega/loop-guard':
         specifier: workspace:*
         version: link:../loop/loop-guard
@@ -2529,6 +2594,9 @@ importers:
       '@tnega/spill-local':
         specifier: workspace:*
         version: link:../spill/spill-local
+      '@tnega/tool-artifact':
+        specifier: workspace:*
+        version: link:../artifacts/tool-artifact
       '@tnega/tool-browser':
         specifier: workspace:*
         version: link:../browser/tool-browser

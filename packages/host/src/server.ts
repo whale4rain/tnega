@@ -24,11 +24,13 @@ import { memoryLocal } from '@tnega/memory-local'
 import { memoryRoutes } from '@tnega/memory-routes'
 import { githubPulls } from '@tnega/pulls-github'
 import { pullsRoutes } from '@tnega/pulls-routes'
+import { libraryLocal } from '@tnega/library-local'
+import { libraryRoutes } from '@tnega/library-routes'
 import { speechDeepSeek } from '@tnega/speech-deepseek'
 import { speechRoutes } from '@tnega/speech-routes'
 import { voiceTalkRoutes } from '@tnega/voice-talk'
 import { execFile } from 'node:child_process'
-import { defaultWorkspace } from '@tnega/home'
+import { defaultWorkspace, workspaceStateDir } from '@tnega/home'
 import { dedupe } from '@tnega/web-kit'
 import { adapterFromConfig, browserWorkerRoute, compactionAdapter, deepSeekToolKey, resolveSessionLlm } from './support.js'
 import { chatgptRoutes } from '@tnega/auth-chatgpt'
@@ -527,6 +529,14 @@ export async function startWebServer(
     openMemory: (workspace: string, req: IncomingMessage) => {
       const principal = web.attributes(req).principal
       return openMemory(workspace, memberMemory && principal?.role === 'member' ? memberMemory.forLogin(principal.login) : undefined)
+    },
+  })
+  // A task's artifacts and their versions: the same folder the agent's publish_artifact writes.
+  await root.plugin(libraryRoutes, {
+    openLibrary: async (workspace: string) => {
+      const scope = new Context()
+      await scope.plugin(libraryLocal, { root: join(workspaceStateDir(workspace), 'artifacts') })
+      return { library: scope.library, dispose: () => scope.fiber.dispose() }
     },
   })
   // Pull requests for the side panel and Home. On a server only the member's own saved key is used;

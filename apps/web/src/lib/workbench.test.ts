@@ -104,3 +104,9 @@ describe('temporary chat tab', () => {
     expect(closeDoc(first, SIDE_CHAT_KEY).docs).toEqual([])
   })
 })
+
+it('opens an artifact once, as its own tab', () => {
+  const opened = openDoc(openDoc(INITIAL_WORKBENCH, { kind: 'library', id: 'a1', label: 'Cost report' }), { kind: 'library', id: 'a1', label: 'Cost report v2' })
+  expect(opened.docs.filter(doc => doc.kind === 'library')).toEqual([{ kind: 'library', id: 'a1', label: 'Cost report v2', key: 'library:a1' }])
+  expect(opened.active).toBe('library:a1')
+})

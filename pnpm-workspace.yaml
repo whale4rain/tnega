@@ -19,6 +19,7 @@ packages:
   - packages/accounts/*
   - packages/memory/*
   - packages/github/*
+  - packages/artifacts/*
   - packages/subagent/*
   - packages/jobs/*
   - packages/project/*
