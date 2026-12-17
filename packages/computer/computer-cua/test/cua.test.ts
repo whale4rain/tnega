@@ -51,7 +51,7 @@ async function driverFile(): Promise<string> {
 
 async function mount(
   answer: (name: string, args: Record<string, unknown>) => DriverResult,
-  config: { observe?: 'auto' | 'off'; delivery?: 'background' | 'foreground' } = {},
+  config: { observe?: 'auto' | 'off'; delivery?: 'background' | 'foreground'; agentCursor?: boolean } = {},
 ) {
   const driver = fakeDriver(answer)
   const ctx = new Context()
@@ -342,6 +342,36 @@ describe('computer-cua', () => {
     const read = driver.calls.find(([name, args]) => name === 'get_window_state' && args.tree_format === 'both')
     // The same size cap as a screenshot, so marks drawn from these boxes land on the screenshot.
     expect(read?.[1]).toMatchObject({ pid: 10, window_id: 1, include_screenshot: true, max_image_dimension: 1024 })
+  })
+
+  it('takes a window\'s origin off the driver\'s screen-absolute frames', async () => {
+    const { computer } = await mount(name => {
+      if (name === 'list_windows') return ok(WINDOWS)
+      return ok({
+        snapshot_id: 's00000002',
+        tree_markdown: '- [0] Button "Save" [actions=[invoke]]\n',
+        total_element_count: 1,
+        returned_element_count: 1,
+        truncated: false,
+        // A Mac window just under the menu bar, captured at 2x: 1200x800 px for 600x400 points.
+        window_bounds: { x: 100, y: 38, width: 600, height: 400 },
+        screenshot_width: 1200,
+        screenshot_height: 800,
+        elements: [{ element_index: 0, frame: { x: 150, y: 88, w: 60, h: 20 } }],
+      })
+    })
+    const tree = await computer.tree(1, { frames: true })
+    // 50, 50 points into the window, at 2x.
+    expect(tree.markdown).toContain('[0] Button "Save" [actions=[invoke]] @100,100 120x40')
+  })
+
+  it('hides the driver\'s own cursor when the caller draws its own', async () => {
+    const { driver, computer } = await mount(name => (name === 'list_windows' ? ok(WINDOWS) : ok({})), { agentCursor: false })
+    await computer.windows()
+    expect(driver.calls[0]).toEqual(['set_agent_cursor_enabled', { enabled: false }])
+    const { driver: plain, computer: other } = await mount(name => (name === 'list_windows' ? ok(WINDOWS) : ok({})))
+    await other.windows()
+    expect(plain.calls.some(([name]) => name === 'set_agent_cursor_enabled')).toBe(false)
   })
 
   it('leaves the read cheap when the caller does not want boxes', async () => {
