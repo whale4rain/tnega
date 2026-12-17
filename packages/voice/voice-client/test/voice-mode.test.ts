@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pcmToFloat, resample, takeClauses, TurnDetector } from './voice-mode'
+import { pcmToFloat, resample, takeClauses, TurnDetector } from '../src/voice-mode.js'
 
 describe('turn detection', () => {
   const feed = (detector: TurnDetector, level: number, blocks: number) => {

@@ -5,7 +5,7 @@ import { imageFromFile, imageSrc, MAX_IMAGES_PER_MESSAGE } from '../lib/attachme
 import { COMPOSER_INSERT, type ComposerContext, type ComposerInsert } from '../lib/browser-live'
 import { applyCompletion, detectTrigger, rankCommands, type CommandSpec, type Trigger } from '../lib/completion'
 import { errorText } from '../lib/hooks'
-import { insertDictation } from '../lib/dictation'
+import { insertDictation } from '@tnega/voice-client'
 import { continueList, indentList, markdownTokens, type InputEdit } from '../lib/markdown-input'
 import type { ImageAttachment } from '../lib/types'
 import { Menu } from './Menu'

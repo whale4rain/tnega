@@ -3,7 +3,7 @@
  * person starts and stops talking, and a player for the talker's speech that
  * stops the moment the person talks over it.
  */
-import { SPEECH_RATE } from './dictation'
+import { SPEECH_RATE } from './dictation.js'
 
 /** How the listener decides speech from silence. */
 export interface TurnDetection {

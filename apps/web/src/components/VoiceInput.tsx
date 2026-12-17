@@ -1,7 +1,7 @@
 import { Mic } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, SpeechRequestError, transcribe } from '../lib/api'
-import { joinTranscripts, Recording, RecordingError, type RecordingFailure } from '../lib/dictation'
+import { joinTranscripts, Recording, RecordingError, type RecordingFailure } from '@tnega/voice-client'
 import type { SpeechFailureCode } from '../lib/types'
 
 type State =

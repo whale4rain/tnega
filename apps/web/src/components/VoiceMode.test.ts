@@ -10,8 +10,8 @@ const audio = vi.hoisted(() => ({
   silenced: 0,
 }))
 
-vi.mock('../lib/voice-mode', async importOriginal => {
-  const original = await importOriginal<typeof import('../lib/voice-mode')>()
+vi.mock('@tnega/voice-client', async importOriginal => {
+  const original = await importOriginal<typeof import('@tnega/voice-client')>()
   class Listener {
     muted = false
     guarded = false
