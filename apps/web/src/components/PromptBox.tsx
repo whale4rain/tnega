@@ -5,6 +5,7 @@ import { imageFromFile, imageSrc, MAX_IMAGES_PER_MESSAGE } from '../lib/attachme
 import { COMPOSER_INSERT, type ComposerContext, type ComposerInsert } from '../lib/browser-live'
 import { applyCompletion, detectTrigger, rankCommands, type CommandSpec, type Trigger } from '../lib/completion'
 import { errorText } from '../lib/hooks'
+import { insertDictation } from '../lib/dictation'
 import { continueList, indentList, markdownTokens, type InputEdit } from '../lib/markdown-input'
 import type { ImageAttachment } from '../lib/types'
 import { Menu } from './Menu'
@@ -78,6 +79,7 @@ export function PromptBox({
   acceptImages = false,
   imageNotice,
   attachFile,
+  voice,
 }: {
   commands?: readonly CommandSpec[]
   /** Suggestions for the first argument of `command` (with its slash). */
@@ -121,6 +123,11 @@ export function PromptBox({
    * it only images are accepted.
    */
   attachFile?: ((file: File) => Promise<string>) | undefined
+  /**
+   * The microphone before Send (dictation): given a function that puts text
+   * into the draft at the caret.
+   */
+  voice?: ((insert: (text: string) => void) => ReactNode) | undefined
 }) {
   const [text, setText] = useState('')
   const [images, setImages] = useState<ImageAttachment[]>([])
@@ -138,6 +145,24 @@ export function PromptBox({
   const input = useRef<HTMLTextAreaElement>(null)
   const highlight = useRef<HTMLDivElement>(null)
   const menu = useRef<HTMLDivElement>(null)
+  /** Dictated words go in at the caret, as if typed there. */
+  const insertSpoken = useCallback((spoken: string) => {
+    const el = input.current
+    const at = el ? el.selectionStart : undefined
+    let caretAfter = 0
+    setText(current => {
+      const next = insertDictation(current, at ?? current.length, spoken)
+      caretAfter = next.caret
+      return next.text
+    })
+    requestAnimationFrame(() => {
+      const field = input.current
+      if (!field) return
+      field.focus()
+      field.setSelectionRange(caretAfter, caretAfter)
+      setCaret(caretAfter)
+    })
+  }, [])
   const pendingCaret = useRef<number | undefined>(undefined)
   const showStop = running && Boolean(onStop)
   // One round button: stop while the agent works and the box is empty, send once you type.
@@ -545,6 +570,7 @@ export function PromptBox({
   const actions = (
           <div className="composer-trail" onClick={event => event.stopPropagation()}>
             {toolbar}
+            {voice?.(insertSpoken)}
             {!inline && running && allowWhileRunning && onInterruptSubmit && (
               <button
                 type="button"

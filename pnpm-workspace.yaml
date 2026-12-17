@@ -29,6 +29,7 @@ packages:
   - packages/questions/*
   - packages/web/*
   - packages/reply/*
+  - packages/voice/*
   - apps/*
 
 onlyBuiltDependencies:

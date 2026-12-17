@@ -413,3 +413,105 @@ button.files-card-open:hover {
 .menu-segment:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }
 /* On a phone sheet every row is thumb-sized, the Thinking words too. */
 .menu-popover.is-sheet .menu-segment { min-height: 44px; }
+
+/* --- Voice mode: a quiet band on top of the composer's own shell (docs/plans/voice.md) ---------- */
+
+.composer-stack:has(> .voice-band) {
+  border-radius: var(--radius-composer);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-composer);
+}
+
+.composer-stack:has(> .voice-band) .composer-box,
+.composer-stack:has(> .voice-band) .composer-box:focus-within {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  box-shadow: none;
+}
+
+.voice-band {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: 14px 12px 12px 16px;
+  border-radius: var(--radius-composer) var(--radius-composer) 0 0;
+  background: var(--surface-sunken);
+}
+
+.voice-band-signal {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+}
+
+.voice-orb {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 22px;
+}
+
+.voice-orb > span {
+  width: 3px;
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--text);
+  transition: transform var(--duration-fast) linear;
+}
+
+.voice-orb.is-speaking > span {
+  animation: voice-speak 0.9s ease-in-out infinite;
+}
+
+.voice-orb.is-speaking > span:nth-child(2n) { animation-delay: -0.3s; }
+.voice-orb.is-speaking > span:nth-child(3n) { animation-delay: -0.6s; }
+
+.voice-orb.is-muted > span {
+  background: var(--text-3);
+}
+
+@keyframes voice-speak {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1); }
+}
+
+.voice-captions {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  max-height: 9.5em;
+  overflow-y: auto;
+}
+
+.voice-captions p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.voice-heard {
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+
+.voice-said {
+  color: var(--text);
+  font-size: var(--text-md);
+}
+
+.voice-band-actions {
+  display: flex;
+  gap: var(--space-1);
+  flex: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-orb > span { transition: none; }
+  .voice-orb.is-speaking > span { animation: none; }
+}
+
+.voice-captions .voice-note {
+  white-space: normal;
+}
