@@ -44,6 +44,8 @@ export type ComputerAction =
   | ComputerStep
   /** Invoke a native menu item by its labels, e.g. `['File', 'Save As...']`. */
   | { op: 'menu'; windowId: number; path: string[] }
+  /** Bring a window to the front and leave it there, e.g. after starting its app. Not input to it. */
+  | { op: 'focus'; windowId: number }
   /**
    * Run steps in one window in order, stopping at the first that fails.
    * `computer/pre-action` judges every step before any runs.
@@ -169,6 +171,12 @@ export interface ComputerTree {
   snapshotId: string
   /** Indented rows as the driver renders them. */
   markdown: string
+  /**
+   * With `frames`: the size of the screenshot the row boxes are in. It is not
+   * the window's size in points (Retina captures at 2x, big windows are scaled
+   * down), so a caller placing boxes on the screen scales by this.
+   */
+  frame?: { width: number; height: number }
   /** Elements in the whole window, and how many this read returned. */
   total: number
   returned: number

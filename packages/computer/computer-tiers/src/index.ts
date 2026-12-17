@@ -49,7 +49,8 @@ export function tierOf(app: string | readonly string[], config: ComputerTiersCon
 
 /** Why a tier refuses an action, or `undefined` when it allows it. */
 export function refusal(action: ComputerAction, app: string, tier: ComputerTier): string | undefined {
-  if (tier === 'full') return undefined
+  // Bringing a window forward is not input to it.
+  if (tier === 'full' || action.op === 'focus') return undefined
   if (tier === 'click' && CLICK_OPS.has(action.op)) return undefined
   const allowed = tier === 'look' ? 'only look at it (screenshots and reading)' : 'only click, scroll, hover and use menus in it, not type, press keys or drag'
   return `${app} is set to "${tier}" in Settings: you may ${allowed}. Do not try another way around this; ask the user if the task needs more.`

@@ -219,6 +219,7 @@ describe('parseComputerAction', () => {
       { op: 'drag', windowId: 7, from: { x: 1, y: 1 }, to: { x: 9, y: 9 } },
       { op: 'hover', windowId: 7, x: 4, y: 4 },
       { op: 'menu', windowId: 7, path: ['File', 'Save'] },
+      { op: 'focus', windowId: 7 },
       { op: 'steps', windowId: 7, steps: [{ op: 'key', windowId: 7, keys: ['enter'] }] },
       { op: 'launch', app: 'notepad', id: 'np', urls: ['https://example.com/'] },
       { op: 'clipboard-read' },

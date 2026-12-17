@@ -12,7 +12,7 @@ import {
   type ComputerWindow,
 } from '@tnega/computer'
 
-import { appKey, computerTiers, tierOf, type ComputerTiersConfig } from '../src/index.js'
+import { appKey, computerTiers, refusal, tierOf, type ComputerTiersConfig } from '../src/index.js'
 
 const WINDOWS: ComputerWindow[] = [
   { id: 1, pid: 10, app: 'chrome.exe', title: 'Bank', bounds: { x: 0, y: 0, width: 800, height: 600 }, onScreen: true },
@@ -165,5 +165,12 @@ describe('computer tiers', () => {
     const computer = await setup({ fallback: 'look' })
     await computer.act({ op: 'clipboard-write', text: 'x' })
     expect(computer.performed).toHaveLength(1)
+  })
+})
+
+describe('focus', () => {
+  it('brings a window forward in every tier: it is not input to the app', () => {
+    expect(refusal({ op: 'focus', windowId: 1 }, 'Notepad', 'look')).toBeUndefined()
+    expect(refusal({ op: 'key', windowId: 1, keys: ['enter'] }, 'Notepad', 'look')).toMatch(/only look/)
   })
 })

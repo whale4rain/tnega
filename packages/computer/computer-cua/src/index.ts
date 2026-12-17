@@ -37,6 +37,14 @@ export interface Config {
    * (`off`) when the caller looks at the window itself anyway.
    */
   observe?: 'auto' | 'off'
+  /**
+   * How input reaches a window: `background` (the default) posts it without
+   * raising the window, and retries in front only when the driver refuses;
+   * `foreground` brings the window forward for every input, for a caller that
+   * works on the person's screen in front of them, where background keys
+   * (Return in a web field, for one) can be dropped without a refusal.
+   */
+  delivery?: 'background' | 'foreground'
   /** Replace how the driver is started, for tests. */
   connect?: DriverConnector
 }
@@ -166,7 +174,7 @@ function aimsAtElement(action: ComputerAction): boolean {
 /** Whether the driver needs a screenshot of the window first: it refuses pixel input on a window it never captured. */
 function needsCapture(action: ComputerAction): boolean {
   if (action.op === 'steps') return action.steps.some(needsCapture)
-  if (action.op === 'menu' || action.op === 'launch' || action.op === 'clipboard-read' || action.op === 'clipboard-write') return false
+  if (action.op === 'menu' || action.op === 'focus' || action.op === 'launch' || action.op === 'clipboard-read' || action.op === 'clipboard-write') return false
   return !aimsAtElement(action)
 }
 
@@ -392,6 +400,7 @@ export class CuaComputer extends ComputerService {
       app: window.app,
       title: typeof s.window_title === 'string' ? s.window_title : window.title,
       snapshotId: s.snapshot_id,
+      ...(wantFrames && framedWidth && framedHeight ? { frame: { width: framedWidth, height: framedHeight } } : {}),
       markdown: wantFrames
         ? withFrames(typeof s.tree_markdown === 'string' ? s.tree_markdown : result.text, s, window)
         : typeof s.tree_markdown === 'string' ? s.tree_markdown : result.text,
@@ -446,6 +455,12 @@ export class CuaComputer extends ComputerService {
     switch (action.op) {
       case 'launch':
         return this.launch(action, options)
+      case 'focus': {
+        const window = await this.target(action.windowId, options)
+        const result = await this.call('bring_to_front', { pid: window.pid, window_id: window.id }, options)
+        if (result.isError) throw failure(result, `bringing window ${window.id} to the front`)
+        return { note: result.text || `Brought ${window.app} to the front`, windowId: window.id }
+      }
       case 'clipboard-read': {
         const result = await this.call('clipboard_read', { include_text: true }, options)
         if (result.isError) throw failure(result, 'reading the clipboard')
@@ -470,7 +485,9 @@ export class CuaComputer extends ComputerService {
     const shot = this._captured.get(window.id)
     const frame = shot ? { bounds: window.bounds, ...shot } : undefined
     if (action.op === 'steps') return this.steps(action.steps, window, frame, options)
-    const { tool, args } = driverCall(action, window.pid, frame)
+    const call = driverCall(action, window.pid, frame)
+    const tool = call.tool
+    const args = this._config.delivery === 'foreground' ? { ...call.args, delivery_mode: 'foreground' } : call.args
     let result = await this.call(tool, args, options)
     // Only a refusal means nothing was delivered. An unconfirmed result may
     // already have landed, and resending it is how one keystroke becomes two.
@@ -559,7 +576,11 @@ export class CuaComputer extends ComputerService {
    * batch, since earlier steps already happened.
    */
   private async steps(steps: ComputerStep[], window: ComputerWindow, frame: HoverFrame | undefined, options: ComputerCallOptions): Promise<ComputerActionResult> {
-    const calls = steps.map(step => driverCall(step, window.pid, frame))
+    const foreground = this._config.delivery === 'foreground'
+    const calls = steps.map(step => {
+      const call = driverCall(step, window.pid, frame)
+      return foreground ? { tool: call.tool, args: { ...call.args, delivery_mode: 'foreground' } } : call
+    })
     const result = await this.call('run_steps', { pid: window.pid, window_id: window.id, foreground_fallback: true, steps: calls }, options)
     const rows = Array.isArray(result.structured.steps) ? result.structured.steps : []
     if (result.isError && !rows.length) throw failure(result, `steps in window ${window.id}`)

@@ -99,6 +99,7 @@ export function assertAction(action: ComputerAction): void {
       return
     }
     case 'drag':
+    case 'focus':
     case 'launch':
     case 'clipboard-read':
       return
@@ -182,6 +183,7 @@ export function parseComputerAction(value: unknown): ComputerAction | undefined 
   const windowId = value.windowId
   if (typeof windowId !== 'number' || !Number.isInteger(windowId)) return undefined
   switch (value.op) {
+    case 'focus': return { op: 'focus', windowId }
     case 'menu': {
       const path = value.path
       if (!Array.isArray(path)) return undefined

@@ -51,7 +51,7 @@ async function driverFile(): Promise<string> {
 
 async function mount(
   answer: (name: string, args: Record<string, unknown>) => DriverResult,
-  config: { observe?: 'auto' | 'off' } = {},
+  config: { observe?: 'auto' | 'off'; delivery?: 'background' | 'foreground' } = {},
 ) {
   const driver = fakeDriver(answer)
   const ctx = new Context()
@@ -121,6 +121,28 @@ describe('computer-cua elements', () => {
 })
 
 describe('computer-cua actions', () => {
+  it('brings a window to the front and leaves it there', async () => {
+    const { driver, computer } = await mount(name => name === 'list_windows' ? ok(WINDOWS) : ok({}, { text: 'Activated xterm' }))
+    const result = await computer.act({ op: 'focus', windowId: 2 })
+    expect(result).toEqual({ note: 'Activated xterm', windowId: 2 })
+    expect(driver.calls.filter(([name]) => name !== 'list_windows')).toEqual([['bring_to_front', { pid: 20, window_id: 2 }]])
+  })
+
+  it('sends every input in front when the caller works on the screen in front of the person', async () => {
+    const { driver, computer } = await mount(name => name === 'list_windows' ? ok(WINDOWS) : ok({ effect: 'confirmed' }), { delivery: 'foreground' })
+    await computer.act({ op: 'key', windowId: 1, keys: ['enter'], element: 's1:2' })
+    await computer.act({ op: 'steps', windowId: 1, steps: [
+      { op: 'click', windowId: 1, element: 's1:2' },
+      { op: 'key', windowId: 1, keys: ['enter'], element: 's1:2' },
+    ] })
+    const sent = driver.calls.filter(([name]) => name !== 'list_windows')
+    expect(sent[0]).toEqual(['press_key', { pid: 10, window_id: 1, element_token: 's1:2', key: 'enter', delivery_mode: 'foreground' }])
+    expect(sent[1]?.[1].steps).toEqual([
+      { tool: 'click', args: { pid: 10, window_id: 1, element_token: 's1:2', delivery_mode: 'foreground' } },
+      { tool: 'press_key', args: { pid: 10, window_id: 1, element_token: 's1:2', key: 'enter', delivery_mode: 'foreground' } },
+    ])
+  })
+
   it('hovers with the real pointer at the desktop point of a screenshot pixel, with the window in front', async () => {
     const { driver, computer } = await mount(name => {
       if (name === 'list_windows') return ok(WINDOWS)
@@ -311,6 +333,8 @@ describe('computer-cua', () => {
       })
     })
     const tree = await computer.tree(1, { frames: true })
+    // The boxes' own frame, which is not the window's size in points.
+    expect(tree.frame).toEqual({ width: 640, height: 400 })
     // Window 1280x800, screenshot 640x400: the driver's window-pixel frames halve.
     expect(tree.markdown).toContain('[0] Button "One" [actions=[invoke]] @50,100 20x10')
     expect(tree.markdown).toContain('[1] Button "Two" [actions=[invoke]] @150,200 40x20')
