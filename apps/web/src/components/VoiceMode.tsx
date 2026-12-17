@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { SpeechRequestError, speak, streamVoiceTurn, transcribe } from '../lib/api'
-import { encodeWav } from '../lib/dictation'
-import { Listener, pcmToFloat, Player, takeClauses } from '../lib/voice-mode'
+import { encodeWav, Listener, pcmToFloat, Player, takeClauses } from '@tnega/voice-client'
 import { SPEECH_NOTES } from './VoiceInput'
 
 /** What voice mode is doing; shown as the meter and captions, never as a status word. */

@@ -27,5 +27,6 @@
     "vitest.full.config.ts",
     "vitest.host.config.ts",
     "vitest.layers.ts"
-  ]
+  ],
+  "exclude": ["packages/voice/voice-client/**"]
 }

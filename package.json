@@ -356,7 +356,7 @@
     "test:host": "node scripts/test.mjs --host",
     "test:package": "pnpm build && vitest run --config vitest.host.config.ts test/publish.test.ts",
     "test:watch": "vitest",
-    "typecheck": "tsc -p tsconfig.json && tsc -p apps/web/tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p apps/web/tsconfig.json && tsc -p packages/voice/voice-client/tsconfig.json",
     "lint": "eslint . --max-warnings 0",
     "prepublishOnly": "pnpm test:package"
   },

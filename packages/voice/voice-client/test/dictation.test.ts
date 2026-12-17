@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { encodeWav, insertDictation, joinTranscripts, splitAtPauses } from './dictation'
+import { encodeWav, insertDictation, joinTranscripts, splitAtPauses } from '../src/dictation.js'
 
 describe('dictation audio', () => {
   it('encodes 16 kHz mono PCM16 WAV with a consistent header', () => {

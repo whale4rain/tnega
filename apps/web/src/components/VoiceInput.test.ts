@@ -11,8 +11,8 @@ const recorder = vi.hoisted(() => ({
   pieces: 1,
 }))
 
-vi.mock('../lib/dictation', async importOriginal => {
-  const original = await importOriginal<typeof import('../lib/dictation')>()
+vi.mock('@tnega/voice-client', async importOriginal => {
+  const original = await importOriginal<typeof import('@tnega/voice-client')>()
   class Recording {
     readonly startedAt = Date.now()
     async start(): Promise<void> { recorder.started++ }

@@ -39,7 +39,7 @@ Chained naively a spoken reply starts about 3.8 s after the person stops.
 
 Built as `packages/voice/voice-talk` (`POST /api/voice/turn`, SSE `voice/delta`, `voice/handoff`,
 `voice/done`), `POST /api/speech/speak` on the speech seam, and `apps/web` `VoiceMode` +
-`lib/voice-mode.ts` (energy turn detector with an adaptive noise floor, 700 ms end of turn, 300 ms
+`@tnega/voice-client` (`packages/voice/voice-client`) (energy turn detector with an adaptive noise floor, 700 ms end of turn, 300 ms
 pre-roll; AudioWorklet capture; sentence-by-sentence synthesis that starts while the talker still
 writes; barge-in raises the threshold while tnega speaks and stops playback on speech).
 A quick probe of the talker prompt on `deepseek-flash` with thinking off: chat answered in
