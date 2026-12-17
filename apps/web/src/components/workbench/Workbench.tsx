@@ -74,6 +74,7 @@ export function Workbench({
   titleSlot,
   sessionId,
   session,
+  onOpenArtifactFull,
 }: {
   /** False while folded away: the panel keeps its content but shows nothing and takes no focus. */
   open?: boolean
@@ -95,6 +96,8 @@ export function Workbench({
   sessionId?: string | undefined
   /** The open session with its title, offered to the temporary chat. */
   session?: SideSession | undefined
+  /** Fill the main area with an artifact (its tab's Open full). */
+  onOpenArtifactFull?: ((id: string) => void) | undefined
 }) {
   const [visited, setVisited] = useState<ReadonlySet<ToolId>>(() => new Set(isTool(state.active) ? [state.active] : []))
   // Outside a project its tabs do not exist; show the first tool instead.
@@ -219,7 +222,7 @@ export function Workbench({
         )}
         {libraryDocs.map(item => item.kind === 'library' && (
           <div className="wb-pane" key={item.key} hidden={active !== item.key}>
-            <ArtifactPanel workspace={workspace} id={item.id} visible={open && active === item.key} />
+            <ArtifactPanel workspace={workspace} id={item.id} visible={open && active === item.key} {...(onOpenArtifactFull ? { onOpenFull: () => onOpenArtifactFull(item.id) } : {})} />
           </div>
         ))}
         {doc?.kind === 'preview' && <div className="wb-pane" key={doc.key}><PreviewView workspace={workspace} path={doc.path} /></div>}

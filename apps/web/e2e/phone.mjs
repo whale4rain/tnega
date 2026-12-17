@@ -232,6 +232,24 @@ try {
       await page.locator('.agent-body').first().waitFor()
     })
 
+    await check(`${theme}: an artifact opens full screen with its version, Comment, Share and Ask for a change`, async () => {
+      await page.goto(`${origin}/#session-artifact`)
+      await page.locator('.agent-body').first().waitFor()
+      await page.getByRole('button', { name: /^Open Which model should tnega default to\?, Page · v3/ }).tap()
+      await page.frameLocator('.art-frame').getByText('Cost per finished task').waitFor()
+      await onScreen(page.getByRole('button', { name: 'Version 3 of 3' }), 'version button')
+      for (const name of ['Comment', 'Share', 'Ask for a change']) {
+        const box = await onScreen(page.getByRole('button', { name, exact: true }), name)
+        assert(box.height >= 44, `${name} is thumb-sized: ${box.height}`)
+      }
+      await noOverflow(page)
+      await page.screenshot({ path: resolve(artifacts, `artifact-${theme}.png`) })
+      await page.getByRole('button', { name: 'Back' }).tap()
+      await page.locator('.agent-body').first().waitFor()
+      await page.goto(`${origin}/#session-fixture`)
+      await page.locator('.agent-body').first().waitFor()
+    })
+
     await check(`${theme}: with the keyboard up the composer sits right above it and the header stays`, async () => {
       // iOS keeps the page's height and pans it; lib/viewport.ts turns that into --app-height and
       // --vv-top. Set them as Safari would report a 330 px keyboard after panning by 120.

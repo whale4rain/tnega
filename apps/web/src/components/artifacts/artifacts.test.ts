@@ -7,7 +7,9 @@ import { addedWords, libraryApi, type LibraryArtifact } from '../../lib/library-
 import { LinkContext } from '../../lib/links'
 import { ReplyOutputs } from '../ReplyOutputs'
 import { artifactFileName, describePart, plainText } from './ArtifactBody'
+import { ArtifactFull, changeContext } from './ArtifactFull'
 import { ArtifactPanel, commentRequest } from './ArtifactPanel'
+import { ArtifactsPage } from './ArtifactsPage'
 
 afterEach(() => {
   cleanup()
@@ -74,4 +76,32 @@ it('reads a page as its words, and names the part a person pointed at', () => {
 it('words a comment as a request for the next version', () => {
   expect(commentRequest('Cost report', 3, { part: 'the chart', text: ' Add time taken. ' })).toBe('On “Cost report” (v3), the chart: Add time taken.')
   expect(artifactFileName('Cost: report?', 'text/html')).toBe('Cost report.html')
+})
+
+it('lists every folder’s artifacts newest first and filters them by kind', async () => {
+  const page = { ...stored(1), id: 'p', title: 'Cost page', updatedAt: '2026-12-16T10:00:00Z', versions: stored(1).versions.map(v => ({ ...v, mediaType: 'text/html' })) }
+  const doc = { ...stored(1), id: 'd', title: 'Release notes', updatedAt: '2026-12-16T11:00:00Z' }
+  vi.spyOn(libraryApi, 'list').mockImplementation(async workspace => ({ artifacts: workspace === '/a' ? [page] : [doc] }))
+  const onOpen = vi.fn()
+  render(createElement(ArtifactsPage, { workspaces: ['/a', '/b'], folderName: (path: string) => path.slice(1), sidebarOpen: true, onToggleSidebar: () => undefined, onOpen }))
+  const tiles = await screen.findAllByRole('button', { name: /, (Page|Doc) · / })
+  expect(tiles.map(tile => tile.getAttribute('aria-label')?.split(',')[0])).toEqual(['Release notes', 'Cost page'])
+  fireEvent.click(screen.getByRole('radio', { name: 'Pages' }))
+  expect(screen.getAllByRole('button', { name: /, Page · / })).toHaveLength(1)
+  expect(screen.queryByRole('button', { name: /^Release notes/ })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /^Cost page/ }))
+  expect(onOpen).toHaveBeenCalledWith('/a', 'p', 'Cost page')
+})
+
+it('sends a change asked in the full view to the task that made it', async () => {
+  vi.spyOn(libraryApi, 'item').mockResolvedValue({ ...stored(3), sessionId: 's1' })
+  vi.spyOn(libraryApi, 'text').mockResolvedValue('# Cost report')
+  const onAsk = vi.fn()
+  render(createElement(ArtifactFull, { workspace: '/w', id: 'a1', taskTitle: () => 'Compare model costs', sidebarOpen: true, onToggleSidebar: () => undefined, onBack: () => undefined, onAsk }))
+  const input = await screen.findByRole('textbox', { name: 'Ask for a change to this doc' })
+  expect(screen.getByRole('radio', { name: 'Changes from v2' })).toBeTruthy()
+  fireEvent.change(input, { target: { value: 'Add a chart' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  expect(onAsk).toHaveBeenCalledWith({ artifactId: 'a1', title: 'Cost report', version: 3, sessionId: 's1', text: 'Add a chart' })
+  expect(changeContext({ artifactId: 'a1', title: 'Cost report', version: 3 })).toMatch(/artifact_id a1, now v3/)
 })

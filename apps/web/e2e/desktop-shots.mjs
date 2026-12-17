@@ -95,6 +95,14 @@ try {
         await page.getByRole('button', { name: 'Version 3 of 3' }).click()
         await page.getByRole('menuitem', { name: /Compare with previous/ }).waitFor()
       }],
+      ['artifact-full', '#session-artifact', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        await page.getByRole('button', { name: /^Open Which model should tnega default to\?, Page · v3/ }).click()
+        await page.getByRole('button', { name: 'Open full' }).click()
+        await page.getByRole('radio', { name: 'Changes from v2' }).click()
+        await page.locator('.art-added').first().waitFor()
+      }],
+      ['artifacts-page', '#artifacts', async page => page.locator('.art-tile').first().waitFor()],
       ['home-pulls', '', async page => page.getByRole('region', { name: 'Pull requests' }).waitFor()],
       ['memory', '#session-work', async page => {
         await page.locator('.agent-body').first().waitFor()
