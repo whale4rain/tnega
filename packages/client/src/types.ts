@@ -775,6 +775,10 @@ export interface HostFeatures {
   browser?: boolean
   /** People sign in to this host: it is a tnega server. */
   signIn?: boolean
+  /** Dictation: speech to text for the composer (`/api/speech`). */
+  speech?: boolean
+  /** Voice mode: a spoken conversation (`/api/voice/turn`, `/api/speech/speak`). */
+  voice?: boolean
 }
 
 /** What a host is and what it offers this client (`GET /api/info`). */
@@ -792,4 +796,24 @@ export interface FolderListing {
   /** The folder above; absent at the top of the file system. */
   parent?: string
   folders: Array<{ name: string; path: string }>
+}
+
+/** Why speech recognition refused or failed (`@tnega/speech`'s `SpeechFailureCode`). */
+export type SpeechFailureCode = 'no-key' | 'bad-key' | 'no-balance' | 'busy' | 'too-long' | 'bad-audio' | 'unavailable'
+
+/** `GET /api/speech`: the recognizer, whether it can run now, and what one recording may be. */
+export interface SpeechStatus {
+  provider: string
+  label: string
+  ready: boolean
+  reason?: SpeechFailureCode
+  limits: { maxSeconds: number; maxBytes: number; formats: string[] }
+  /** Voices it speaks with, the default first; empty when it only listens. */
+  voices?: string[]
+}
+
+/** `POST /api/speech/transcribe`. */
+export interface SpeechTranscript {
+  text: string
+  durationMs?: number
 }

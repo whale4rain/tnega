@@ -26,10 +26,13 @@ import { githubPulls } from '@tnega/pulls-github'
 import { pullsRoutes } from '@tnega/pulls-routes'
 import { libraryLocal } from '@tnega/library-local'
 import { libraryRoutes } from '@tnega/library-routes'
+import { speechDeepSeek } from '@tnega/speech-deepseek'
+import { speechRoutes } from '@tnega/speech-routes'
+import { voiceTalkRoutes } from '@tnega/voice-talk'
 import { execFile } from 'node:child_process'
 import { defaultWorkspace, workspaceStateDir } from '@tnega/home'
 import { dedupe } from '@tnega/web-kit'
-import { adapterFromConfig, compactionAdapter, resolveSessionLlm } from './support.js'
+import { adapterFromConfig, browserWorkerRoute, compactionAdapter, deepSeekToolKey, resolveSessionLlm } from './support.js'
 import { chatgptRoutes } from '@tnega/auth-chatgpt'
 import { usageRoutes } from '@tnega/usage'
 import { contextInsightsRoutes } from '@tnega/context-insights'
@@ -465,6 +468,19 @@ export async function startWebServer(
       const { effective, apiKey } = resolveSessionLlm(await readSystemConfig(configFile), model ?? summary?.model, model ? undefined : summary?.reasoningEffort)
       if (!apiKey && effective.auth !== 'chatgpt') throw new HttpError(400, 'API key is not configured')
       return adapterFromConfig(effective, apiKey ?? '')
+    },
+  })
+  // Dictation: the composer's microphone. DeepSeek recognises speech with the chat API's key, read
+  // on every call so a key saved in Settings works at once.
+  await root.plugin(speechDeepSeek, { apiKey: async () => deepSeekToolKey(await readSystemConfig(configFile)) })
+  await root.plugin(speechRoutes)
+  // Voice mode's talker: Flash with thinking off when the default route is DeepSeek's, for a quick first word.
+  // Real work goes to the session's own agent as an ordinary message.
+  await root.plugin(voiceTalkRoutes, {
+    resolveAdapter: async () => {
+      const { effective, apiKey } = resolveSessionLlm(await readSystemConfig(configFile), undefined, undefined)
+      if (!apiKey && effective.auth !== 'chatgpt') throw new HttpError(400, 'API key is not configured')
+      return adapterFromConfig(browserWorkerRoute(effective), apiKey ?? '')
     },
   })
   await root.plugin(workspacePromptRoutes)
