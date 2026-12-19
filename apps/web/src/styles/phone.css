@@ -214,6 +214,16 @@ label,
     max-width: 30vw;
   }
 
+  /* Keep Cancel and Done reachable inside the phone composer bar. */
+  .voice-strip {
+    gap: var(--space-1);
+    padding-left: 8px;
+  }
+
+  .voice-meter > span:nth-child(n+9) {
+    display: none;
+  }
+
   .user-bubble {
     max-width: 88%;
   }

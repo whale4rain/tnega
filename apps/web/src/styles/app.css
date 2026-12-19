@@ -6860,6 +6860,9 @@ input[type="checkbox"].switch::after {
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+  padding: 2px 2px 2px 10px;
+  border-radius: var(--radius-full);
+  background: var(--surface-sunken);
 }
 
 .voice-meter {
@@ -6872,6 +6875,7 @@ input[type="checkbox"].switch::after {
 .voice-meter > span {
   width: 3px;
   height: 100%;
+  min-height: 3px;
   border-radius: var(--radius-full);
   background: var(--text-2);
   transform-origin: center;
@@ -6880,10 +6884,22 @@ input[type="checkbox"].switch::after {
 
 .voice-meter.is-idle > span {
   background: var(--text-3);
+  animation: voice-pulse 1.2s ease-in-out infinite;
+}
+
+.voice-button.is-starting {
+  animation: voice-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes voice-pulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
 }
 
 .voice-clock {
   min-width: 4.5em;
+  white-space: nowrap;
+  text-align: right;
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
@@ -6900,4 +6916,6 @@ input[type="checkbox"].switch::after {
 
 @media (prefers-reduced-motion: reduce) {
   .voice-meter > span { transition: none; }
+  .voice-meter.is-idle > span,
+  .voice-button.is-starting { animation: none; }
 }

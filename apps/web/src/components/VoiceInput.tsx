@@ -182,10 +182,10 @@ export function VoiceInput({ workspace, onText, disabled = false }: {
   const starting = state.kind === 'starting'
   return (
     <>
-      {state.kind === 'idle' && state.note && <span className="voice-note" role="status">{state.note}</span>}
+      {state.kind === 'idle' && state.note && <span className="voice-note" role="status" title={state.note}>{state.note}</span>}
       <button
         type="button"
-        className="composer-attach voice-button"
+        className={`composer-attach voice-button${starting ? ' is-starting' : ''}`}
         aria-label="Dictate"
         title="Dictate"
         aria-busy={starting || undefined}

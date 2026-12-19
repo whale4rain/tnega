@@ -111,7 +111,9 @@ it('says what to do when there is no key, before touching the microphone', async
   speech.status.mockResolvedValue({ ...ready, ready: false, reason: 'no-key' })
   const view = render(createElement(VoiceInput, { workspace: '/w', onText: vi.fn() }))
   fireEvent.click(view.getByRole('button', { name: 'Dictate' }))
-  expect((await view.findByRole('status')).textContent).toMatch(/needs a DeepSeek API key/)
+  const note = await view.findByRole('status')
+  expect(note.textContent).toMatch(/needs a DeepSeek API key/)
+  expect(note.getAttribute('title')).toBe(note.textContent)
   expect(recorder.started).toBe(0)
 })
 
