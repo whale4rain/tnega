@@ -45,6 +45,12 @@ export interface Config {
    * (Return in a web field, for one) can be dropped without a refusal.
    */
   delivery?: 'background' | 'foreground'
+  /**
+   * `false` hides the driver's own agent cursor when it starts, for a caller
+   * that draws its own on the screen: two pointers that disagree confuse the
+   * person. Left out, the driver's default stays.
+   */
+  agentCursor?: boolean
   /** Replace how the driver is started, for tests. */
   connect?: DriverConnector
 }
@@ -117,16 +123,20 @@ function routeOf(result: DriverResult): 'accessibility' | 'synthetic_events' | u
 /**
  * Append each row's box, in the pixels an action takes, after its label.
  *
- * The driver reports element frames in window pixels; an action's x and y are
- * pixels of the window's screenshot. The two differ by the capture's own scale,
- * which the read only knows when it brought an image, so this is only reachable
- * with `frames: true`.
+ * The driver reports element frames screen-absolute (points on macOS, pixels
+ * elsewhere); an action's x and y are pixels of the window's screenshot. So a
+ * frame moves by the window's origin, then scales by the capture's own scale,
+ * which the read only knows when it brought an image: this is only reachable
+ * with `frames: true`. Left out, the origin would push every box right and
+ * down by where the window sits (the menu bar's height, at least, on a Mac).
  */
 function withFrames(markdown: string, structured: Record<string, unknown>, window: ComputerWindow): string {
   const elements = Array.isArray(structured.elements) ? structured.elements : []
   const bounds = isRecord(structured.window_bounds) ? structured.window_bounds : undefined
   const width = num(bounds?.width) || window.bounds.width
   const height = num(bounds?.height) || window.bounds.height
+  const originX = typeof bounds?.x === 'number' ? bounds.x : window.bounds.x
+  const originY = typeof bounds?.y === 'number' ? bounds.y : window.bounds.y
   const shotWidth = num(structured.screenshot_width)
   const shotHeight = num(structured.screenshot_height)
   if (!width || !height || !shotWidth || !shotHeight) return markdown
@@ -145,7 +155,7 @@ function withFrames(markdown: string, structured: Record<string, unknown>, windo
     const box = tagged?.[1] !== undefined ? boxes.get(Number(tagged[1])) : undefined
     if (!box) return line
     const round = (value: number): number => Math.round(value)
-    return `${line} @${round(box.x * sx)},${round(box.y * sy)} ${round(box.w * sx)}x${round(box.h * sy)}`
+    return `${line} @${round((box.x - originX) * sx)},${round((box.y - originY) * sy)} ${round(box.w * sx)}x${round(box.h * sy)}`
   }).join('\n')
 }
 
@@ -293,11 +303,18 @@ export class CuaComputer extends ComputerService {
     this._connection ??= (async () => {
       const path = await findDriver(this._config.driverPath)
       if (!path) throw new ComputerError('COMPUTER_UNAVAILABLE', `cua-driver is not installed. ${DRIVER_INSTALL_HINT}`)
+      let connection: DriverConnection
       try {
-        return await (this._config.connect ?? connectDriver)(path)
+        connection = await (this._config.connect ?? connectDriver)(path)
       } catch (error) {
         throw new ComputerError('COMPUTER_UNAVAILABLE', `cua-driver did not start: ${error instanceof Error ? error.message : String(error)}`)
       }
+      if (this._config.agentCursor === false) {
+        // An older driver without the tool still works; it only keeps its cursor.
+        const hidden = await connection.call('set_agent_cursor_enabled', { enabled: false }).catch(() => undefined)
+        if (!hidden || hidden.isError) this.ctx.logger('computer').warn('cua-driver kept its own cursor: set_agent_cursor_enabled was refused')
+      }
+      return connection
     })()
     const pending = this._connection
     // A failed start is not cached: installing the driver mid-session works on the next call.
