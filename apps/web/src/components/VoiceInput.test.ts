@@ -9,6 +9,7 @@ const recorder = vi.hoisted(() => ({
   released: 0,
   finishedWith: [] as number[],
   pieces: 1,
+  finishDelay: undefined as Promise<void> | undefined,
 }))
 
 vi.mock('@tnega/voice-client', async importOriginal => {
@@ -19,6 +20,7 @@ vi.mock('@tnega/voice-client', async importOriginal => {
     level(): number { return 0.5 }
     async finish(maxSeconds: number): Promise<Blob[]> {
       recorder.finishedWith.push(maxSeconds)
+      if (recorder.finishDelay) await recorder.finishDelay
       return Array.from({ length: recorder.pieces }, () => new Blob(['RIFF'], { type: 'audio/wav' }))
     }
     async release(): Promise<void> { recorder.released++ }
@@ -46,6 +48,7 @@ beforeEach(() => {
   recorder.released = 0
   recorder.finishedWith = []
   recorder.pieces = 1
+  recorder.finishDelay = undefined
   speech.status.mockReset().mockResolvedValue(ready)
   speech.transcribe.mockReset().mockResolvedValue({ text: 'Check the build.' })
 })
@@ -66,12 +69,42 @@ it('records, and Done puts the words into the draft without sending', async () =
 
 it('sends a long recording piece by piece and joins the text', async () => {
   recorder.pieces = 2
-  speech.transcribe.mockResolvedValueOnce({ text: 'First part' }).mockResolvedValueOnce({ text: 'and the rest.' })
+  let releaseFirst!: () => void
+  speech.transcribe
+    .mockImplementationOnce(() => new Promise(resolve => { releaseFirst = () => resolve({ text: 'First part' }) }))
+    .mockResolvedValueOnce({ text: 'and the rest.' })
   const onText = vi.fn()
   const view = render(createElement(VoiceInput, { workspace: '/w', onText }))
   fireEvent.click(view.getByRole('button', { name: 'Dictate' }))
   fireEvent.click(await view.findByRole('button', { name: 'Done dictating' }))
+  await waitFor(() => expect(view.getByRole('status').textContent).toContain('Transcribing 1/2'))
+  act(() => releaseFirst())
   await waitFor(() => expect(onText).toHaveBeenCalledWith('First part and the rest.'))
+})
+
+it('cancels on Escape while starting before touching the microphone', async () => {
+  let resolveStatus!: (value: typeof ready) => void
+  speech.status.mockImplementationOnce(() => new Promise(resolve => { resolveStatus = resolve }))
+  const view = render(createElement(VoiceInput, { workspace: '/w', onText: vi.fn() }))
+  fireEvent.click(view.getByRole('button', { name: 'Dictate' }))
+  expect(view.getByRole('button', { name: 'Dictate' }).getAttribute('aria-busy')).toBe('true')
+  act(() => { fireEvent.keyDown(window, { key: 'Escape' }) })
+  expect(view.getByRole('button', { name: 'Dictate' }).getAttribute('aria-busy')).toBeNull()
+  act(() => resolveStatus(ready))
+  await Promise.resolve()
+  expect(recorder.started).toBe(0)
+})
+
+it('does not transcribe if cancelled while finishing the recording', async () => {
+  let finishNow!: () => void
+  recorder.finishDelay = new Promise(resolve => { finishNow = resolve })
+  const view = render(createElement(VoiceInput, { workspace: '/w', onText: vi.fn() }))
+  fireEvent.click(view.getByRole('button', { name: 'Dictate' }))
+  fireEvent.click(await view.findByRole('button', { name: 'Done dictating' }))
+  fireEvent.click(view.getByRole('button', { name: 'Cancel' }))
+  act(() => finishNow())
+  await Promise.resolve()
+  expect(speech.transcribe).not.toHaveBeenCalled()
 })
 
 it('says what to do when there is no key, before touching the microphone', async () => {

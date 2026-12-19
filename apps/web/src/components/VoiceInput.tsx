@@ -8,7 +8,7 @@ type State =
   | { kind: 'idle'; note?: string }
   | { kind: 'starting' }
   | { kind: 'recording' }
-  | { kind: 'transcribing' }
+  | { kind: 'transcribing'; progress?: { done: number; total: number } }
 
 const CAPTURE_NOTES: Record<RecordingFailure, string> = {
   unavailable: 'This browser can’t record here.',
@@ -94,7 +94,7 @@ export function VoiceInput({ workspace, onText, disabled = false }: {
   }, [state.kind])
 
   useEffect(() => {
-    if (state.kind !== 'recording' && state.kind !== 'transcribing') return
+    if (state.kind !== 'starting' && state.kind !== 'recording' && state.kind !== 'transcribing') return
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault()
@@ -111,6 +111,7 @@ export function VoiceInput({ workspace, onText, disabled = false }: {
     work.current = controller
     try {
       const status = await api.speechStatus(workspace, controller.signal)
+      if (controller.signal.aborted) return
       if (!status.ready) {
         reset(SPEECH_NOTES[status.reason ?? 'unavailable'])
         return
@@ -135,9 +136,16 @@ export function VoiceInput({ workspace, onText, disabled = false }: {
     setState({ kind: 'transcribing' })
     try {
       const pieces = await current.finish(maxSeconds.current)
+      if (controller.signal.aborted) return
       const texts: string[] = []
       // One at a time: the recognizer limits how many recordings are in flight.
-      for (const piece of pieces) texts.push((await transcribe(workspace, piece, controller.signal)).text)
+      for (const [index, piece] of pieces.entries()) {
+        if (controller.signal.aborted) return
+        if (pieces.length > 1) {
+          setState({ kind: 'transcribing', progress: { done: index + 1, total: pieces.length } })
+        }
+        texts.push((await transcribe(workspace, piece, controller.signal)).text)
+      }
       if (controller.signal.aborted) return
       const text = joinTranscripts(texts)
       recording.current = undefined
@@ -155,19 +163,23 @@ export function VoiceInput({ workspace, onText, disabled = false }: {
 
   if (state.kind === 'recording' || state.kind === 'transcribing') {
     const transcribing = state.kind === 'transcribing'
+    const label = transcribing
+      ? (state.progress ? `Transcribing ${state.progress.done}/${state.progress.total}` : 'Transcribing')
+      : undefined
     return (
       <div className="voice-strip" role="group" aria-label="Dictation" onClick={event => event.stopPropagation()}>
         <span className={`voice-meter${transcribing ? ' is-idle' : ''}`} aria-hidden>
           {levels.map((level, index) => <span key={index} style={{ transform: `scaleY(${Math.max(0.12, level)})` }} />)}
         </span>
         <span className="voice-clock" role="status">
-          {transcribing ? <>Transcribing<span className="status-dots" aria-hidden /></> : clock(elapsed)}
+          {label ? <>{label}<span className="status-dots" aria-hidden /></> : clock(elapsed)}
         </span>
         <button type="button" className="button ghost small" onClick={() => reset()}>Cancel</button>
-        <button type="button" className="button primary small" onClick={() => void finish()} disabled={transcribing} aria-label="Done dictating">Done</button>
+        <button type="button" className="button primary small" onClick={() => void finish()} disabled={transcribing} aria-busy={transcribing || undefined} aria-label="Done dictating">Done</button>
       </div>
     )
   }
+  const starting = state.kind === 'starting'
   return (
     <>
       {state.kind === 'idle' && state.note && <span className="voice-note" role="status">{state.note}</span>}
@@ -176,7 +188,8 @@ export function VoiceInput({ workspace, onText, disabled = false }: {
         className="composer-attach voice-button"
         aria-label="Dictate"
         title="Dictate"
-        disabled={disabled || state.kind === 'starting'}
+        aria-busy={starting || undefined}
+        disabled={disabled || starting}
         onClick={event => {
           event.stopPropagation()
           void start()
