@@ -4,12 +4,12 @@
  * where the eyes look. Nothing else.
  *
  * Every agent id maps to a stable avatar; the main agent (a session's own
- * agent, or a Project coordinator) is the sliced brand cloud in ink — the
- * weather falls on it. Sub-agents keep random shapes and colours
+ * agent, or a Project coordinator) is the soft brand cloud in ink (paper in
+ * dark mode). Sub-agents keep random shapes and colours
  * so they tell apart. Users can reroll an avatar; the choice is a salt in localStorage.
  */
 
-/** `brand` is the main agent's sliced cloud alone; sub-agents pick from `SHAPES`. */
+/** `brand` is the main agent's soft cloud alone; sub-agents pick from `SHAPES`. */
 export type Shape = 'circle' | 'rounded' | 'tilted' | 'gumdrop' | 'cloud' | 'drop' | 'brand'
 export type EyeStyle = 'pill' | 'dot'
 
@@ -43,15 +43,13 @@ export const COLORS: readonly string[] = [
 export const ACCENT = 'accent'
 
 /**
- * The Tnega brand cloud, in the 64×64 viewBox (x: 7..57, y: 14..50): an engineered
- * asymmetric cumulus sliced into uniform horizontal bars.
+ * The Tnega brand cloud, in the 64×64 viewBox (x: 7..57, y: 14..50): one soft, uncut
+ * asymmetric cumulus (2026-12-24). It is shaded top to bottom (`--brand-cloud-top` →
+ * `--brand-cloud-bottom`: ink on light, paper on dark) with a faint lip along its base.
  */
 export const BRAND_CLOUD = 'M16.5 50 A9.5 9.5 0 0 1 12.99 31.67 A14 14 0 0 1 38.32 20.49 A10.5 10.5 0 0 1 51.88 32.07 A9.5 9.5 0 0 1 47.5 50 Z'
-/**
- * One horizontal cut (2026-11-24): a taller dome over a lower band. The same cut at every size, so the
- * sidebar, avatar, favicon and installer show one mark; six thin cuts closed up below 32px.
- */
-export const BRAND_CLOUD_CUTS = { height: 4, ys: [33.2] as const }
+/** The light lip along the cloud's base, stroked in `--brand-cloud-lip` (2.2 wide, round caps). */
+export const BRAND_CLOUD_LIP = 'M14 44 Q32 49 50 44'
 
 export const SHAPES: readonly Shape[] = ['circle', 'rounded', 'tilted', 'gumdrop', 'cloud', 'drop']
 
@@ -90,7 +88,7 @@ export function avatarSpec(seed: string, role: 'coordinator' | 'agent' = 'agent'
   const shape: Shape = coordinator ? 'brand' : pick(next, SHAPES)
   return {
     shape,
-    // The main agent is always the sliced brand cloud in ink.
+    // The main agent is always the soft brand cloud.
     color: coordinator ? ACCENT : pick(next, COLORS),
     eyes: next() < 0.62 ? 'pill' : 'dot',
     gazeX: between(next, -5, 5),

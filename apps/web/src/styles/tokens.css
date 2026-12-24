@@ -205,6 +205,10 @@
   --pen: var(--text);
   --scrim: rgba(18, 26, 40, 0.3);
   --avatar-ink: #1d2230;
+  /* The brand mark (tnega-design.md §1): the soft cloud in ink, every palette. */
+  --brand-cloud-top: #3a3935;
+  --brand-cloud-bottom: #1b1b19;
+  --brand-cloud-lip: rgba(255, 255, 255, 0.22);
 
 }
 
@@ -285,6 +289,10 @@
   --pen: var(--text);
   --scrim: rgba(4, 6, 10, 0.62);
   --avatar-ink: #4d566a;
+  /* The brand mark in dark mode: the same soft cloud in paper. */
+  --brand-cloud-top: #ffffff;
+  --brand-cloud-bottom: #d9d5cc;
+  --brand-cloud-lip: rgba(255, 255, 255, 0.6);
 
 }
 

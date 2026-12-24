@@ -1,12 +1,13 @@
-import { createContext, memo, useContext, useId, useMemo, useSyncExternalStore } from 'react'
-import { ACCENT, BRAND_CLOUD, BRAND_CLOUD_CUTS, avatarSalt, avatarSpec, effectiveSeed, rerollAvatar, subscribeAvatars, type AvatarSpec, type Shape } from '../lib/avatar'
+import { createContext, memo, useContext, useMemo, useSyncExternalStore } from 'react'
+import { ACCENT, BRAND_CLOUD, avatarSalt, avatarSpec, effectiveSeed, rerollAvatar, subscribeAvatars, type AvatarSpec, type Shape } from '../lib/avatar'
+import { BrandCloud } from './BrandCloud'
 
 /** Seed overrides for a group of sibling agents (see `distinctSeeds`). */
 export const AvatarSeeds = createContext<Record<string, string>>({})
 
 /**
  * A cute abstract avatar: a soft shape with two white eyes, or, for the main
- * agent (`role="coordinator"`), the Swiss sliced brand cloud in ink. `id` is
+ * agent (`role="coordinator"`), the soft brand cloud (ink on light, paper on dark). `id` is
  * the stable agent id; the same id always draws the same avatar until rerolled.
  * A live avatar breathes while the agent thinks.
  */
@@ -52,7 +53,7 @@ const EYE_Y: Record<Shape, number> = {
 function AvatarSvg({ spec, size, live, title }: { spec: AvatarSpec; size: number; live: boolean; title?: string | undefined }) {
   const fill = spec.color === ACCENT ? 'var(--accent)' : spec.color === 'ink' ? 'var(--avatar-ink)' : spec.color
   const character = spec.shape === 'brand'
-    ? <BrandCloudCharacter fill={fill} />
+    ? <BrandCloud />
     : <ShapeCharacter spec={spec} fill={fill} />
   return (
     <svg
@@ -116,25 +117,5 @@ function ShapeCharacter({ spec, fill }: { spec: AvatarSpec; fill: string }) {
         ))}
       </g>
     </>
-  )
-}
-
-/**
- * The main agent: the Swiss geometric brand cloud in ink, cut once across, without a
- * disc or cartoon eyes. The same cut at every size.
- */
-function BrandCloudCharacter({ fill }: { fill: string }) {
-  const mask = `av-brand-${useId().replace(/:/g, '')}`
-  const cuts = BRAND_CLOUD_CUTS
-  return (
-    <g className="av-body" style={{ fill }}>
-      <defs>
-        <mask id={mask}>
-          <path d={BRAND_CLOUD} fill="white" />
-          {cuts.ys.map(y => <rect key={y} x="0" y={y} width="64" height={cuts.height} fill="black" />)}
-        </mask>
-      </defs>
-      <rect width="64" height="64" fill={fill} mask={`url(#${mask})`} />
-    </g>
   )
 }
