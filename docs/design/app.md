@@ -160,6 +160,8 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
 
 - A project's side panel opens on its **Sky** (below), then its board (Overview), with Library
   and Routines beside the work tabs. Project settings live in the project's ··· menu.
+- **A decision or permission request waiting on you is part of the project composer**: a tinted
+  band on top of the same raised shell, as in a session's approval; its answers are filled tiles.
 - **A thread opens in the side panel** as a tab beside Overview (Ocean Rain, 12-16), so the
   project chat stays in view: its status, Messages, Stop or Resolve, and **Expand** on the
   toolbar, its own composer docked below.

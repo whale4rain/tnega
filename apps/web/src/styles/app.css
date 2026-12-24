@@ -4354,9 +4354,10 @@ input[type="radio"]:focus-visible {
   gap: 2px;
   width: 100%;
   padding: 10px 12px;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-md);
-  background: var(--surface);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-xs);
   color: var(--text);
   font: inherit;
   text-align: left;
@@ -4365,8 +4366,7 @@ input[type="radio"]:focus-visible {
 }
 
 .decision-option:hover:not(:disabled) {
-  background: var(--surface-hover);
-  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm-hover);
 }
 
 .decision-option:focus-visible {
@@ -4377,10 +4377,6 @@ input[type="radio"]:focus-visible {
 .decision-option:disabled {
   cursor: default;
   opacity: 0.6;
-}
-
-.decision-option.recommended {
-  border-color: var(--border-strong);
 }
 
 .decision-option-head {

@@ -562,6 +562,8 @@ export function ProjectView({
             {digest && (digest.done.length > 0 || digest.failed.length > 0) && (
               <AwayDigestNotice digest={digest} onOpenThread={openThread} onClose={closeDigest} />
             )}
+            {/* What waits on you is part of the composer: tinted bands on top of the same shell (app.md, "Project"). */}
+            <div className={`composer-stack${state.decisions.length || state.approvals.length ? ' has-approval' : ''}`}>
             {state.decisions.map(decision => (
               <DecisionCard
                 key={decision.id}
@@ -594,6 +596,7 @@ export function ProjectView({
               allowWhileRunning
               autoFocusKey={replyTarget?.id ?? projectId}
             />
+            </div>
           </div>
         </div>
         </>}
