@@ -131,17 +131,36 @@ try {
       }],
       ['thread', '#p/project/writer', async page => page.getByText('Done. The headings are shorter.').first().waitFor()],
       ['projects', '', async page => page.getByRole('heading', { name: 'Projects' }).waitFor(), 'projects'],
+      // Snow needs motion, and time to settle on the bubbles and the composer.
+      ['snow', '#session-fixture', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        await page.locator('canvas.snowfall').waitFor()
+        await delay(Number(process.env.SHOTS_SNOW_MS ?? 45000))
+      }, undefined, 'snow'],
+      ['ask', '#session-fixture', async page => {
+        const words = page.locator('.agent-body p').first()
+        await words.waitFor()
+        const box = await words.boundingBox()
+        await page.mouse.move(box.x + 4, box.y + box.height / 2)
+        await page.mouse.down()
+        await page.mouse.move(box.x + Math.min(box.width - 4, 260), box.y + box.height / 2, { steps: 8 })
+        await page.mouse.up()
+        await page.getByRole('button', { name: 'Ask tnega' }).click()
+        await page.getByRole('textbox', { name: 'Ask about the selected words' }).fill('Why this order?')
+        await page.getByRole('button', { name: 'Send options' }).click()
+      }, undefined, 'ask'],
     ]
-    for (const [name, hash, ready, mode] of shots) {
+    for (const [name, hash, ready, mode, motion] of shots) {
       if (only && !only.includes(name)) continue
-      const context = await browser.newContext({ viewport: { width: Number(process.env.SHOTS_WIDTH ?? 1724), height: Number(process.env.SHOTS_HEIGHT ?? 978) }, deviceScaleFactor: scale, reducedMotion: 'reduce' })
+      const context = await browser.newContext({ viewport: { width: Number(process.env.SHOTS_WIDTH ?? 1724), height: Number(process.env.SHOTS_HEIGHT ?? 978) }, deviceScaleFactor: scale, reducedMotion: motion ? 'no-preference' : 'reduce' })
       await installFixtures(context)
-      await context.addInitScript(({ workspace, theme, origin, mode }) => {
+      await context.addInitScript(({ workspace, theme, origin, mode, motion }) => {
         if (location.origin !== origin) return
         localStorage.setItem('tnega.workspace', workspace)
         localStorage.setItem('tnega.theme', theme)
         if (mode) localStorage.setItem('tnega.mode', mode)
-      }, { workspace, theme, origin, mode })
+        localStorage.setItem('tnega.snow', motion === 'snow' ? 'on' : 'off')
+      }, { workspace, theme, origin, mode, motion })
       const page = await context.newPage()
       const errors = []
       page.on('pageerror', error => errors.push(error.message))

@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { useStoredState } from './hooks'
+import type { SnowSetting } from './snow'
 
 /**
  * How information is displayed on this device: the colour palette (inside the
@@ -34,6 +35,8 @@ export interface DisplayPreferences {
   textSize: TextSize
   readingWidth: ReadingWidth
   glass: Glass
+  /** Snow over the chat: in the season only, always, or never (components/Snowfall.tsx). */
+  snow: SnowSetting
 }
 
 export const DISPLAY_OPTIONS = {
@@ -42,9 +45,10 @@ export const DISPLAY_OPTIONS = {
   textSize: ['small', 'default', 'large'],
   readingWidth: ['narrow', 'standard', 'wide', 'full'],
   glass: ['floating', 'full', 'off'],
+  snow: ['season', 'on', 'off'],
 } as const satisfies { [K in keyof DisplayPreferences]: readonly DisplayPreferences[K][] }
 
-export const DISPLAY_DEFAULTS: DisplayPreferences = { palette: 'paper', density: 'compact', textSize: 'default', readingWidth: 'standard', glass: 'off' }
+export const DISPLAY_DEFAULTS: DisplayPreferences = { palette: 'paper', density: 'compact', textSize: 'default', readingWidth: 'standard', glass: 'off', snow: 'season' }
 
 /** Storage key and root attribute of each preference; index.html mirrors these. */
 export const DISPLAY_KEYS = {
@@ -53,6 +57,7 @@ export const DISPLAY_KEYS = {
   textSize: { storage: 'tnega.textSize', attribute: 'textSize' },
   readingWidth: { storage: 'tnega.readingWidth', attribute: 'reading' },
   glass: { storage: 'tnega.glass', attribute: 'glass' },
+  snow: { storage: 'tnega.snow', attribute: 'snow' },
 } as const satisfies { [K in keyof DisplayPreferences]: { storage: string; attribute: string } }
 
 export function applyDisplay(root: HTMLElement, preferences: DisplayPreferences): void {
@@ -69,15 +74,16 @@ export function useDisplay(): [DisplayPreferences, DisplayChange] {
   const [textSize, setTextSize] = useStoredState<TextSize>(DISPLAY_KEYS.textSize.storage, DISPLAY_DEFAULTS.textSize, DISPLAY_OPTIONS.textSize)
   const [readingWidth, setReadingWidth] = useStoredState<ReadingWidth>(DISPLAY_KEYS.readingWidth.storage, DISPLAY_DEFAULTS.readingWidth, DISPLAY_OPTIONS.readingWidth)
   const [glass, setGlass] = useStoredState<Glass>(DISPLAY_KEYS.glass.storage, DISPLAY_DEFAULTS.glass, DISPLAY_OPTIONS.glass)
+  const [snow, setSnow] = useStoredState<SnowSetting>(DISPLAY_KEYS.snow.storage, DISPLAY_DEFAULTS.snow, DISPLAY_OPTIONS.snow)
   useEffect(() => {
-    applyDisplay(document.documentElement, { palette, density, textSize, readingWidth, glass })
-  }, [palette, density, textSize, readingWidth, glass])
+    applyDisplay(document.documentElement, { palette, density, textSize, readingWidth, glass, snow })
+  }, [palette, density, textSize, readingWidth, glass, snow])
   const change: DisplayChange = (key, value) => {
     const setters: { [K in keyof DisplayPreferences]: (value: DisplayPreferences[K]) => void } = {
       palette: setPalette, density: setDensity, textSize: setTextSize, readingWidth: setReadingWidth,
-      glass: setGlass,
+      glass: setGlass, snow: setSnow,
     }
     setters[key](value)
   }
-  return [{ palette, density, textSize, readingWidth, glass }, change]
+  return [{ palette, density, textSize, readingWidth, glass, snow }, change]
 }
