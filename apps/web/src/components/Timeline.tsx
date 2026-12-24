@@ -549,7 +549,7 @@ function LivingCloud({ puffed = false }: { puffed?: boolean }) {
       </defs>
       <g className="living-cloud-top">
         <path className="living-cloud-body" d={BRAND_CLOUD} fill={`url(#${shade})`} />
-        <path className="living-cloud-base" d={BRAND_CLOUD_LIP} fill="none" style={{ stroke: 'var(--brand-cloud-lip)' }} strokeWidth="2.2" strokeLinecap="round" />
+        <path className="living-cloud-base" d={BRAND_CLOUD_LIP} fill="none" style={{ stroke: 'var(--brand-cloud-lip)' }} strokeWidth="3.0" strokeLinecap="round" />
       </g>
     </svg>
   )

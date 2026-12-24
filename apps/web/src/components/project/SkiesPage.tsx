@@ -4,10 +4,12 @@ import { fromSnapshot, type ProjectState } from '../../lib/project-model'
 import type { ProjectRecord } from '../../lib/project-types'
 import { projectSky, skySummary, type Sky } from '../../lib/sky'
 import { EmptyState } from '../EmptyState'
+import { Bead } from '../Signal'
 import { SkyList } from './Sky'
 
 /** How often each project's state is read again while the page is open. */
 const REFRESH_MS = 4000
+const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent || navigator.platform) ? '⌘' : 'Ctrl+'
 
 /**
  * All skies (`#skies`, docs/design/app.md, "Sky"): every open project's sky at once, so several
@@ -26,6 +28,7 @@ export function SkiesPage({ workspace, projects, sidebarOpen, onToggleSidebar, o
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     let live = true
+    let timer: ReturnType<typeof setInterval> | undefined
     const load = () => {
       setNow(Date.now())
       for (const id of ids ? ids.split('\n') : []) {
@@ -35,11 +38,24 @@ export function SkiesPage({ workspace, projects, sidebarOpen, onToggleSidebar, o
         )
       }
     }
-    load()
-    const timer = setInterval(load, REFRESH_MS)
+    const stop = () => {
+      if (timer !== undefined) {
+        clearInterval(timer)
+        timer = undefined
+      }
+    }
+    const sync = () => {
+      stop()
+      if (document.hidden) return
+      load()
+      timer = setInterval(load, REFRESH_MS)
+    }
+    sync()
+    document.addEventListener('visibilitychange', sync)
     return () => {
       live = false
-      clearInterval(timer)
+      stop()
+      document.removeEventListener('visibilitychange', sync)
     }
   }, [workspace, ids])
 
@@ -51,7 +67,7 @@ export function SkiesPage({ workspace, projects, sidebarOpen, onToggleSidebar, o
   return (
     <main className="conversation skies-page" aria-label="All skies">
       <header className="conv-header">
-        <button type="button" className="text-button header-sidebar-toggle" onClick={onToggleSidebar} aria-label="Show sidebar" title="Show sidebar (Ctrl+B)"
+        <button type="button" className="text-button header-sidebar-toggle" onClick={onToggleSidebar} aria-label="Show sidebar" title={`Show sidebar (${MOD}B)`}
           aria-hidden={sidebarOpen || undefined} tabIndex={sidebarOpen ? -1 : undefined}>
           Sidebar
         </button>
@@ -62,8 +78,8 @@ export function SkiesPage({ workspace, projects, sidebarOpen, onToggleSidebar, o
           </div>
         </div>
         {needs > 0 && (
-          <span className="title-status" role="status">
-            <span className="signal signal-you" aria-hidden><span className="signal-dot" /></span>
+          <span className="title-status signal-you" role="status">
+            <Bead />
             {needs} need{needs === 1 ? 's' : ''} you
           </span>
         )}

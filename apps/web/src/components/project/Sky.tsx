@@ -188,13 +188,30 @@ export function SkyList({ sky, compact = false, onOpenThread, onAnswer, label }:
   )
 }
 
-/** The live clock, read once a second while the sky is on screen. */
+/** The live clock, read once a second while the sky is on screen and the tab is visible. */
 function useNow(running: boolean): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (!running) return
-    const timer = setInterval(() => setNow(Date.now()), TICK_MS)
-    return () => clearInterval(timer)
+    let timer: ReturnType<typeof setInterval> | undefined
+    const stop = () => {
+      if (timer !== undefined) {
+        clearInterval(timer)
+        timer = undefined
+      }
+    }
+    const start = () => {
+      stop()
+      if (document.hidden) return
+      setNow(Date.now())
+      timer = setInterval(() => setNow(Date.now()), TICK_MS)
+    }
+    start()
+    document.addEventListener('visibilitychange', start)
+    return () => {
+      stop()
+      document.removeEventListener('visibilitychange', start)
+    }
   }, [running])
   return now
 }

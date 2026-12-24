@@ -38,7 +38,9 @@ export function GitCard({ resource, author }: { resource: ResourceFact; author?:
         <span className="git-card-title" title={resource.data.title}>{resource.data.title}</span>
         <span className="git-card-meta" title={git.detail ?? meta}>{git.detail ?? meta}</span>
       </span>
-      <span className={`git-card-status${status.tone === 'danger' ? ' tone-danger' : ''}`}>{status.label}</span>
+      {!(url && status.label === 'Open') && (
+        <span className={`git-card-status${status.tone === 'danger' ? ' tone-danger' : ''}`}>{status.label}</span>
+      )}
       {url && (
         <a className="button ghost small git-card-open" href={url} target="_blank" rel="noreferrer noopener" title={`Open ${url} in the browser`}>
           Open

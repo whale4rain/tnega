@@ -165,8 +165,8 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
   chat), a lucide icon and the word on the left and the shortcut in grey on the right. This list is
   the one place panel tools carry icons. `+` opens the same list as a menu.
 - **Shortcuts** open a tab, or hide the panel when that tab is already in front: Ctrl+Shift+D
-  Changes, Ctrl+Shift+F Files, Ctrl+` Terminal, Ctrl+; Side chat (⌘ on a Mac). Ctrl+J shows or
-  hides the panel.
+  Changes, Ctrl+Shift+F Files, Ctrl+` Terminal, Ctrl+; Side chat (⌘ on a Mac except Terminal,
+  which stays Ctrl+` to avoid macOS window switching). Ctrl+J shows or hides the panel.
 - **Tabs are underlined words** the height of the title bar. No counts. A tab that needs you gets
   the rust bead after its word, nothing else. Tabs never look like buttons.
 - **Overview is first in the list** and reads top to bottom: Plan ("N of M", the current step in bold),
@@ -220,12 +220,13 @@ a project's side panel (`components/project/Sky.tsx`, `lib/sky.ts`).
   day (queued, with their time as the grey line).
 - **Made today** at the foot: filled tiles for today's pull requests and artifacts.
 - **All skies** (`#skies`, `SkiesPage.tsx`) fills the main area with a grid of filled tiles, one
-  per open project: its name (opens the project), its summary, and the same lines.
+  per open project: its name (opens the project), its summary, and the same lines. An open side
+  panel hides while viewing `#skies` so all skies get the full canvas.
 - **Night** (dark theme): faint stars twinkle behind the lines, and in snow season snow falls
-  behind them. Snow never means a state.
-- Colours are the `--sky-*` tokens, all derived from the palette (`--sky-paper` and `--sky-ink`
-  swap at night), so every palette and both themes follow. Every loop is a CSS keyframe;
-  `prefers-reduced-motion` stops each one.
+  calmly behind them. Snow never means a state. Done and idle clouds stay dimmer than working
+  clouds at night too.
+- Colours are the `--sky-*` tokens, all derived from the palette so every palette and both themes
+  follow. Every loop is a CSS keyframe; `prefers-reduced-motion` stops each one.
 - The sidebar keeps its small status points; clouds appear only in the Sky and All skies.
 
 ## Ask about a selection
@@ -247,7 +248,8 @@ Escape closes the menu, then the box. Nothing else in the chat moves.
 Light snow falls over the chat's work surface and settles on the top edges of the filled things in
 it: your bubbles, code blocks, cards and the composer (`Snowfall.tsx`, `lib/snow.ts`). The drifts
 stay thin (at most 7 px, thinner over rounded corners) and melt slowly, and they move with what
-they sit on. Flakes are `--snow-flake`, settled snow `--snow` with a `--snow-shade` top. One canvas
+they sit on. Flakes are `--snow-flake`, settled snow `--snow` with a `--snow-shade` top — crisp
+paper on light and subtle, muted cool mist in dark mode so text and code stay calm. One canvas
 that never takes a click; it stops while the window is hidden.
 
 Settings, Appearance, Snow: In season (default, 15 December to 6 January), Always, Off. Never under

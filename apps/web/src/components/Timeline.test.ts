@@ -389,7 +389,7 @@ it('shows a miniature living cloud on waiting lines, rotates phrases after 3s, a
   expect(line?.querySelector('.thinking-phrase')?.textContent).toBe('Thinking')
   expect(line?.querySelector('.thinking-elapsed')).toBeNull()
   expect(line?.querySelector('.living-cloud-top')).toBeTruthy()
-  expect(line?.querySelector('.living-cloud-base')).toBeTruthy()
+  expect(line?.querySelector('.living-cloud-base')?.getAttribute('stroke-width')).toBe('3.0')
 
   act(() => { vi.advanceTimersByTime(2000) })
   expect(line?.querySelector('.thinking-phrase')?.textContent).toBe('Thinking')

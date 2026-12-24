@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { memo, useId } from 'react'
 import { shortTime, SIGNAL_WORD, type WorkSignal } from '../lib/work-items'
 
 /** The bead's outline: a smooth, slightly uneven oval (docs/design/app.md, "Signals"). */
@@ -20,7 +20,7 @@ function phase(id: string): number {
  * soft shadow and a few tiny beads beside it. Its tone comes from the signal around it
  * (`.signal-you` rust, `.signal-working` ink that wobbles as a small bead rolls in and merges).
  */
-export function Bead() {
+export const Bead = memo(function Bead() {
   const id = useId()
   const fill = `bead-fill-${id.replace(/[^a-zA-Z0-9_-]/g, '')}`
   const delay = `${phase(id).toFixed(1)}s`
@@ -51,7 +51,7 @@ export function Bead() {
       ))}
     </svg>
   )
-}
+})
 
 /**
  * A row's one signal (docs/design/app.md, "Layers"): a rust bead when it needs you, an ink bead that

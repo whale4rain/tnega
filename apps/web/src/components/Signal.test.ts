@@ -2,7 +2,7 @@
 import { cleanup, render } from '@testing-library/react'
 import { createElement, Fragment } from 'react'
 import { afterEach, expect, it } from 'vitest'
-import { Signal } from './Signal'
+import { Bead, Signal } from './Signal'
 
 afterEach(cleanup)
 
@@ -34,4 +34,10 @@ it('shows the time, not a bead, when idle', () => {
   const view = render(createElement(Signal, { signal: 'idle', at: Date.now() }))
   expect(view.container.querySelector('svg.bead')).toBeNull()
   expect(view.container.querySelector('.signal-time')?.textContent).toBe('now')
+})
+
+it('memoizes Bead and keeps count visible from 1 upward', () => {
+  expect((Bead as { $$typeof?: symbol }).$$typeof).toBe(Symbol.for('react.memo'))
+  const view = render(createElement(Signal, { signal: 'working', count: 1 }))
+  expect(view.container.querySelector('.signal-count')?.textContent).toBe('1')
 })
