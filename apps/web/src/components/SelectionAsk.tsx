@@ -1,8 +1,11 @@
 import { ArrowUp, ChevronDown, ChevronRight, Check } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import { useBackLayer } from '../lib/back-layers'
 import { insertIntoComposer } from '../lib/browser-live'
 import { useStoredState } from '../lib/hooks'
+import { isMac } from '../lib/panel-shortcuts'
+import { useMediaQuery } from '../lib/panels'
 import {
   ASK_ACTIONS,
   ASK_DEFAULT_KEY,
@@ -14,19 +17,29 @@ import {
   quoteContext,
   type AskAction,
 } from '../lib/selection-ask'
+import { SHEET_QUERY } from './Menu'
 
 /** Words in these parts of the chat can be asked about: the agent's answers and your own messages. */
 const ASKABLE = '.agent-body, .user-bubble'
+const OVERLAY_SELECTOR = '[role="dialog"], .search-window, .dialog-scrim, .voice-band'
 const HIGHLIGHT = 'tnega-ask'
 const BOX_WIDTH = 340
 const EDGE = 8
+const MENU_HEIGHT_ESTIMATE = 180
+const SELECTION_DEBOUNCE_MS = 180
 
 interface Picked {
   range: Range
   text: string
 }
 
-const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent)
+interface Placement {
+  left: number
+  top: number
+  menuSide: 'top' | 'bottom'
+}
+
+const mac = isMac()
 
 function insideAskable(node: Node | null, scope: HTMLElement): boolean {
   const element = node instanceof Element ? node : node?.parentElement
@@ -55,16 +68,29 @@ function useQuoteHighlight(range: Range | undefined): void {
   }, [range])
 }
 
-/** Where the box goes: above the end of the selection, inside the window, below when there is no room above. */
-function place(range: Range, height: number): { left: number; top: number } {
-  const rects = Array.from(range.getClientRects())
-  const last = rects.at(-1) ?? range.getBoundingClientRect()
-  const first = rects[0] ?? last
+/**
+ * Where the box goes: above the end of the selection, inside the window and above the composer
+ * dock, or below when there is no room above. Returns undefined when the range has no visible rects.
+ */
+function place(range: Range, height: number): Placement | undefined {
+  const rects = Array.from(range.getClientRects()).filter(rect => rect.width > 0 || rect.height > 0)
+  if (rects.length === 0) return undefined
+  const last = rects.at(-1)!
+  const first = rects[0]!
+  const dock = document.querySelector('.conv-dock')
+  const bottomInset = dock ? Math.max(0, window.innerHeight - dock.getBoundingClientRect().top) : 0
+  const maxBottom = Math.max(EDGE + height, window.innerHeight - bottomInset - EDGE)
   const width = Math.min(BOX_WIDTH, window.innerWidth - EDGE * 2)
   const left = Math.min(Math.max(EDGE, last.right - width / 2), window.innerWidth - width - EDGE)
   const above = first.top - height - 8
-  const top = above >= EDGE ? above : Math.min(last.bottom + 8, window.innerHeight - height - EDGE)
-  return { left, top }
+  const placedAbove = above >= EDGE
+  const top = placedAbove ? above : Math.min(last.bottom + 8, maxBottom - height)
+  const spaceAbove = top - EDGE
+  const spaceBelow = maxBottom - (top + height)
+  const menuSide: 'top' | 'bottom' = placedAbove
+    ? (spaceAbove >= MENU_HEIGHT_ESTIMATE || spaceAbove >= spaceBelow ? 'top' : 'bottom')
+    : (spaceBelow >= MENU_HEIGHT_ESTIMATE || spaceBelow >= spaceAbove ? 'bottom' : 'top')
+  return { left, top, menuSide }
 }
 
 /**
@@ -78,34 +104,60 @@ export function SelectionAsk({ scope }: { scope: RefObject<HTMLElement | null> }
   const [question, setQuestion] = useState('')
   const [menu, setMenu] = useState<'closed' | 'actions' | 'default'>('closed')
   const [defaultAction, setDefaultAction] = useStoredState<AskAction>(ASK_DEFAULT_KEY, 'add', ASK_ACTIONS)
-  const [position, setPosition] = useState<{ left: number; top: number }>()
+  const [position, setPosition] = useState<Placement>()
   const layer = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
+  const previousFocus = useRef<HTMLElement | null>(null)
+  const sheets = useMediaQuery(SHEET_QUERY)
 
-  const close = useCallback(() => {
+  const close = useCallback((restoreFocus = false) => {
     setPicked(undefined)
     setOpen(false)
     setQuestion('')
     setMenu('closed')
+    setPosition(undefined)
+    if (restoreFocus) {
+      const target = previousFocus.current
+      previousFocus.current = null
+      if (target && target.isConnected && !layer.current?.contains(target)) target.focus()
+    } else {
+      previousFocus.current = null
+    }
   }, [])
 
-  // A finished selection (mouse up, or a key that moved it) offers the Ask button.
+  useBackLayer(open, () => close(true), sheets)
+
+  // A finished selection (mouse, touch, or keyboard) offers the Ask button.
   useEffect(() => {
     const element = scope.current
     if (!element) return
+    let raf = 0
+    let debounce = 0
     const check = () => {
       if (open) return
-      // Read once the browser has settled the selection for this click.
-      requestAnimationFrame(() => setPicked(scope.current ? currentPick(scope.current) : undefined))
+      cancelAnimationFrame(raf)
+      // Read once the browser has settled the selection for this gesture.
+      raf = requestAnimationFrame(() => setPicked(scope.current ? currentPick(scope.current) : undefined))
     }
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.shiftKey || event.key === 'Escape') check()
     }
+    const onSelectionChange = () => {
+      if (open) return
+      clearTimeout(debounce)
+      debounce = window.setTimeout(check, SELECTION_DEBOUNCE_MS)
+    }
     element.addEventListener('mouseup', check)
+    element.addEventListener('touchend', check, { passive: true })
     element.addEventListener('keyup', onKey)
+    document.addEventListener('selectionchange', onSelectionChange)
     return () => {
+      cancelAnimationFrame(raf)
+      clearTimeout(debounce)
       element.removeEventListener('mouseup', check)
+      element.removeEventListener('touchend', check)
       element.removeEventListener('keyup', onKey)
+      document.removeEventListener('selectionchange', onSelectionChange)
     }
   }, [scope, open])
 
@@ -120,42 +172,59 @@ export function SelectionAsk({ scope }: { scope: RefObject<HTMLElement | null> }
     return () => document.removeEventListener('selectionchange', onChange)
   }, [picked, open])
 
-  // Clicking elsewhere or Escape closes it.
+  // Clicking elsewhere or Escape (bubble phase, yielding to modals above) closes it.
   useEffect(() => {
     if (!picked) return
     const onPointer = (event: PointerEvent) => {
       if (event.target instanceof Node && layer.current?.contains(event.target)) return
-      if (open) close()
+      if (open) close(false)
     }
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape') return
+      if (document.querySelector(OVERLAY_SELECTOR)) return
       if (menu !== 'closed') {
         setMenu('closed')
         input.current?.focus()
-      } else close()
+      } else {
+        close(true)
+      }
       event.stopPropagation()
     }
     document.addEventListener('pointerdown', onPointer, true)
-    document.addEventListener('keydown', onKey, true)
+    document.addEventListener('keydown', onKey)
     return () => {
       document.removeEventListener('pointerdown', onPointer, true)
-      document.removeEventListener('keydown', onKey, true)
+      document.removeEventListener('keydown', onKey)
     }
   }, [picked, open, menu, close])
 
-  // Follow the words while the chat scrolls or the window changes size.
+  // Follow the words while the chat scrolls or the window changes size (rAF-throttled).
   useLayoutEffect(() => {
     if (!picked) return
-    const update = () => setPosition(place(picked.range, layer.current?.offsetHeight ?? 40))
-    update()
-    const scroller = scope.current
-    scroller?.addEventListener('scroll', update, { passive: true })
-    window.addEventListener('resize', update)
-    return () => {
-      scroller?.removeEventListener('scroll', update)
-      window.removeEventListener('resize', update)
+    let raf = 0
+    const measure = () => {
+      raf = 0
+      const next = place(picked.range, layer.current?.offsetHeight ?? 40)
+      if (!next) {
+        close(false)
+        return
+      }
+      setPosition(next)
     }
-  }, [picked, open, scope])
+    const schedule = () => {
+      if (raf !== 0) return
+      raf = requestAnimationFrame(measure)
+    }
+    measure()
+    const scroller = scope.current
+    scroller?.addEventListener('scroll', schedule, { passive: true })
+    window.addEventListener('resize', schedule)
+    return () => {
+      if (raf !== 0) cancelAnimationFrame(raf)
+      scroller?.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', schedule)
+    }
+  }, [picked, open, scope, close])
 
   useQuoteHighlight(open ? picked?.range : undefined)
 
@@ -170,7 +239,7 @@ export function SelectionAsk({ scope }: { scope: RefObject<HTMLElement | null> }
     const ask = question.trim()
     insertIntoComposer({ context: quoteContext(picked.text), ...(ask ? { text: ask } : {}), ...(action === 'send' ? { send: true } : {}) })
     window.getSelection()?.removeAllRanges()
-    close()
+    close(false)
   }
 
   const onInputKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -190,7 +259,10 @@ export function SelectionAsk({ scope }: { scope: RefObject<HTMLElement | null> }
               className="selection-ask-start"
               // Pressing must not clear the selection before the click lands.
               onMouseDown={event => event.preventDefault()}
-              onClick={() => setOpen(true)}
+              onClick={() => {
+                previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+                setOpen(true)
+              }}
             >
               Ask tnega
             </button>
@@ -219,7 +291,7 @@ export function SelectionAsk({ scope }: { scope: RefObject<HTMLElement | null> }
                   <ChevronDown size={15} strokeWidth={2.2} aria-hidden />
                 </button>
                 {menu !== 'closed' && (
-                  <div className="menu-popover align-end side-bottom selection-ask-menu" role="menu" aria-label={menu === 'default' ? 'Default action' : 'Send options'}>
+                  <div className={`menu-popover align-end side-${position.menuSide} selection-ask-menu`} role="menu" aria-label={menu === 'default' ? 'Default action' : 'Send options'}>
                     {menu === 'actions'
                       ? (<>
                           {ASK_ACTIONS.map(action => (

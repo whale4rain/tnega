@@ -4,7 +4,7 @@ import { lazyWithPrefetch, scheduleIdle } from '../../lib/hooks'
 import { useMediaQuery } from '../../lib/panels'
 import { useSwipeClose } from '../../lib/swipe'
 import { Menu, SHEET_QUERY } from '../Menu'
-import { PANEL_SHORTCUTS, shortcutLabel, type PanelShortcutTarget } from '../../lib/panel-shortcuts'
+import { isMac, PANEL_SHORTCUTS, shortcutLabel, type PanelShortcutTarget } from '../../lib/panel-shortcuts'
 import { useHost } from '../../lib/host'
 import { fileName } from '../../lib/office'
 import { revealInRail } from '../../lib/rail'
@@ -47,7 +47,7 @@ const PREFETCH_TOOL: Partial<Record<ToolId, () => Promise<unknown>>> = {
   context: ContextLoader.prefetch,
 }
 
-const MOD = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'
+const MOD = isMac() ? '⌘' : 'Ctrl+'
 const TAB_LOADING: Record<'changes' | 'files' | 'terminal' | 'browser' | 'context' | 'memory' | 'pull' | 'artifact' | 'sidechat' | 'helper', ReactNode> = {
   changes: <div className="panel-loading" data-label="Preparing diff…" aria-busy="true" />,
   files: <div className="panel-loading" data-label="Loading files…" aria-busy="true" />,
@@ -99,7 +99,7 @@ const TOOL_META: Record<ToolId, { label: string; hint: string }> = {
   files: { label: 'Files', hint: 'Browse and edit workspace files' },
   changes: { label: 'Changes', hint: 'What changed since the last commit' },
   pull: { label: 'Pull request', hint: 'This task’s pull request: checks, review and merge' },
-  terminal: { label: 'Terminal', hint: `Your shell in this workspace (${MOD}\`)` },
+  terminal: { label: 'Terminal', hint: `Your shell in this workspace (${shortcutLabel(PANEL_SHORTCUTS.terminal)})` },
   browser: { label: 'Browser', hint: 'The agent’s browser' },
   memory: { label: 'Memory', hint: 'What tnega remembers here and about you' },
   context: { label: 'Context', hint: 'What this session’s context is made of' },
@@ -230,14 +230,62 @@ export const Workbench = memo(function Workbench({
   // `scrollIntoView` would also scroll the app frame, and while the panel is folded past the window
   // edge that shifts the whole layout sideways.
   const rail = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLElement>(null)
+  const focusAfterClose = useRef(false)
   useEffect(() => {
     const strip = rail.current
     const tab = strip?.querySelector('[aria-selected="true"]')
     if (strip && tab) revealInRail(strip, tab)
   }, [active, state.docs.length])
 
+  // Expose scroll edges so CSS can render crisp fade indicators when tabs overflow.
+  useEffect(() => {
+    const strip = rail.current
+    if (!strip) return
+    const updateEdges = () => {
+      const hasLeft = strip.scrollLeft > 1
+      const hasRight = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1
+      if (hasLeft) strip.dataset.scrollLeft = 'true'
+      else delete strip.dataset.scrollLeft
+      if (hasRight) strip.dataset.scrollRight = 'true'
+      else delete strip.dataset.scrollRight
+    }
+    updateEdges()
+    strip.addEventListener('scroll', updateEdges, { passive: true })
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateEdges) : undefined
+    observer?.observe(strip)
+    return () => {
+      strip.removeEventListener('scroll', updateEdges)
+      observer?.disconnect()
+    }
+  }, [tools.length, state.docs.length, project?.tabs.length, open])
+
+  // Restore focus to the newly active tab (or adjacent tab, or + trigger) after closing a tab.
+  useEffect(() => {
+    if (!focusAfterClose.current) return
+    focusAfterClose.current = false
+    const frame = requestAnimationFrame(() => {
+      const strip = rail.current
+      const target =
+        strip?.querySelector<HTMLElement>('[aria-selected="true"] button, button[aria-selected="true"]')
+        ?? strip?.querySelector<HTMLElement>('[role="tab"] button, button[role="tab"]')
+        ?? panel.current?.querySelector<HTMLElement>('.wb-add')
+      target?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [active, tools.length, state.docs.length])
+
+  const closeDocTab = (key: string, fallback?: string) => {
+    focusAfterClose.current = true
+    onChange(current => closeDoc(current, key, fallback))
+  }
+
+  const closeToolTab = (tool: ToolId, fallback?: string) => {
+    focusAfterClose.current = true
+    onChange(current => closeTool(current, tool, fallback))
+  }
+
   // On a phone the Workbench is a sheet from the bottom: drag it down by its handle or tabs to close.
-  const panel = useRef<HTMLElement>(null)
   const sheet = useMediaQuery(SHEET_QUERY)
   useSwipeClose(panel, { direction: 'down', zone: 64, enabled: open && sheet, onClose })
   return (
@@ -268,7 +316,7 @@ export const Workbench = memo(function Workbench({
             />
           )
         })}
-        {projectDocs.map(item => <DocTabButton key={item.key} doc={item} active={active === item.key} onSelect={() => onChange(current => select(current, item.key))} onClose={() => onChange(current => closeDoc(current, item.key, SKY_KEY))} />)}
+        {projectDocs.map(item => <DocTabButton key={item.key} doc={item} active={active === item.key} onSelect={() => onChange(current => select(current, item.key))} onClose={() => closeDocTab(item.key, SKY_KEY)} />)}
         {project && (tools.length > 0 || otherDocs.length > 0 || libraryDocs.length > 0) && <span className="wb-rail-divider" aria-hidden />}
         {tools.map(tool => {
           const meta = TOOL_META[tool]
@@ -281,15 +329,15 @@ export const Workbench = memo(function Workbench({
                 active={active === tool || (tool === 'overview' && active === 'context')}
                 onPrefetch={prefetch ? () => { void prefetch() } : undefined}
                 onSelect={() => onChange(current => select(current, tool))}
-                onClose={() => onChange(current => closeTool(current, tool, project ? SKY_KEY : undefined))}
+                onClose={() => closeToolTab(tool, project ? SKY_KEY : undefined)}
               />
-              {tool === 'changes' && libraryDocs.map(item => <DocTabButton key={item.key} doc={item} active={active === item.key} onSelect={() => onChange(current => select(current, item.key))} onClose={() => onChange(current => closeDoc(current, item.key, 'changes'))} />)}
+              {tool === 'changes' && libraryDocs.map(item => <DocTabButton key={item.key} doc={item} active={active === item.key} onSelect={() => onChange(current => select(current, item.key))} onClose={() => closeDocTab(item.key, 'changes')} />)}
             </Fragment>
           )
         })}
         {/* With Changes closed, an artifact's tab follows the tools. */}
-        {!tools.includes('changes') && libraryDocs.map(item => <DocTabButton key={item.key} doc={item} active={active === item.key} onSelect={() => onChange(current => select(current, item.key))} onClose={() => onChange(current => closeDoc(current, item.key, project ? SKY_KEY : undefined))} />)}
-        {otherDocs.map(item => <DocTabButton key={item.key} doc={item} active={active === item.key} onSelect={() => onChange(current => select(current, item.key))} onClose={() => onChange(current => closeDoc(current, item.key, project ? SKY_KEY : undefined))} />)}
+        {!tools.includes('changes') && libraryDocs.map(item => <DocTabButton key={item.key} doc={item} active={active === item.key} onSelect={() => onChange(current => select(current, item.key))} onClose={() => closeDocTab(item.key, project ? SKY_KEY : undefined)} />)}
+        {otherDocs.map(item => <DocTabButton key={item.key} doc={item} active={active === item.key} onSelect={() => onChange(current => select(current, item.key))} onClose={() => closeDocTab(item.key, project ? SKY_KEY : undefined)} />)}
       </div>
         <Menu
           label="Open a tab"

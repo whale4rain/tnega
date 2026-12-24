@@ -420,7 +420,7 @@ export function App() {
   const [titleBar, setTitleBar] = useState<HTMLDivElement | null>(null)
   // A Workbench floating over a narrow window starts under the title bar, so the header keeps its actions.
   const workbenchFloats = useMediaQuery(WORKBENCH_OVERLAY_QUERY)
-  const workbenchOpen = workbench.open && Boolean(workspace)
+  const workbenchOpen = workbench.open && Boolean(workspace) && !skiesOpen
   // While the panel slides out the actions stay in its title strip, which is pinned beside the window
   // controls, and move back into the header once the header reaches them: they never travel.
   const titleStripShown = useHeldWhileClosing(workbenchOpen)
@@ -576,8 +576,7 @@ export function App() {
     setArtifactRoute(undefined)
     setSkiesOpen(true)
     setHash('#skies')
-    setWorkbench(current => ({ ...current, open: false }))
-  }, [setMode, setWorkbench])
+  }, [setMode])
   /** In the chat an artifact opens as a side-panel tab; on a phone it fills the screen. */
   const openArtifact = useCallback((id: string, label: string) => {
     if (startsFolded()) openArtifactFull(id)

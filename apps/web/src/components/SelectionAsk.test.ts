@@ -92,3 +92,47 @@ it('does not offer to ask about words outside the chat replies', async () => {
   expect(view.queryByRole('button', { name: 'Ask tnega' })).toBeNull()
   outside.remove()
 })
+
+it('yields Escape to open dialogs and search windows instead of hijacking it', async () => {
+  const view = render(createElement(Chat))
+  await selectAndOpen(view)
+  const dialog = document.createElement('div')
+  dialog.setAttribute('role', 'dialog')
+  dialog.className = 'search-window'
+  document.body.append(dialog)
+  const dialogEsc = vi.fn()
+  window.addEventListener('keydown', dialogEsc)
+  try {
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(dialogEsc).toHaveBeenCalledTimes(1)
+    expect(view.queryByRole('textbox', { name: 'Ask about the selected words' })).not.toBeNull()
+  } finally {
+    window.removeEventListener('keydown', dialogEsc)
+    dialog.remove()
+  }
+})
+
+it('closes cleanly on Escape when no modal sits above it', async () => {
+  const view = render(createElement(Chat))
+  await selectAndOpen(view)
+  fireEvent.keyDown(document, { key: 'Escape' })
+  await waitFor(() => expect(view.queryByRole('textbox', { name: 'Ask about the selected words' })).toBeNull())
+})
+
+it('closes cleanly when the selected range loses its client rects', async () => {
+  const view = render(createElement(Chat))
+  await selectAndOpen(view)
+  Object.defineProperty(Range.prototype, 'getClientRects', { configurable: true, value: () => [] })
+  act(() => {
+    window.dispatchEvent(new Event('resize'))
+  })
+  await waitFor(() => expect(view.queryByRole('textbox', { name: 'Ask about the selected words' })).toBeNull())
+})
+
+it('flips the options menu upward when placed above the selection', async () => {
+  const view = render(createElement(Chat))
+  await selectAndOpen(view)
+  fireEvent.click(view.getByRole('button', { name: 'Send options' }))
+  const menu = view.getByRole('menu', { name: 'Send options' })
+  expect(menu.className).toContain('side-top')
+})

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { createElement } from 'react'
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { createElement, useState } from 'react'
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { api } from '../../lib/api'
 import { HostContext, LEGACY_LOCAL_HOST, type Host } from '../../lib/host'
@@ -16,7 +16,7 @@ afterAll(() => { vi.unstubAllGlobals() })
 
 const TERMINAL_AND_FILES: WorkbenchState = { ...INITIAL_WORKBENCH, open: true, active: 'terminal', tools: ['terminal', 'files'] }
 
-function workbench(host: Host, state: WorkbenchState = TERMINAL_AND_FILES, onChange = vi.fn()) {
+function workbench(host: Host, state: WorkbenchState = TERMINAL_AND_FILES, onChange: (update: (state: WorkbenchState) => WorkbenchState) => void = vi.fn()) {
   return createElement(HostContext.Provider, { value: host }, createElement(Workbench, {
     workspace: '/work',
     state,
@@ -63,4 +63,40 @@ it('closes a tool tab from its ✕ and opens others from +', () => {
   fireEvent.click(view.getByRole('menuitem', { name: /^Side chat/ }))
   const side = onChange.mock.calls[1]?.[0]
   expect(typeof side === 'function' && side(TERMINAL_AND_FILES)).toMatchObject({ active: 'side-chat' })
+})
+
+it('moves focus to the remaining active tab or + trigger when closing tabs', async () => {
+  function Stateful() {
+    const [state, setState] = useState<WorkbenchState>(TERMINAL_AND_FILES)
+    return workbench(LEGACY_LOCAL_HOST, state, setState)
+  }
+  const view = render(createElement(Stateful))
+  fireEvent.click(view.getByRole('button', { name: 'Close Terminal' }))
+  await waitFor(() => {
+    const filesTab = view.getByRole('tab', { name: 'Files' })
+    expect(filesTab.contains(document.activeElement)).toBe(true)
+  })
+  fireEvent.click(view.getByRole('button', { name: 'Close Files' }))
+  await waitFor(() => {
+    expect(document.activeElement).toBe(view.getByRole('button', { name: 'Open a tab' }))
+  })
+})
+
+it('tracks horizontal overflow edge attributes on .wb-rail', () => {
+  const view = render(workbench(LEGACY_LOCAL_HOST, TERMINAL_AND_FILES))
+  const rail = view.container.querySelector('.wb-rail') as HTMLElement
+  Object.defineProperty(rail, 'clientWidth', { configurable: true, value: 120 })
+  Object.defineProperty(rail, 'scrollWidth', { configurable: true, value: 360 })
+  Object.defineProperty(rail, 'scrollLeft', { configurable: true, writable: true, value: 0 })
+  fireEvent.scroll(rail)
+  expect(rail.dataset.scrollLeft).toBeUndefined()
+  expect(rail.dataset.scrollRight).toBe('true')
+  rail.scrollLeft = 100
+  fireEvent.scroll(rail)
+  expect(rail.dataset.scrollLeft).toBe('true')
+  expect(rail.dataset.scrollRight).toBe('true')
+  rail.scrollLeft = 240
+  fireEvent.scroll(rail)
+  expect(rail.dataset.scrollLeft).toBe('true')
+  expect(rail.dataset.scrollRight).toBeUndefined()
 })
