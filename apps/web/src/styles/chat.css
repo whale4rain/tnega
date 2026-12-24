@@ -579,6 +579,7 @@ button.files-card-open:hover {
 /* --- Title bar: what the task does, and Stop --------------------------------------------------- */
 
 .title-status {
+  --bead-size: 11px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -732,4 +733,116 @@ button.files-card-open:hover {
 .voice-captions .voice-note {
   max-width: none;
   white-space: normal;
+}
+
+/* Ask about a selection (app.md, "Ask about a selection"): a word button at the selected words,
+   then a small raised box with the question, a send menu and the send circle. */
+.selection-ask {
+  position: fixed;
+  z-index: 60;
+  translate: -50% 0;
+  animation: pop-in var(--duration-fast) var(--ease-out);
+}
+
+.selection-ask.is-open {
+  translate: none;
+}
+
+.selection-ask-start {
+  height: var(--button-h-sm);
+  padding: 0 12px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  color: var(--text-inverse);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  box-shadow: var(--shadow-md);
+}
+
+.selection-ask-start:hover {
+  background: var(--accent-hover);
+}
+
+.selection-ask-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 14px;
+  border-radius: var(--radius-composer);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-composer);
+}
+
+.selection-ask-input {
+  flex: 1;
+  min-width: 0;
+  max-height: 120px;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-md);
+  line-height: 1.4;
+  resize: none;
+  field-sizing: content;
+}
+
+.selection-ask-input:focus {
+  outline: 0;
+}
+
+.selection-ask-input::placeholder {
+  color: var(--text-3);
+}
+
+.selection-ask-more {
+  display: grid;
+  place-items: center;
+  width: var(--composer-button);
+  height: var(--composer-button);
+  border-radius: 50%;
+  background: var(--surface-sunken);
+  color: var(--text-2);
+}
+
+.selection-ask-more:hover,
+.selection-ask-more[aria-expanded="true"] {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+.selection-ask-more:focus-visible,
+.selection-ask-start:focus-visible,
+.selection-ask-send:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.selection-ask-menu {
+  min-width: 248px;
+}
+
+.selection-ask-label {
+  flex: 1;
+}
+
+.selection-ask-key {
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--text-xs);
+}
+
+::highlight(tnega-ask) {
+  background: var(--selection);
+}
+
+/* Snow over the chat (app.md, "Snow"): drawn on one canvas over the work surface, never in the way. */
+.snowfall {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }

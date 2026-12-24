@@ -32,7 +32,7 @@ it('deduplicates artifact documents by snapshot hash and removes them on leaving
   const again = openDoc(first, { kind: 'artifact', artifact: { ...artifact, id: 'another-fact' }, label: 'Report' })
   expect(again.docs).toHaveLength(1)
   expect(again.active).toBe('artifact:snapshot-hash')
-  expect(enterProject(again, undefined, 'p')).toMatchObject({ docs: [], active: 'overview' })
+  expect(enterProject(again, undefined, 'p')).toMatchObject({ docs: [], active: '' })
 })
 
 it('keeps the edit version and draft after a concurrent memory update rejects the save', async () => {

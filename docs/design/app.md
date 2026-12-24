@@ -23,6 +23,14 @@ the one thing to press (`--accent`), three greys for text (`--text`, `--text-2`,
 the "Needs you" label. Never use rust for anything else, and never a filled pill for status.
 Colours come only from `tokens.css`, light and dark together.
 
+## Mark
+
+The mark is the **soft cloud** (2026-12-24, canvas board 33, option B): one uncut cumulus shaded
+top to bottom, ink on light and paper on dark (`--brand-cloud-top` / `-bottom` / `-lip`), with a
+faint lip at its base. The app icon is the ink cloud on a paper tile, the cloud at 74% of the tile;
+the tab icon is the bare cloud, ink on light and paper on dark. The main agent's avatar is the same
+cloud. The old cut cloud is retired. Details and the files to sync: `tnega-design.md` §2.
+
 ## Frame
 
 - Surfaces, back to front: **frame** (sidebar and title bar, no border), **work surface** (chat,
@@ -57,12 +65,21 @@ A part never shows more than one signal and one grey line until asked.
 
 Status is a signal, not a word (`Signal.tsx`, `lib/work-items.ts`):
 
-- rust dot: needs you;
-- pulsing grey dot: working (still under `prefers-reduced-motion`);
+- rust bead: needs you (a failure too);
+- ink bead: working. A tiny bead rolls in from the top right and merges, and the bead wobbles
+  (2.2 s loop, each row at its own phase; still under `prefers-reduced-motion`);
 - otherwise the time since it last changed, in `--text-3` ("now", "5m", "3h", "Tue", "Oct 3").
 
+The mark is a **water bead** like rain on glass (Ocean Rain, 12-24; board 37 InkBead): a smooth,
+slightly uneven oval with a radial gradient (light centre, colour, darker rim), a white light catch
+at the top left, a faint glint at the bottom right, a soft offset shadow and two or three tiny beads
+beside it. It is `Bead` in `Signal.tsx`; 12 px in rows, 11 px in the title bar (`--bead-size`).
+Tones are only the `--bead-*` tokens: Paper uses the drawn tones; other palettes derive them from
+`--attention` and `--text`. In the dark, the working bead is pale (light ink on a dark page) and the
+shadow is black. Never draw a flat round dot for status.
+
 The word ("Needs you", "Working", "Done") is for screen readers and tooltips only. A folded group
-keeps one signal: a rust dot if anything in it needs you, else a grey dot and how many work.
+keeps one signal: a rust bead if anything in it needs you, else an ink bead and how many work.
 
 ## Sidebar
 
@@ -109,15 +126,16 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
   for later turns. Steps that came before newer narration fold to one grey line again. When folded
   while a step runs, the `Working` line keeps the current step inline ("Working · 12s · Reading a.ts").
 - **Living waits** keep long pauses calm and grounded without breaking Paper restraint:
-  - A miniature kinetic sliced cloud (`16 px`, muted ink — never rust or blue) accompanies the live
-    waiting line and the active `Working` head. Clicking the waiting cloud gives a gentle tactile
-    puff and advances the quiet phrase without stealing focus from the composer.
+  - A miniature kinetic soft cloud (`16 px`, uncut cumulus shaded ink with a base lip — never rust
+    or blue) accompanies the live waiting line and the active `Working` head. Clicking the waiting
+    cloud gives a gentle tactile puff and advances the quiet phrase without stealing focus from the
+    composer.
   - Phase-aware, grounded phrases fade in quietly after `3 s` (so quick replies show only
     `"Thinking"` or `"Working"`), followed by a tabular elapsed counter (`· 7s`) after `7 s`.
   - The active step rail carries a subtle traveling ink-flow sheen, streaming reasoning shows a
     live tabular elapsed clock (`Thinking · 6s`), and long-running tools (`≥ 5 s`) add a quiet
     `· still running` hint in muted ink.
-  - Contextual Paper loading states show a miniature breathing sliced cloud and a short label
+  - Contextual Paper loading states show a miniature breathing soft cloud and a short label
     (`"Opening terminal…"`, `"Preparing diff…"`, and similar).
   - All motion stops cleanly under `prefers-reduced-motion`.
 - **A step** is one 28 px row on a hairline rail: its mark (grey check when done, dark pulsing
@@ -128,7 +146,7 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
 - **Changed files** are one filled tile (no outline): "Edited 3 files" over their names in grey, the line counts at
   the right; it opens the change.
 - **An approval** is part of the composer, never in the panel: a tinted band on top of the same
-  raised shell, with the chosen answer as a lifted white row. It holds a rust dot and
+  raised shell, with the chosen answer as a lifted white row. It holds a rust bead and
   the question ("Run this command?"), why in grey at the right, the command in a sunken mono
   box, then numbered answers. 1 Yes (this call only), 2 Yes, and … from now on (only when the
   call offers a scope for the session), 3 No, tell tnega what to do instead (hands the composer
@@ -138,23 +156,35 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
 
 ## Side panel
 
-- **Tabs are underlined words** the height of the title bar: Overview, Changes, Files, Terminal,
-  Browser. No counts. A tab that needs you gets the rust dot after its word, nothing else. Tabs
-  never look like buttons.
-- **Overview comes first** and reads top to bottom: Plan ("N of M", the current step in bold),
+- **Laid out like Claude's side panel** (Ocean Rain, 12-24). The row on top holds the open tabs,
+  then `+` right after them, then the panel toggle at the far end. Every tool tab opens on demand
+  and closes with its ✕ (a closed Terminal ends its shell); a project's own tabs stay. The open
+  tool tabs, in the order they were opened, survive a reload.
+- **With no tab open, the panel lists what it can open**: a short list in the middle, one row per
+  tool (Overview, Changes, Pull request while there is one, Files, Terminal, Browser, Memory, Side
+  chat), a lucide icon and the word on the left and the shortcut in grey on the right. This list is
+  the one place panel tools carry icons. `+` opens the same list as a menu.
+- **Shortcuts** open a tab, or hide the panel when that tab is already in front: Ctrl+Shift+D
+  Changes, Ctrl+Shift+F Files, Ctrl+` Terminal, Ctrl+; Side chat (⌘ on a Mac). Ctrl+J shows or
+  hides the panel.
+- **Tabs are underlined words** the height of the title bar. No counts. A tab that needs you gets
+  the rust bead after its word, nothing else. Tabs never look like buttons.
+- **Overview is first in the list** and reads top to bottom: Plan ("N of M", the current step in bold),
   Made (files changed with +/−, which opens Changes; outputs open a preview), Helpers (one line,
-  a signal dot), Running in background, Problems (last five). Empty sections are left out.
+  a signal bead), Running in background, Problems (last five). Empty sections are left out.
 - **The context meter** is pinned at the bottom of Overview: "Context · N% of 128k", one bar
   coloured by kind (System, Tool output, Files and memory, Chat, from `--meter-*`), and a
   "Compacts here" mark. Clicking it opens the full context view, which has no tab of its own
   and a "Back to Overview" word.
 - The chat title bar no longer carries a meter or a work pill; a closed panel leaves one
-  panel icon there.
+  panel icon there, the same icon the open panel's toggle shows.
 
 ## Project
 
-- A project's side panel opens on its board (Overview), with Library and Routines beside the
-  work tabs. Project settings live in the project's ··· menu.
+- A project's side panel opens on its **Sky** (below), then its board (Overview), with Library
+  and Routines beside the work tabs. Project settings live in the project's ··· menu.
+- **A decision or permission request waiting on you is part of the project composer**: a tinted
+  band on top of the same raised shell, as in a session's approval; its answers are filled tiles.
 - **A thread opens in the side panel** as a tab beside Overview (Ocean Rain, 12-16), so the
   project chat stays in view: its status, Messages, Stop or Resolve, and **Expand** on the
   toolbar, its own composer docked below.
@@ -166,6 +196,62 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
   status, Messages, Stop or Resolve, "Open in side panel" and "Back to project chat". The
   composer below messages the thread. On a phone there is no panel beside the chat, so a thread
   opens in the column directly.
+
+## Sky
+
+A project is a sky (Ocean Rain, 12-24; boards 29 to 32). After the first build Ocean Rain asked
+for it simple, "like the original but with clouds": the Sky is a list of text lines like the
+Overview, each led by a small cloud whose weather is the thread's state. It is the first tab of
+a project's side panel (`components/project/Sky.tsx`, `lib/sky.ts`).
+
+- **Head**: the project's name, "N needs you · N working" (or "all clear") and "All skies".
+- **The coordinator's line comes first**, led by the ink cloud (the mark, `--brand-cloud-*`):
+  Routing N tasks, Watching N tasks or All clear.
+- **Then one line per thread the coordinator started**: cloud, name with its time on the right,
+  one grey line. Helpers (deeper threads) are puffs beside their thread's cloud, never lines.
+- **Weather, one meaning each**: a cloud that floats with no rain = thinking; light rain =
+  working; faster rain and helper puffs = working with helpers; a puff rising = starting a
+  helper; a warm rust cloud with a soft glow = needs you, the only colour (the grey line turns
+  rust); a green arc, then pale = just finished (ten minutes); dark with a small bolt = failed;
+  faint = queued; pale = idle. A dot dropping into a cloud is a message from the coordinator; one
+  rising out of it is a report back.
+- **Only a line that needs you has buttons at rest**: the open decision's answers under it.
+- **Earlier today**: finished, failed and idle threads from today, then routines due in the next
+  day (queued, with their time as the grey line).
+- **Made today** at the foot: filled tiles for today's pull requests and artifacts.
+- **All skies** (`#skies`, `SkiesPage.tsx`) fills the main area with a grid of filled tiles, one
+  per open project: its name (opens the project), its summary, and the same lines.
+- **Night** (dark theme): faint stars twinkle behind the lines, and in snow season snow falls
+  behind them. Snow never means a state.
+- Colours are the `--sky-*` tokens, all derived from the palette (`--sky-paper` and `--sky-ink`
+  swap at night), so every palette and both themes follow. Every loop is a CSS keyframe;
+  `prefers-reduced-motion` stops each one.
+- The sidebar keeps its small status points; clouds appear only in the Sky and All skies.
+
+## Ask about a selection
+
+Select words in an answer or in your own message and an ink word button, "Ask tnega", appears at
+them (`SelectionAsk.tsx`). It opens a small raised box: the question, a send menu (chevron) and the
+send circle. The words stay marked while you type.
+
+- **Add to message** puts the quote in the composer as a context chip and the question as text,
+  to send with whatever else you write.
+- **Send now** does the same and sends at once (it needs a question).
+- **Default** picks which of the two Enter and the send circle do; Ctrl+Enter (⌘+Enter) does the
+  other. The choice is kept on this device.
+
+Escape closes the menu, then the box. Nothing else in the chat moves.
+
+## Snow
+
+Light snow falls over the chat's work surface and settles on the top edges of the filled things in
+it: your bubbles, code blocks, cards and the composer (`Snowfall.tsx`, `lib/snow.ts`). The drifts
+stay thin (at most 7 px, thinner over rounded corners) and melt slowly, and they move with what
+they sit on. Flakes are `--snow-flake`, settled snow `--snow` with a `--snow-shade` top. One canvas
+that never takes a click; it stops while the window is hidden.
+
+Settings, Appearance, Snow: In season (default, 15 December to 6 January), Always, Off. Never under
+`prefers-reduced-motion`.
 
 ## Composer
 
@@ -183,8 +269,8 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
   kept. A refusal (no key, no microphone) is one grey line beside the microphone.
 - **Voice mode** is the waveform button beside the microphone. It opens a quiet sunken band on top
   of the same composer shell (like an approval, but never rust): the live level or the speaking
-  bars at the left, what you said in grey, what tnega says in ink, then Mute and End. A pulsing grey
-  dot replaces the bars while tnega thinks or its agent works. Escape ends it. Real work the talker
+  bars at the left, what you said in grey, what tnega says in ink, then Mute and End. A working ink
+  bead replaces the bars while tnega thinks or its agent works. Escape ends it. Real work the talker
   hands off appears in the chat as your own message.
 - **There is no Mode.** Auto / Plan / Goal and their backend are gone; the kind of work
   (Code / Docs / Chat) is chosen in the sidebar. Model, Thinking and permissions can change while a
@@ -216,13 +302,13 @@ A pull request lives in the task that opened it (boards 21-24). The seam is `pac
   state word, `head → base` in mono, files and +/-. **Checks**: one row each (check or x mark, name,
   time); a failing row has Log and "Ask tnega to fix". **Review**: open comments as filled tiles
   with "Ask tnega to address", Reply and Resolve; resolved ones are one grey line.
-- **Merge box** pinned at the panel foot, a filled tile: rust dot + "Not ready to merge" + grey
+- **Merge box** pinned at the panel foot, a filled tile: rust bead + "Not ready to merge" + grey
   reasons, or "Ready to merge". Squash and merge (disabled until ready), "Merge when ready" (turns
   on GitHub's auto-merge and asks tnega to fix checks and comments), Close PR.
 - **Chat card**: one per task, under the transcript: `PR #N · title`, a grey line (checks, open
-  comments), a rust dot when it needs you. It opens the tab.
+  comments), a rust bead when it needs you. It opens the tab.
 - **Home**: "Pull requests · N" above the work lists, with Needs you / Mine / To review / All as a
-  radio group; each row has a rust dot when it needs you and at most one action (Ask tnega to fix,
+  radio group; each row has a rust bead when it needs you and at most one action (Ask tnega to fix,
   Review, Merge, or a grey "Merge when ready" while it waits). Hidden without a key.
 - **Review mode**: someone else's open pull request opens as a review. Files on the left with a
   viewed mark each and "tnega's read" under them; the diff on the right with tnega's draft notes

@@ -10,7 +10,8 @@ import { allWork, sessionKind, type WorkItem } from './lib/work-items'
 import type { SettingsSection } from './components/SettingsDialog'
 import type { ChangeRequest } from './components/artifacts/ArtifactFull'
 import type { WorkbenchProject } from './components/workbench/Workbench'
-import { enterProject, openDoc, openSideChat, openTool, persisted, restore, toggle, type WorkbenchState } from './lib/workbench'
+import { enterProject, openDoc, openSideChat, openTool, persisted, restore, SIDE_CHAT_KEY, toggle, type WorkbenchState } from './lib/workbench'
+import { panelShortcut } from './lib/panel-shortcuts'
 import { useChangeCount } from './lib/hooks'
 import { desktopBrowser } from './lib/desktop-browser'
 import { browserAvailable, insertIntoComposer, navigateBrowser } from './lib/browser-live'
@@ -39,6 +40,8 @@ const SettingsDialogLoader = lazyWithPrefetch(() => import('./components/Setting
 const SettingsDialog = SettingsDialogLoader.Component
 const ArtifactFull = lazy(() => import('./components/artifacts/ArtifactFull').then(m => ({ default: m.ArtifactFull })))
 const ArtifactsPage = lazy(() => import('./components/artifacts/ArtifactsPage').then(m => ({ default: m.ArtifactsPage })))
+const SkiesPageLoader = lazyWithPrefetch(() => import('./components/project/SkiesPage').then(m => m.SkiesPage))
+const SkiesPage = SkiesPageLoader.Component
 const WorkbenchLoader = lazyWithPrefetch(() => import('./components/workbench/Workbench').then(m => m.Workbench))
 const Workbench = WorkbenchLoader.Component
 const WorkspaceDialog = lazy(() => import('./components/WorkspaceDialog').then(m => ({ default: m.WorkspaceDialog })))
@@ -46,6 +49,7 @@ const WorkspaceDialog = lazy(() => import('./components/WorkspaceDialog').then(m
 /** Keep aligned with WORKBENCH_MIN_WIDTH in Workbench.tsx without statically importing that chunk. */
 const WORKBENCH_MIN_WIDTH = 320
 const PROJECT_LOADING = <div className="lazy-fallback" data-label="Opening project…" aria-busy="true" />
+const SKIES_LOADING = <div className="lazy-fallback" data-label="Opening skies…" aria-busy="true" />
 const ARTIFACTS_LOADING = <div className="lazy-fallback" data-label="Opening artifacts…" aria-busy="true" />
 const ARTIFACT_LOADING = <div className="lazy-fallback" data-label="Opening artifact…" aria-busy="true" />
 const WORKBENCH_LOADING = <div className="lazy-fallback" data-label="Loading panel…" aria-busy="true" />
@@ -65,7 +69,12 @@ interface ProjectRoute {
 
 function sessionFromHash(): string | undefined {
   const id = location.hash.replace(/^#\/?/, '')
-  return /^[\w-]{6,}$/.test(id) && id !== 'artifacts' ? id : undefined
+  return /^[\w-]{6,}$/.test(id) && id !== 'artifacts' && id !== 'skies' ? id : undefined
+}
+
+/** Every project's sky at once (`#skies`, docs/design/app.md, "Sky"). */
+function skiesFromHash(): boolean {
+  return /^#\/?skies$/.test(location.hash)
 }
 
 /** The Artifacts page (`#artifacts`) or one artifact filling the main area (`#artifacts/<id>`). */
@@ -118,6 +127,7 @@ export function App() {
   const [projectsFor, setProjectsFor] = useState<string | undefined>()
   const [selectedId, setSelectedId] = useState<string | undefined>(sessionFromHash)
   const [artifactRoute, setArtifactRoute] = useState<ArtifactRoute | undefined>(artifactFromHash)
+  const [skiesOpen, setSkiesOpen] = useState(skiesFromHash)
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 860)
   // The search window (Ctrl+K, or the search button atop the sidebar).
   const [searching, setSearching] = useState(false)
@@ -210,19 +220,24 @@ export function App() {
   }), [workspace, openPath, editPath, browserReady])
   const showBrowser = useCallback(() => setWorkbench(current => current.open && current.active === 'browser' ? current : openTool(current, 'browser')), [setWorkbench])
   useEffect(() => desktopBrowser()?.onReveal(showBrowser), [showBrowser])
-  // Ctrl+J shows or hides the Workbench; Ctrl+` opens the terminal, where the host offers one.
-  // A linked server's terminal is not forwarded to this computer.
+  // Ctrl+J shows or hides the Workbench. Ctrl+Shift+D, Ctrl+Shift+F, Ctrl+` and Ctrl+; open Changes,
+  // Files, the terminal (where the host offers one) and the side chat, and hide the panel again when
+  // that tab is already in front. A linked server's terminal is not forwarded to this computer.
   const terminalOffered = useHost().features.terminal !== false && !isRemoteWorkspace(workspace)
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return
-      if (event.key === 'j' || event.key === 'J') {
+      if (!event.shiftKey && (event.key === 'j' || event.key === 'J')) {
         event.preventDefault()
         setWorkbench(toggle)
-      } else if (event.key === '`' && terminalOffered) {
-        event.preventDefault()
-        setWorkbench(current => current.open && current.active === 'terminal' ? toggle(current) : openTool(current, 'terminal'))
+        return
       }
+      const target = panelShortcut(event)
+      if (!target || (target === 'terminal' && !terminalOffered)) return
+      event.preventDefault()
+      const key = target === 'sidechat' ? SIDE_CHAT_KEY : target
+      setWorkbench(current => current.open && current.active === key ? toggle(current)
+        : target === 'sidechat' ? openSideChat(current) : openTool(current, target))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -443,6 +458,7 @@ export function App() {
   const select = useCallback((id: string | undefined) => {
     setMode('sessions')
     setArtifactRoute(undefined)
+    setSkiesOpen(false)
     setSelectedId(id)
     // Transcripts belong to the session being left; the workspace tools stay.
     setWorkbench(current => ({ ...current, docs: current.docs.filter(doc => doc.kind !== 'subagent'), ...(current.active.startsWith('subagent:') ? { active: 'files' } : {}) }))
@@ -453,6 +469,7 @@ export function App() {
   const openProject = useCallback((id: string | undefined, threadId?: string) => {
     setMode('projects')
     setArtifactRoute(undefined)
+    setSkiesOpen(false)
     setProjectRoute({ ...(id ? { id } : {}), ...(threadId ? { threadId } : {}) })
     setHash(id ? `#p/${id}${threadId ? `/${threadId}` : ''}` : '')
     if (window.innerWidth <= 860) setSidebarOpen(false)
@@ -469,7 +486,11 @@ export function App() {
     const onHash = () => {
       const project = projectFromHash()
       const artifacts = artifactFromHash()
-      if (artifacts) {
+      setSkiesOpen(skiesFromHash())
+      if (skiesFromHash()) {
+        setMode('sessions')
+        setArtifactRoute(undefined)
+      } else if (artifacts) {
         setMode('sessions')
         setArtifactRoute(artifacts)
       } else if (project) {
@@ -536,15 +557,25 @@ export function App() {
 
   const openArtifacts = () => {
     setMode('sessions')
+    setSkiesOpen(false)
     setArtifactRoute({ kind: 'all' })
     setHash('#artifacts')
     if (window.innerWidth <= 860) setSidebarOpen(false)
   }
   const openArtifactFull = useCallback((id: string, from?: 'all') => {
     setMode('sessions')
+    setSkiesOpen(false)
     setArtifactRoute({ kind: 'one', id, ...(from ? { from } : {}) })
     setHash(`#artifacts/${id}`)
     // It fills the main area, so the side panel folds away to give it the room.
+    setWorkbench(current => ({ ...current, open: false }))
+  }, [setMode, setWorkbench])
+  /** The Sky tab's "All skies": every project's sky fills the main area. */
+  const openSkies = useCallback(() => {
+    setMode('sessions')
+    setArtifactRoute(undefined)
+    setSkiesOpen(true)
+    setHash('#skies')
     setWorkbench(current => ({ ...current, open: false }))
   }, [setMode, setWorkbench])
   /** In the chat an artifact opens as a side-panel tab; on a phone it fills the screen. */
@@ -783,13 +814,29 @@ export function App() {
               onWorkbench={setWorkbench}
               panelSlot={projectSlot}
               onPanelTabs={setProjectTabs}
+              onOpenSkies={openSkies}
               titleSlot={titleSlot}
             />
           </Suspense>
         )
         : null)}
 
-      {inProject && workspace ? null : workspace && artifactRoute?.kind === 'all'
+      {inProject && workspace ? null : workspace && skiesOpen
+        ? (
+          <Suspense fallback={SKIES_LOADING}>
+            <SkiesPage
+              workspace={workspace}
+              projects={projects}
+              sidebarOpen={sidebarOpen}
+              onToggleSidebar={handleToggleSidebar}
+              onOpenProject={(id, threadId) => {
+                openProject(id, threadId)
+                setWorkbench(current => ({ ...current, open: true }))
+              }}
+            />
+          </Suspense>
+        )
+        : workspace && artifactRoute?.kind === 'all'
         ? (
           <Suspense fallback={ARTIFACTS_LOADING}>
             <ArtifactsPage

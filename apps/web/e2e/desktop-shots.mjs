@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
 import { installFixtures, workspace } from './fixtures.mjs'
+import { openPanelTab } from './panel.mjs'
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const artifacts = process.env.SHOTS_DIR ?? resolve(web, 'e2e/.artifacts/desktop')
@@ -38,15 +39,28 @@ try {
       ['files', '#session-fixture', async page => {
         await page.locator('.agent-body').first().waitFor()
         if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
-        await page.getByRole('tab', { name: /^Files/ }).click().catch(() => undefined)
+        await openPanelTab(page, 'Files')
         await page.locator('.file-tree-row', { hasText: 'docs' }).click()
         await page.locator('.file-tree-row', { hasText: 'brief.md' }).click()
       }],
       ['work', '#session-work', async page => {
         await page.locator('.agent-body').first().waitFor()
         if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
-        await page.getByRole('tab', { name: 'Overview' }).click()
+        await openPanelTab(page, 'Overview')
         await page.locator('.overview-section').first().waitFor()
+      }],
+      ['panel', '#session-work', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
+        await page.locator('.wb-launcher').waitFor()
+      }],
+      ['panel-tabs', '#session-work', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
+        await openPanelTab(page, 'Changes')
+        await openPanelTab(page, 'Files')
+        await page.getByRole('button', { name: 'Open a tab' }).click()
+        await page.getByRole('menuitem', { name: /^Side chat/ }).waitFor()
       }],
       ['model-menu', '#session-work', async page => {
         await page.locator('.agent-body').first().waitFor()
@@ -61,13 +75,13 @@ try {
       ['pull', '#session-work', async page => {
         await page.locator('.agent-body').first().waitFor()
         if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
-        await page.getByRole('tab', { name: 'Pull request' }).click()
+        await openPanelTab(page, 'Pull request')
         await page.locator('.pull-merge, .pull-sheet').first().waitFor()
       }],
       ['review', '#session-review', async page => {
         await page.locator('.agent-body').first().waitFor()
         if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
-        await page.getByRole('tab', { name: 'Pull request' }).click()
+        await openPanelTab(page, 'Pull request')
         await page.getByText('tnega suggests').first().waitFor()
         await page.getByRole('button', { name: 'Keep' }).first().click()
         await page.getByRole('button', { name: 'Comment on line 19' }).click()
@@ -107,14 +121,14 @@ try {
       ['memory', '#session-work', async page => {
         await page.locator('.agent-body').first().waitFor()
         if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
-        await page.getByRole('tab', { name: 'Memory' }).click()
+        await openPanelTab(page, 'Memory')
         await page.getByText('Read when needed', { exact: false }).waitFor()
         await page.getByText('Dreaming').first().waitFor()
       }],
       ['memory-file', '#session-work', async page => {
         await page.locator('.agent-body').first().waitFor()
         if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
-        await page.getByRole('tab', { name: 'Memory' }).click()
+        await openPanelTab(page, 'Memory')
         await page.getByRole('button', { name: 'Open conventions.md, not checked' }).click()
         await page.getByText('Nobody has confirmed it.').waitFor()
       }],
@@ -129,19 +143,40 @@ try {
         await page.getByRole('button', { name: 'Expand', exact: true }).click()
         await page.getByRole('button', { name: 'Open in side panel', exact: true }).waitFor()
       }],
+      ['sky', '#p/sky', async page => page.locator('.sky-list').first().waitFor(), undefined, 'sky'],
+      ['skies', '#skies', async page => page.locator('.skies-tile').nth(3).waitFor(), undefined, 'sky'],
       ['thread', '#p/project/writer', async page => page.getByText('Done. The headings are shorter.').first().waitFor()],
       ['projects', '', async page => page.getByRole('heading', { name: 'Projects' }).waitFor(), 'projects'],
+      // Snow needs motion, and time to settle on the bubbles and the composer.
+      ['snow', '#session-fixture', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        await page.locator('canvas.snowfall').waitFor()
+        await delay(Number(process.env.SHOTS_SNOW_MS ?? 45000))
+      }, undefined, 'snow'],
+      ['ask', '#session-fixture', async page => {
+        const words = page.locator('.agent-body p').first()
+        await words.waitFor()
+        const box = await words.boundingBox()
+        await page.mouse.move(box.x + 4, box.y + box.height / 2)
+        await page.mouse.down()
+        await page.mouse.move(box.x + Math.min(box.width - 4, 260), box.y + box.height / 2, { steps: 8 })
+        await page.mouse.up()
+        await page.getByRole('button', { name: 'Ask tnega' }).click()
+        await page.getByRole('textbox', { name: 'Ask about the selected words' }).fill('Why this order?')
+        await page.getByRole('button', { name: 'Send options' }).click()
+      }, undefined, 'ask'],
     ]
-    for (const [name, hash, ready, mode] of shots) {
+    for (const [name, hash, ready, mode, motion] of shots) {
       if (only && !only.includes(name)) continue
-      const context = await browser.newContext({ viewport: { width: Number(process.env.SHOTS_WIDTH ?? 1724), height: Number(process.env.SHOTS_HEIGHT ?? 978) }, deviceScaleFactor: scale, reducedMotion: 'reduce' })
-      await installFixtures(context)
-      await context.addInitScript(({ workspace, theme, origin, mode }) => {
+      const context = await browser.newContext({ viewport: { width: Number(process.env.SHOTS_WIDTH ?? 1724), height: Number(process.env.SHOTS_HEIGHT ?? 978) }, deviceScaleFactor: scale, reducedMotion: motion ? 'no-preference' : 'reduce' })
+      await installFixtures(context, { skies: motion === 'sky' })
+      await context.addInitScript(({ workspace, theme, origin, mode, motion }) => {
         if (location.origin !== origin) return
         localStorage.setItem('tnega.workspace', workspace)
         localStorage.setItem('tnega.theme', theme)
         if (mode) localStorage.setItem('tnega.mode', mode)
-      }, { workspace, theme, origin, mode })
+        localStorage.setItem('tnega.snow', motion === 'snow' || (motion === 'sky' && theme === 'dark') ? 'on' : 'off')
+      }, { workspace, theme, origin, mode, motion })
       const page = await context.newPage()
       const errors = []
       page.on('pageerror', error => errors.push(error.message))

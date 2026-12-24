@@ -1,4 +1,5 @@
 import { URL } from 'node:url'
+import { skyProjects } from './sky-fixtures.mjs'
 
 /** Durable, deliberately short messages: fixtures exercise the real App, not a component harness. */
 export const workspace = 'D:/fixture/workspace'
@@ -214,7 +215,8 @@ const artifactEvents = [
   { id: 'a12', seq: 12, ts: at - 18_000, type: 'turn/end', payload: { turn: 2, finishReason: 'stop' } },
 ]
 
-export async function installFixtures(context) {
+/** `skies`: also list the Sky screenshot projects (sky-fixtures.mjs). */
+export async function installFixtures(context, { skies = false } = {}) {
   const unexpected = []
   const navigation = []
   const streamCursors = []
@@ -228,6 +230,15 @@ export async function installFixtures(context) {
     const path = url.pathname
     const method = request.method()
     const json = body => route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) })
+    const skyProject = skies ? skyProjects.find(item => path.startsWith(`/api/projects/${item.record.id}`)) : undefined
+    if (skyProject && method === 'GET') {
+      const base = `/api/projects/${skyProject.record.id}`
+      if (path === `${base}/stream`) return route.fulfill({ contentType: 'text/event-stream', body: `data: ${JSON.stringify({ type: 'heartbeat', at: Date.now() })}\n\n` })
+      if (path === `${base}/usage`) return json({ total: totals, since: totals, byThread: [] })
+      if (path === base) return json(skyProject.snapshot)
+      const thread = skyProject.snapshot.threads.find(item => path === `${base}/threads/${item.id}`)
+      if (thread) return json({ thread, events: [] })
+    }
     if (path === '/api/projects/project/stream' && method === 'GET') {
       streamCursors.push(Number(url.searchParams.get('after')))
       if (deliverLate) delivered = true
@@ -298,7 +309,8 @@ export async function installFixtures(context) {
       if (path === '/api/projects') {
         const threadList = threads.filter(thread => thread.depth === 1).map(thread => ({ id: thread.id, label: thread.label, state: thread.state, working: false, updatedAt: thread.updatedAt,
           ...(thread.state === 'waiting' ? { detail: 'Which headings should stay?' } : {}) }))
-        return json({ projects: [{ ...project, threads: { waiting: 1, failed: 0, working: 0 }, threadList }] })
+        const extra = skies ? skyProjects.map(item => ({ ...item.record, threads: { waiting: 0, failed: 0, working: 0 }, threadList: [] })) : []
+        return json({ projects: [...extra, { ...project, threads: { waiting: 1, failed: 0, working: 0 }, threadList }] })
       }
       if (path === '/api/projects/project') {
         const history = longHistory ? Array.from({ length: 60 }, (_, index) => message(`history-${index}`, index % 2 ? 'writer' : 'coordinator', [index % 2 ? 'coordinator' : 'writer'], 'progress', `History message ${index}: one concise update.`, 12000 + index * 1000)) : []

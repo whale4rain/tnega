@@ -10,6 +10,8 @@ import { ComputerHint } from './ComputerHint'
 import { MxcHint } from './MxcHint'
 import { useHost } from '../lib/host'
 import { WelcomeHero } from './Welcome'
+import { SelectionAsk } from './SelectionAsk'
+import { Snowfall } from './Snowfall'
 import { copyToClipboard, errorText, folderName, useScrollPinning, useStableCallback } from '../lib/hooks'
 import { inTitleBar } from '../lib/desktop-chrome'
 import { confirmDialog } from '../lib/dialogs'
@@ -36,7 +38,7 @@ import { useProcessView } from '../lib/process-view'
 import { Composer, type RunSettings } from './Composer'
 import type { ArgumentSuggestion } from './PromptBox'
 import { Menu } from './Menu'
-import { Signal } from './Signal'
+import { Bead, Signal } from './Signal'
 import { Timeline, type TimelineActions, type TimelineAgent, type TimelineSky } from './Timeline'
 import { QuestionPanel } from './QuestionPanel'
 import { QueuedMessages, type QueuedMessage } from './QueuedMessages'
@@ -1117,7 +1119,7 @@ export const Conversation = memo(function Conversation({
           {/* What the task is doing, as a small signal and a grey word; Stop beside it while it works (docs/design/app.md, "Frame"). */}
           {(live || waiting) && (
             <span className={`title-status signal-${waiting ? 'you' : 'working'}`} role="status">
-              <span className="signal-dot" aria-hidden />
+              <Bead />
               {waiting ? 'Needs you' : 'Working'}
             </span>
           )}
@@ -1145,6 +1147,8 @@ export const Conversation = memo(function Conversation({
 
       {/* The work surface (docs/design/app.md, "Frame"): white and rounded on the warm frame, under the title bar. */}
       <div className="work-surface">
+      <Snowfall />
+      <SelectionAsk scope={scroller} />
       <div className="conv-scroll" ref={scroller} onScroll={onScrollWithPaging}>
         <div className="conv-column">
           {/* Install hints are about the machine the host runs on: on a server that is not the person's. */}
@@ -1396,7 +1400,7 @@ export function ApprovalCard({ approval, onAnswer, autoFocus = true }: { approva
       }}
     >
       <div className="approval-head">
-        <span className="signal signal-you" aria-hidden><span className="signal-dot" /></span>
+        <span className="signal signal-you" aria-hidden><Bead /></span>
         <span className="approval-question">{question}</span>
         {why && <span className="approval-why">{why}</span>}
       </div>

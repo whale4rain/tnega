@@ -106,7 +106,8 @@ guide:
 - New file, change, terminal, browser or document views go into the
   Workbench as a tool or document tab, not a new drawer.
 - Status is a signal (`components/Signal.tsx`, `docs/design/app.md`): a rust
-  dot only for "needs you", a pulsing grey dot for working, otherwise a time.
+  water bead only for "needs you", an ink bead that wobbles for working,
+  otherwise a time. A flat round status dot is a finding.
   A status word, a filled pill or rust used for anything else is a finding.
 - Animation respects `prefers-reduced-motion`; durations use
   `--duration-fast` / `--duration-med`.

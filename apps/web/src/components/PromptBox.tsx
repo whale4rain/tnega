@@ -133,6 +133,7 @@ export function PromptBox({
   const [text, setText] = useState('')
   const [images, setImages] = useState<ImageAttachment[]>([])
   const [contexts, setContexts] = useState<ComposerContext[]>([])
+  const [sendSoon, setSendSoon] = useState(0)
   const [files, setFiles] = useState<AttachedFile[]>([])
   const fileKey = useRef(0)
   const [reading, setReading] = useState(0)
@@ -314,6 +315,8 @@ export function PromptBox({
         const block = detail.text
         setText(current => current.trim() ? `${current.trimEnd()}\n\n${block}\n\n` : `${block}\n\n`)
       }
+      // Sent once the render with the new contents has happened (see the effect after `submit`).
+      if (detail.send) setSendSoon(count => count + 1)
       requestAnimationFrame(() => {
         const el = input.current
         if (!el) return
@@ -475,6 +478,13 @@ export function PromptBox({
       setDismissed('')
     }
   }
+
+  // An insert that asked to be sent goes out with what the composer holds now.
+  const submitRef = useRef(submit)
+  submitRef.current = submit
+  useEffect(() => {
+    if (sendSoon > 0) void submitRef.current()
+  }, [sendSoon])
 
   const pick = (event: ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(event.target.files ?? [])

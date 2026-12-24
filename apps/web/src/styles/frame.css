@@ -417,7 +417,8 @@
   padding-top: 6px;
 }
 
-/* --- Signals (Layers): rust only for "needs you", a pulsing grey dot while working, else a time. -- */
+/* --- Signals (Layers): a water bead, rust only for "needs you", an ink bead that wobbles while
+   working, else a time. Tones are the --bead-* tokens; the drawing is board 37 (InkBead). ------- */
 
 .signal {
   display: inline-flex;
@@ -427,27 +428,62 @@
 }
 
 .signal-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: var(--radius-full);
-  background: var(--text-2);
+  --bead-hi: var(--bead-work-hi);
+  --bead-mid: var(--bead-work-mid);
+  --bead-rim: var(--bead-work-rim);
+  width: var(--bead-size, 12px);
+  height: var(--bead-size, 12px);
+  flex: none;
+  overflow: visible;
 }
 
 .signal-you .signal-dot {
-  background: var(--attention);
+  --bead-hi: var(--bead-you-hi);
+  --bead-mid: var(--bead-you-mid);
+  --bead-rim: var(--bead-you-rim);
 }
 
-.signal-working .signal-dot {
-  animation: signal-pulse 1.4s ease-in-out infinite;
+.bead-hi { stop-color: var(--bead-hi); }
+.bead-mid { stop-color: var(--bead-mid); }
+.bead-rim { stop-color: var(--bead-rim); }
+.bead-shadow { fill: var(--bead-shadow); }
+.bead-drop { fill: var(--bead-mid); }
+.bead-spark { fill: var(--bead-light); opacity: 0.75; }
+.bead-catch { fill: none; stroke: var(--bead-light); stroke-opacity: 0.85; stroke-width: 1.1; stroke-linecap: round; }
+.bead-glint { fill: var(--bead-light); opacity: 0.18; }
+
+/* Only a working bead has a drop rolling in. */
+.bead-merge { opacity: 0; }
+
+.signal-working .bead-body {
+  animation: bead-wobble 2.2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
 }
 
-@keyframes signal-pulse {
-  0%, 100% { opacity: 0.35; }
-  50% { opacity: 1; }
+.signal-working .bead-merge {
+  animation: bead-merge 2.2s ease-in infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@keyframes bead-wobble {
+  0%, 50%, 100% { transform: scale(1, 1); }
+  20% { transform: scale(1.07, 0.94); }
+  35% { transform: scale(0.96, 1.04); }
+}
+
+@keyframes bead-merge {
+  0% { transform: translate(5px, -4px) scale(0.9); opacity: 0; }
+  12% { opacity: 1; }
+  22% { transform: translate(3px, -2.4px) scale(0.85); opacity: 1; }
+  26% { transform: translate(1.6px, -1.2px) scale(0.4); opacity: 0; }
+  100% { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .signal-working .signal-dot { animation: none; }
+  .signal-working .bead-body,
+  .signal-working .bead-merge { animation: none; }
 }
 
 .signal-count,

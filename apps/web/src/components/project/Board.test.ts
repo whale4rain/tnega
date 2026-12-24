@@ -59,11 +59,12 @@ it('answers what needs you first, as work rows, and keeps the dashboard out', ()
   const yours = view.getByRole('region', { name: 'Needs you' })
   expect(yours.querySelectorAll('.work-row.tone-you')).toHaveLength(2)
   expect(within(yours).getByText('Which colour for the button?')).toBeTruthy()
-  // A failure reason takes the danger tone; the state is said once per row, as one signal dot.
+  // A failure reason takes the danger tone; the state is said once per row, as one signal bead.
   expect(within(yours).getByText('The build broke').className).toContain('failed')
   for (const row of view.container.querySelectorAll('.work-row')) {
     expect(row.querySelectorAll('.signal').length).toBeLessThanOrEqual(1)
-    expect(row.querySelector('svg')).toBeNull()
+    // No icons: the only drawing in a row is its status bead.
+    expect(row.querySelector('svg:not(.bead)')).toBeNull()
   }
   expect(within(yours).getAllByText('Needs you').length).toBeGreaterThan(0)
   // The step the thread is on, not a segment bar or token count.

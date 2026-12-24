@@ -1,6 +1,6 @@
 import { Check, ChevronDown, ChevronRight, X } from 'lucide-react'
 import { memo, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { BRAND_CLOUD, BRAND_CLOUD_CUTS } from '../lib/avatar'
+import { BRAND_CLOUD, BRAND_CLOUD_LIP } from '../lib/avatar'
 import { useCopy } from '../lib/hooks'
 import type { ProcessView } from '../lib/process-view'
 import type { Block, Entry, SubagentView, ToolView } from '../lib/timeline'
@@ -530,32 +530,27 @@ function turnTook(entry: Extract<Entry, { kind: 'agent' }>): number | undefined 
     ? entry.endedAt - entry.startedAt : undefined
 }
 
-/** Miniature 16px sliced brand cloud split into two clipPath layers for kinetic motion. */
+/** Miniature 16px soft ink cloud (uncut cumulus with base lip) for kinetic wait motion. */
 function LivingCloud({ puffed = false }: { puffed?: boolean }) {
-  const id = useId().replace(/:/g, '')
-  const topClipId = `cloud-top-${id}`
-  const baseClipId = `cloud-base-${id}`
-  const cutY = BRAND_CLOUD_CUTS.ys[0]
-  const baseY = cutY + BRAND_CLOUD_CUTS.height
+  const shade = `living-cloud-shade-${useId().replace(/:/g, '')}`
   return (
     <svg
       width={16}
       height={16}
       viewBox="0 0 64 64"
-      fill="currentColor"
       className={`living-cloud${puffed ? ' is-puffed' : ''}`}
       aria-hidden="true"
     >
       <defs>
-        <clipPath id={topClipId}>
-          <rect x={0} y={0} width={64} height={cutY} />
-        </clipPath>
-        <clipPath id={baseClipId}>
-          <rect x={0} y={baseY} width={64} height={64 - baseY} />
-        </clipPath>
+        <linearGradient id={shade} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" style={{ stopColor: 'var(--brand-cloud-top)' }} />
+          <stop offset="1" style={{ stopColor: 'var(--brand-cloud-bottom)' }} />
+        </linearGradient>
       </defs>
-      <path className="living-cloud-top" d={BRAND_CLOUD} clipPath={`url(#${topClipId})`} />
-      <path className="living-cloud-base" d={BRAND_CLOUD} clipPath={`url(#${baseClipId})`} />
+      <g className="living-cloud-top">
+        <path className="living-cloud-body" d={BRAND_CLOUD} fill={`url(#${shade})`} />
+        <path className="living-cloud-base" d={BRAND_CLOUD_LIP} fill="none" style={{ stroke: 'var(--brand-cloud-lip)' }} strokeWidth="2.2" strokeLinecap="round" />
+      </g>
     </svg>
   )
 }

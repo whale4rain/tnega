@@ -121,6 +121,8 @@ export interface ComposerInsert {
   text?: string
   context?: ComposerContext
   images?: ImageAttachment[]
+  /** Send the message as soon as this is in it (e.g. "Send now" when asking about a selection). */
+  send?: boolean
 }
 
 export function insertIntoComposer(detail: ComposerInsert): void {
