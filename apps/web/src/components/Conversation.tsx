@@ -10,6 +10,8 @@ import { ComputerHint } from './ComputerHint'
 import { MxcHint } from './MxcHint'
 import { useHost } from '../lib/host'
 import { WelcomeHero } from './Welcome'
+import { SelectionAsk } from './SelectionAsk'
+import { Snowfall } from './Snowfall'
 import { copyToClipboard, errorText, folderName, useScrollPinning, useStableCallback } from '../lib/hooks'
 import { inTitleBar } from '../lib/desktop-chrome'
 import { confirmDialog } from '../lib/dialogs'
@@ -1048,6 +1050,8 @@ export function Conversation({
 
       {/* The work surface (docs/design/app.md, "Frame"): white and rounded on the warm frame, under the title bar. */}
       <div className="work-surface">
+      <Snowfall />
+      <SelectionAsk scope={scroller} />
       <div className="conv-scroll" ref={scroller} onScroll={onScrollWithPaging}>
         <div className="conv-column">
           {/* Install hints are about the machine the host runs on: on a server that is not the person's. */}

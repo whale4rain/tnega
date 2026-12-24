@@ -15,7 +15,7 @@
         // Display preferences from Settings → Appearance (lib/display.ts).
         document.documentElement.dataset.palette = 'paper'
         document.documentElement.dataset.glass = 'off'
-        var display = { palette: 'tnega.palette', density: 'tnega.density', textSize: 'tnega.textSize', reading: 'tnega.readingWidth', glass: 'tnega.glass' }
+        var display = { palette: 'tnega.palette', density: 'tnega.density', textSize: 'tnega.textSize', reading: 'tnega.readingWidth', glass: 'tnega.glass', snow: 'tnega.snow' }
         for (var attribute in display) {
           var value = localStorage.getItem(display[attribute])
           if (value && /^[a-z]+$/.test(value)) document.documentElement.dataset[attribute] = value

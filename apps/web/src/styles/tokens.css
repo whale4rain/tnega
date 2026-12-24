@@ -127,6 +127,11 @@
 :root,
 [data-theme="light"] {
   color-scheme: light;
+  /* Snow over the chat (app.md, "Snow"): soft grey flakes that read on white, and settled snow
+     that is white with a grey shade along its top. */
+  --snow: #ffffff;
+  --snow-flake: rgba(124, 128, 136, 0.42);
+  --snow-shade: rgba(40, 44, 52, 0.32);
   /* Switch (controls.md): grey track off, ink on; the knob stays visible on both. Derived per palette. */
   --switch-off: color-mix(in srgb, var(--text) 24%, var(--surface));
   --switch-knob-off: var(--surface-raised);
@@ -217,6 +222,9 @@
  * surface. Measured with docs/design/tnega-design.md#contrast.
  */
 [data-theme="dark"] {
+  --snow: #f3f4f6;
+  --snow-flake: rgba(243, 244, 246, 0.78);
+  --snow-shade: rgba(0, 0, 0, 0.35);
   color-scheme: dark;
   --switch-off: color-mix(in srgb, var(--text) 26%, var(--surface));
   --switch-knob-off: var(--text-2);
