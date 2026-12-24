@@ -1,5 +1,6 @@
 import { X } from 'lucide-react'
-import { Fragment, lazy, memo, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, memo, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { lazyWithPrefetch, scheduleIdle } from '../../lib/hooks'
 import { useMediaQuery } from '../../lib/panels'
 import { useSwipeClose } from '../../lib/swipe'
 import { SHEET_QUERY } from '../Menu'
@@ -12,40 +13,52 @@ import { useOverview } from '../../lib/run-overview'
 import { OverviewView } from './OverviewView'
 import type { SideSession } from './SideChatView'
 
-const loadSideChatView = () => import('./SideChatView')
-const loadBrowserView = () => import('./BrowserView')
-const loadChangesView = () => import('./ChangesView')
-const loadContextView = () => import('./ContextView')
-const loadFilesView = () => import('./FilesView')
-const loadPullRequestView = () => import('../github/PullRequestView')
-const loadArtifactPanel = () => import('../artifacts/ArtifactPanel')
-const loadMemoryView = () => import('../memory/MemoryView')
-const loadSubagentView = () => import('./SubagentView')
-const loadTerminalView = () => import('./TerminalView')
+const SideChatLoader = lazyWithPrefetch(() => import('./SideChatView').then(m => m.SideChatView))
+const BrowserLoader = lazyWithPrefetch(() => import('./BrowserView').then(m => m.BrowserView))
+const ChangesLoader = lazyWithPrefetch(() => import('./ChangesView').then(m => m.ChangesView))
+const ContextLoader = lazyWithPrefetch(() => import('./ContextView').then(m => m.ContextView))
+const FilesLoader = lazyWithPrefetch(() => import('./FilesView').then(m => m.FilesView))
+const PullRequestLoader = lazyWithPrefetch(() => import('../github/PullRequestView').then(m => m.PullRequestView))
+const ArtifactPanelLoader = lazyWithPrefetch(() => import('../artifacts/ArtifactPanel').then(m => m.ArtifactPanel))
+const MemoryLoader = lazyWithPrefetch(() => import('../memory/MemoryView').then(m => m.MemoryView))
+const SubagentLoader = lazyWithPrefetch(() => import('./SubagentView').then(m => m.SubagentView))
+const TerminalLoader = lazyWithPrefetch(() => import('./TerminalView').then(m => m.TerminalView))
 
-const SideChatView = lazy(() => loadSideChatView().then(m => ({ default: m.SideChatView })))
-const BrowserView = lazy(() => loadBrowserView().then(m => ({ default: m.BrowserView })))
-const ChangesView = lazy(() => loadChangesView().then(m => ({ default: m.ChangesView })))
-const ContextView = lazy(() => loadContextView().then(m => ({ default: m.ContextView })))
-const FilesView = lazy(() => loadFilesView().then(m => ({ default: m.FilesView })))
-const PullRequestView = lazy(() => loadPullRequestView().then(m => ({ default: m.PullRequestView })))
-const ArtifactPanel = lazy(() => loadArtifactPanel().then(m => ({ default: m.ArtifactPanel })))
-const MemoryView = lazy(() => loadMemoryView().then(m => ({ default: m.MemoryView })))
-const SubagentView = lazy(() => loadSubagentView().then(m => ({ default: m.SubagentView })))
-const TerminalView = lazy(() => loadTerminalView().then(m => ({ default: m.TerminalView })))
+const SideChatView = SideChatLoader.Component
+const BrowserView = BrowserLoader.Component
+const ChangesView = ChangesLoader.Component
+const ContextView = ContextLoader.Component
+const FilesView = FilesLoader.Component
+const PullRequestView = PullRequestLoader.Component
+const ArtifactPanel = ArtifactPanelLoader.Component
+const MemoryView = MemoryLoader.Component
+const SubagentView = SubagentLoader.Component
+const TerminalView = TerminalLoader.Component
 
 const PREFETCH_TOOL: Partial<Record<ToolId, () => Promise<unknown>>> = {
-  files: loadFilesView,
-  changes: loadChangesView,
-  pull: loadPullRequestView,
-  terminal: loadTerminalView,
-  browser: loadBrowserView,
-  memory: loadMemoryView,
-  context: loadContextView,
+  files: FilesLoader.prefetch,
+  changes: ChangesLoader.prefetch,
+  pull: PullRequestLoader.prefetch,
+  terminal: TerminalLoader.prefetch,
+  browser: BrowserLoader.prefetch,
+  memory: MemoryLoader.prefetch,
+  context: ContextLoader.prefetch,
 }
 
 const MOD = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'
-const PANEL_LOADING = <div className="panel-loading" aria-busy="true" />
+const TAB_LOADING: Record<'changes' | 'files' | 'terminal' | 'browser' | 'context' | 'memory' | 'pull' | 'artifact' | 'sidechat' | 'helper', ReactNode> = {
+  changes: <div className="panel-loading" data-label="Preparing diff…" aria-busy="true" />,
+  files: <div className="panel-loading" data-label="Loading files…" aria-busy="true" />,
+  terminal: <div className="panel-loading" data-label="Opening terminal…" aria-busy="true" />,
+  browser: <div className="panel-loading" data-label="Loading browser…" aria-busy="true" />,
+  context: <div className="panel-loading" data-label="Loading context…" aria-busy="true" />,
+  memory: <div className="panel-loading" data-label="Loading memory…" aria-busy="true" />,
+  pull: <div className="panel-loading" data-label="Loading pull request…" aria-busy="true" />,
+  artifact: <div className="panel-loading" data-label="Loading artifact…" aria-busy="true" />,
+  sidechat: <div className="panel-loading" data-label="Opening side chat…" aria-busy="true" />,
+  helper: <div className="panel-loading" data-label="Opening helper…" aria-busy="true" />,
+}
+const DEFAULT_PANEL_LOADING = <div className="panel-loading" data-label="Loading panel…" aria-busy="true" />
 
 const PROJECT_META: Record<ProjectTabId, { label: string; hint: string }> = {
   board: { label: 'Overview', hint: 'Every thread at a glance' },
@@ -149,11 +162,25 @@ export const Workbench = memo(function Workbench({
   // Overview and Context belong to a session; a project screen has its own panels instead. Context has
   // no tab of its own: the meter at the foot of Overview opens it.
   const tools = (['overview', 'changes', 'pull', 'files', 'terminal', 'browser', 'memory'] as const).filter(tool => (tool !== 'browser' || browser) && (tool !== 'overview' || !project) && (tool !== 'terminal' || terminal) && (tool !== 'pull' || pullUrl !== undefined))
-  const keep = (tool: ToolId, view: ReactNode) => (visited.has(tool) || active === tool) && (
+  const keep = (tool: ToolId, view: ReactNode, fallback: ReactNode = DEFAULT_PANEL_LOADING) => (visited.has(tool) || active === tool) && (
     <div className="wb-pane" hidden={active !== tool} key={tool}>
-      <Suspense fallback={PANEL_LOADING}>{view}</Suspense>
+      <Suspense fallback={fallback}>{view}</Suspense>
     </div>
   )
+  // Prefetch lightweight tab chunks once the panel opens on idle so switching tabs
+  // avoids Suspense's ~300ms fallback throttle. Keep Terminal (@xterm/*) deferred
+  // until hover, focus, or click.
+  useEffect(() => {
+    if (!open) return
+    return scheduleIdle(() => {
+      void ChangesLoader.prefetch()
+      void FilesLoader.prefetch()
+      void MemoryLoader.prefetch()
+      if (!project) void ContextLoader.prefetch()
+      if (browser) void BrowserLoader.prefetch()
+      if (pullUrl) void PullRequestLoader.prefetch()
+    }, 800, 120)
+  }, [open, project, browser, pullUrl])
   const doc = state.docs.find(item => item.key === active)
   // The rail scrolls without a scrollbar, so bring the selected tab into view. Only the rail scrolls:
   // `scrollIntoView` would also scroll the app frame, and while the panel is folded past the window
@@ -235,31 +262,31 @@ export const Workbench = memo(function Workbench({
             onOpenContext={() => onChange(current => select(current, 'context'))}
           />
         ))}
-        {pullUrl && keep('pull', <PullRequestView key={`${workspace}\n${pullUrl}`} workspace={workspace} url={pullUrl} visible={open && active === 'pull'} draft={overview?.review} />)}
-        {keep('files', <FilesView workspace={workspace} focus={state.focus} onPreview={path => onChange(current => openDoc(current, { kind: 'preview', path }))} />)}
-        {keep('changes', <ChangesView workspace={workspace} visible={open && active === 'changes'} focus={state.focus} onCount={onChangeCount} onOpenInFiles={path => onChange(current => openTool(current, 'files', path))} onPreview={path => onChange(current => openDoc(current, { kind: 'preview', path }))} />)}
-        {terminal && keep('terminal', <TerminalView workspace={workspace} visible={open && active === 'terminal'} />)}
-        {keep('memory', <MemoryView workspace={workspace} visible={open && active === 'memory'} />)}
+        {pullUrl && keep('pull', <PullRequestView key={`${workspace}\n${pullUrl}`} workspace={workspace} url={pullUrl} visible={open && active === 'pull'} draft={overview?.review} />, TAB_LOADING.pull)}
+        {keep('files', <FilesView workspace={workspace} focus={state.focus} onPreview={path => onChange(current => openDoc(current, { kind: 'preview', path }))} />, TAB_LOADING.files)}
+        {keep('changes', <ChangesView workspace={workspace} visible={open && active === 'changes'} focus={state.focus} onCount={onChangeCount} onOpenInFiles={path => onChange(current => openTool(current, 'files', path))} onPreview={path => onChange(current => openDoc(current, { kind: 'preview', path }))} />, TAB_LOADING.changes)}
+        {terminal && keep('terminal', <TerminalView workspace={workspace} visible={open && active === 'terminal'} />, TAB_LOADING.terminal)}
+        {keep('memory', <MemoryView workspace={workspace} visible={open && active === 'memory'} />, TAB_LOADING.memory)}
         {open && active === 'browser' && browser && (
-          <div className="wb-pane"><Suspense fallback={PANEL_LOADING}><BrowserView width={width} /></Suspense></div>
+          <div className="wb-pane"><Suspense fallback={TAB_LOADING.browser}><BrowserView width={width} /></Suspense></div>
         )}
         {active === 'context' && !project && (
           <div className="wb-pane">
             <button type="button" className="text-button wb-back" onClick={() => onChange(current => select(current, 'overview'))}>Back to Overview</button>
-            <Suspense fallback={PANEL_LOADING}><ContextView workspace={workspace} sessionId={sessionId} visible={open} /></Suspense>
+            <Suspense fallback={TAB_LOADING.context}><ContextView workspace={workspace} sessionId={sessionId} visible={open} /></Suspense>
           </div>
         )}
         {/* Mounted while its tab exists, so the chat survives switching tabs; closing the tab ends it. */}
         {sideChat?.kind === 'sidechat' && (
           <div className="wb-pane" hidden={active !== sideChat.key}>
-            <Suspense fallback={PANEL_LOADING}>
+            <Suspense fallback={TAB_LOADING.sidechat}>
               <SideChatView workspace={workspace} ask={sideChat.ask} current={session} visible={open && active === sideChat.key} />
             </Suspense>
           </div>
         )}
         {libraryDocs.map(item => item.kind === 'library' && (
           <div className="wb-pane" key={item.key} hidden={active !== item.key}>
-            <Suspense fallback={PANEL_LOADING}>
+            <Suspense fallback={TAB_LOADING.artifact}>
               <ArtifactPanel workspace={workspace} id={item.id} visible={open && active === item.key} {...(onOpenArtifactFull ? { onOpenFull: () => onOpenArtifactFull(item.id) } : {})} />
             </Suspense>
           </div>
@@ -267,7 +294,7 @@ export const Workbench = memo(function Workbench({
         {doc?.kind === 'preview' && <div className="wb-pane" key={doc.key}><PreviewView workspace={workspace} path={doc.path} /></div>}
         {doc?.kind === 'subagent' && (
           <div className="wb-pane" key={doc.key}>
-            <Suspense fallback={PANEL_LOADING}>
+            <Suspense fallback={TAB_LOADING.helper}>
               <SubagentView workspace={workspace} id={doc.id} label={doc.label} onOpenSubagent={(id, label) => onChange(current => openDoc(current, { kind: 'subagent', id, label }))} />
             </Suspense>
           </div>

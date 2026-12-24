@@ -34,6 +34,20 @@ describe('splitSettledMarkdown', () => {
     const list = '- one\n\n- two'
     expect(splitSettledMarkdown(list)).toEqual({ settled: '', active: list })
   })
+
+  it('keeps a GFM table whole in active until a blank line ends it', () => {
+    const tableWithIntro = 'Summary.\n\n| File | Lines | Purpose |\n|---|---|---|\n| README.md | 6 | Overview |\np'
+    expect(splitSettledMarkdown(tableWithIntro)).toEqual({ settled: '', active: tableWithIntro })
+
+    const pipelessWithIntro = 'Summary.\n\nFile | Lines | Purpose\n---|--- |---\nREADME.md | 6 | Overview\np'
+    expect(splitSettledMarkdown(pipelessWithIntro)).toEqual({ settled: '', active: pipelessWithIntro })
+
+    const completedTable = 'Summary.\n\n| File | Lines | Purpose |\n|---|---|---|\n| README.md | 6 | Overview |\n\nOutro'
+    expect(splitSettledMarkdown(completedTable)).toEqual({
+      settled: 'Summary.\n\n| File | Lines | Purpose |\n|---|---|---|\n| README.md | 6 | Overview |',
+      active: 'Outro',
+    })
+  })
 })
 
 describe('settleMarkdown', () => {
@@ -67,6 +81,23 @@ describe('settleMarkdown', () => {
     expect(settleMarkdown('Parts:\n\n| Part | Use')).toBe('Parts:')
     const table = 'Parts:\n\n| Part | Use |\n| --- | --- |\n| Canopy'
     expect(settleMarkdown(table)).toBe(table)
+  })
+
+  it('holds back an incomplete trailing row without a pipe below a GFM table', () => {
+    const piped = '| File | Lines | Purpose |\n|---|---|---|\n| README.md | 6 | Overview |\np'
+    expect(settleMarkdown(piped)).toBe('| File | Lines | Purpose |\n|---|---|---|\n| README.md | 6 | Overview |')
+
+    const pipeless = 'File | Lines | Purpose\n--- | --- | ---\nREADME.md | 6 | Project overview and file map\np'
+    expect(settleMarkdown(pipeless)).toBe('File | Lines | Purpose\n--- | --- | ---\nREADME.md | 6 | Project overview and file map')
+
+    const withNextPipe = 'File | Lines | Purpose\n--- | --- | ---\nREADME.md | 6 | Project overview and file map\npackage.json | 12 | Manifest'
+    expect(settleMarkdown(withNextPipe)).toBe(withNextPipe)
+
+    const withBlankLine = '| File | Lines | Purpose |\n|---|---|---|\n| README.md | 6 | Overview |\n\nSummary'
+    expect(settleMarkdown(withBlankLine)).toBe(withBlankLine)
+
+    const multiLineProse = '| File | Lines | Purpose |\n|---|---|---|\n| README.md | 6 | Overview |\nFirst note\nSecond note'
+    expect(settleMarkdown(multiLineProse)).toBe(multiLineProse)
   })
 
   it('keeps the words of a link whose target has not arrived', () => {

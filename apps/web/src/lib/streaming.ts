@@ -9,12 +9,22 @@ import { useEffect, useRef, useState } from 'react'
 const FENCE = /^ {0,3}(`{3,}|~{3,})/
 const REF_DEF = /^ {0,3}\[[^\]]+\]:\s/
 const BLOCK_CONTINUATION = /^ {0,3}(?:[-*+]|\d+[.)]|>)/
+const TABLE_LINE = /^ {0,3}\|/
+const TABLE_SEP = /^ {0,3}\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/
+
+/** True when a line at `index` starts a GFM table block (with or without leading pipes). */
+function startsTableAt(lines: readonly string[], index: number): boolean {
+  const line = lines[index] ?? ''
+  if (TABLE_LINE.test(line)) return true
+  const next = lines[index + 1]
+  return next !== undefined && line.includes('|') && TABLE_SEP.test(next)
+}
 
 /**
  * Splits streaming Markdown into a settled leading portion (safe to memoize without re-parsing on
  * every animation frame) and the active trailing chunk. Only splits at a blank-line boundary
  * outside any code fence when there are no reference link definitions and neither side looks like a
- * list or blockquote that CommonMark could join across the blank line.
+ * list, blockquote, or table that CommonMark/GFM could join across the boundary.
  */
 export function splitSettledMarkdown(text: string): { settled: string; active: string } {
   if (!text.includes('\n\n') && !text.includes('\r\n\r\n')) return { settled: '', active: text }
@@ -42,7 +52,14 @@ export function splitSettledMarkdown(text: string): { settled: string; active: s
     if (line.trim() === '') {
       // Split only when the next line exists and is non-empty so the caret stays on the last block.
       const next = lines[i + 1]
-      if (prevWasPlain && !prevBlockStartsWithRef && next !== undefined && next.trim() !== '' && !BLOCK_CONTINUATION.test(next)) {
+      if (
+        prevWasPlain
+        && !prevBlockStartsWithRef
+        && next !== undefined
+        && next.trim() !== ''
+        && !BLOCK_CONTINUATION.test(next)
+        && !startsTableAt(lines, i + 1)
+      ) {
         splitLine = i + 1
       }
       prevWasPlain = false
@@ -62,8 +79,9 @@ export function splitSettledMarkdown(text: string): { settled: string; active: s
 /**
  * The text as it should render while more is still coming: an open code fence is closed, and the
  * last paragraph loses a dangling `**`, `*`, `_` or `` ` `` marker, a link whose target has not
- * arrived, and a table row whose header separator has not arrived. Finished text is never passed
- * through this, so nothing the model wrote is lost.
+ * arrived, a table header whose separator has not arrived, and an incomplete trailing table line
+ * whose pipe has not arrived yet. Finished text is never passed through this, so nothing the model
+ * wrote is lost.
  */
 export function settleMarkdown(text: string): string {
   const lines = text.split('\n')
@@ -88,9 +106,19 @@ export function settleMarkdown(text: string): string {
 
   const head = lines.slice(0, lastBlockStart)
   let tail = lines.slice(lastBlockStart)
-  // A table row with no `| --- |` line under it yet would show as raw pipes.
-  if (tail.length > 0 && tail[0]?.trimStart().startsWith('|') && !tail.some(line => /^\s*\|?\s*:?-{3,}/.test(line))) {
+  const sepIndex = tail.findIndex((line, i) => i >= 1 && (tail[i - 1] ?? '').includes('|') && TABLE_SEP.test(line))
+  if (tail.length > 0 && sepIndex === -1 && tail[0]?.trimStart().startsWith('|')) {
+    // A table row with no `| --- |` line under it yet would show as raw pipes.
     tail = []
+  } else if (
+    sepIndex >= 1
+    && tail.length - 1 > sepIndex
+    && !(tail.at(-1) ?? '').includes('|')
+    && (tail.at(-2) ?? '').includes('|')
+  ) {
+    // A partial next row (especially in pipe-less GFM tables like `package.json | ...`)
+    // has no `|` yet, so remark-gfm would render it as an orphan paragraph below the table.
+    tail = tail.slice(0, -1)
   }
   let block = tail.join('\n')
   block = dropPartialLink(block)

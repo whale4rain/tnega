@@ -1,6 +1,6 @@
-import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api, type ConfigPatch } from '../lib/api'
-import { errorText, useStoredState, type ThemePreference } from '../lib/hooks'
+import { errorText, lazyWithPrefetch, scheduleIdle, useStoredState, type ThemePreference } from '../lib/hooks'
 import { DISPLAY_DEFAULTS, PALETTES, type DisplayChange, type DisplayPreferences } from '../lib/display'
 import { formatComputerApps, isFsGuardMode, parseComputerApps, type ApprovalMode, type ComputerApprovalMode, type ApprovalReviewerSettings, type CommandNetworkMode, type ConfigSnapshot, type Effort, type FsGuardMode, type InsightsSession, type Protocol, type SandboxNetworkSupport } from '../lib/types'
 import { Dialog } from './Dialog'
@@ -16,12 +16,27 @@ import { UpdateSettings } from './UpdateButton'
 import type { DesktopUpdates } from '../lib/desktop-updates'
 import { ServersSettings } from './ServersSettings'
 
-const ModelRoutes = lazy(() => import('./ModelRoutes').then(mod => ({ default: mod.ModelRoutes })))
-const ContextInsights = lazy(() => import('./context/ContextInsights').then(mod => ({ default: mod.ContextInsights })))
-const ServerAdmin = lazy(() => import('./ServerAdmin').then(mod => ({ default: mod.ServerAdmin })))
-const MemorySettings = lazy(() => import('./memory/MemoryView').then(mod => ({ default: mod.MemorySettings })))
+const ModelRoutesLoader = lazyWithPrefetch(() => import('./ModelRoutes').then(mod => mod.ModelRoutes))
+const ContextInsightsLoader = lazyWithPrefetch(() => import('./context/ContextInsights').then(mod => mod.ContextInsights))
+const ServerAdminLoader = lazyWithPrefetch(() => import('./ServerAdmin').then(mod => mod.ServerAdmin))
+const MemorySettingsLoader = lazyWithPrefetch(() => import('./memory/MemoryView').then(mod => mod.MemorySettings))
 
-const SECTION_LOADING = <div className="panel-loading" aria-busy="true" />
+const ModelRoutes = ModelRoutesLoader.Component
+const ContextInsights = ContextInsightsLoader.Component
+const ServerAdmin = ServerAdminLoader.Component
+const MemorySettings = MemorySettingsLoader.Component
+
+const PREFETCH_SECTION: Partial<Record<SectionId, () => Promise<unknown>>> = {
+  model: ModelRoutesLoader.prefetch,
+  usage: ContextInsightsLoader.prefetch,
+  memory: MemorySettingsLoader.prefetch,
+  server: ServerAdminLoader.prefetch,
+}
+
+const MODELS_LOADING = <div className="panel-loading" data-label="Loading models…" aria-busy="true" />
+const CONTEXT_LOADING = <div className="panel-loading" data-label="Loading context…" aria-busy="true" />
+const MEMORY_LOADING = <div className="panel-loading" data-label="Loading memory…" aria-busy="true" />
+const SERVER_LOADING = <div className="panel-loading" data-label="Loading server…" aria-busy="true" />
 
 /**
  * Settings are grouped into sections listed in the left rail. A new option
@@ -114,6 +129,15 @@ export function SettingsDialog({
   // A section this person cannot see (a member, a local host) falls back to the first they can.
   const section = sections.some(entry => entry.id === storedSection) ? storedSection : sections[0]!.id
   const hostSettings = runsServer(session)
+  const canManageServer = session !== undefined && runsServer(session)
+  // Warm lightweight section chunks once Settings opens on idle so tab switches
+  // render synchronously instead of hitting Suspense's ~300ms fallback throttle.
+  useEffect(() => scheduleIdle(() => {
+    void ContextInsightsLoader.prefetch()
+    void MemorySettingsLoader.prefetch()
+    if (hostSettings) void ModelRoutesLoader.prefetch()
+    if (canManageServer) void ServerAdminLoader.prefetch()
+  }, 800, 120), [hostSettings, canManageServer])
   const [codeMode, setCodeMode] = useState(stored?.codeMode ?? false)
   // Follows the stored value until the person picks one, so a late config is not overwritten.
   const [computerUsePicked, setComputerUse] = useState<boolean | undefined>(undefined)
@@ -278,6 +302,7 @@ export function SettingsDialog({
           <h2 className="settings-nav-title">Settings</h2>
           <div className="settings-nav-list" role="tablist" aria-orientation="vertical" aria-label="Settings sections">
             {sections.map(entry => {
+              const prefetch = PREFETCH_SECTION[entry.id]
               return (
                 <button
                   key={entry.id}
@@ -287,6 +312,8 @@ export function SettingsDialog({
                   aria-selected={section === entry.id}
                   aria-controls={`settings-panel-${entry.id}`}
                   className={`settings-nav-item${section === entry.id ? ' active' : ''}`}
+                  onPointerEnter={prefetch ? () => { void prefetch() } : undefined}
+                  onFocus={prefetch ? () => { void prefetch() } : undefined}
                   onClick={() => setSection(entry.id)}
                 >
                   {entry.label}
@@ -310,7 +337,7 @@ export function SettingsDialog({
             {hostSettings && panel('model', <>
               <SettingsCard title="Chat models" description="The model sessions start with is marked Default; switch per session from the composer.">
                 {config && (
-                  <Suspense fallback={SECTION_LOADING}>
+                  <Suspense fallback={MODELS_LOADING}>
                     <ModelRoutes
                       config={config}
                       defaultId={model.trim() || effective?.modelId || ''}
@@ -423,13 +450,13 @@ export function SettingsDialog({
               </SettingsCard>
             </>)}
 
-            {panel('usage', section === 'usage' ? <Suspense fallback={SECTION_LOADING}><ContextInsights workspace={workspace} onOpenSession={onOpenSession} /></Suspense> : null)}
+            {panel('usage', section === 'usage' ? <Suspense fallback={CONTEXT_LOADING}><ContextInsights workspace={workspace} onOpenSession={onOpenSession} /></Suspense> : null)}
             {panel('instructions', section === 'instructions' ? <SettingsCard title="Workspace instructions" description="Every session in the open workspace reads these first."><WorkspacePrompt key={workspace} workspace={workspace} /></SettingsCard> : null)}
-            {panel('memory', section === 'memory' ? (workspace ? <Suspense fallback={SECTION_LOADING}><MemorySettings key={workspace} workspace={workspace} /></Suspense> : <p className="mem-empty">Open a folder to see what tnega remembers there.</p>) : null)}
+            {panel('memory', section === 'memory' ? (workspace ? <Suspense fallback={MEMORY_LOADING}><MemorySettings key={workspace} workspace={workspace} /></Suspense> : <p className="mem-empty">Open a folder to see what tnega remembers there.</p>) : null)}
             {panel('secrets', section === 'secrets' ? <SecretsSettings workspace={workspace} sessionId={sessionId} /> : null)}
             {panel('servers', section === 'servers' ? <ServersSettings {...(onServersChanged ? { onChanged: onServersChanged } : {})} /> : null)}
             {session && panel('account', section === 'account' ? <AccountSettings session={session} onSignedOut={() => location.assign('/')} /> : null)}
-            {session && runsServer(session) && panel('server', section === 'server' ? <Suspense fallback={SECTION_LOADING}><ServerAdmin me={session.account} /></Suspense> : null)}
+            {session && runsServer(session) && panel('server', section === 'server' ? <Suspense fallback={SERVER_LOADING}><ServerAdmin me={session.account} /></Suspense> : null)}
 
             {hostSettings && panel('approvals', <>
               <SettingsCard title="Approval reviewer" labelFor="settings-review-provider" description="Who looks at an action that needs permission before it runs.">

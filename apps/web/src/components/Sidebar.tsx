@@ -95,6 +95,7 @@ export interface SidebarProps {
   /** Reloads every list; called when the sidebar opens. */
   onRefresh?: (() => void) | undefined
   onOpenSettings: () => void
+  onPrefetchSettings?: (() => void) | undefined
   onCollapse: () => void
   /** Desktop self-update; absent in the browser. */
   updates?: DesktopUpdates | undefined
@@ -126,6 +127,7 @@ export const Sidebar = memo(function Sidebar({
   onDeleteProject,
   onRefresh,
   onOpenSettings,
+  onPrefetchSettings,
   onCollapse,
   updates,
   open = true,
@@ -361,7 +363,7 @@ export const Sidebar = memo(function Sidebar({
       )}
 
       <div className="side-foot">
-        <button type="button" className="side-row" onClick={onOpenSettings} aria-label="Settings">
+        <button type="button" className="side-row" onClick={onOpenSettings} onPointerEnter={onPrefetchSettings} onFocus={onPrefetchSettings} aria-label="Settings">
           <SlidersHorizontal size={14} strokeWidth={1.75} aria-hidden />
           <span className="side-row-title">Settings</span>
         </button>

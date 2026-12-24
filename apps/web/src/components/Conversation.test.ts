@@ -1,13 +1,24 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { api } from '../lib/api'
+import { api, streamRun } from '../lib/api'
 import type { SessionDetail, SessionEvent } from '../lib/types'
 import { Conversation } from './Conversation'
 
-vi.mock('./Composer', () => ({ Composer: () => null, SessionControls: () => null }))
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+vi.mock('../lib/api', async importOriginal => ({
+  ...await importOriginal<typeof import('../lib/api')>(),
+  streamRun: vi.fn(),
+}))
+vi.mock('./Composer', () => ({
+  Composer: ({ onSubmit, running, onStop }: { onSubmit: (text: string) => Promise<boolean>; running: boolean; onStop?: () => void }) =>
+    createElement('div', null,
+      createElement('button', { type: 'button', onClick: () => void onSubmit('Hello from Home') }, 'Mock send'),
+      running && onStop ? createElement('button', { type: 'button', onClick: onStop }, 'Mock stop') : null,
+    ),
+  SessionControls: () => null,
+}))
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.mocked(streamRun).mockReset() })
 
 it('loads the human transcript and collapses completed runs even when model surface is populated', async () => {
   const events: SessionEvent[] = [
@@ -68,4 +79,65 @@ it('omits the folder label when workspaceLabel is empty', async () => {
   }))
   expect(await view.findByText('Scratch')).toBeTruthy()
   expect(view.container.querySelector('.conv-folder')).toBeNull()
+})
+
+it('paints the optimistic user message and thinking state immediately on Home before createSession resolves', async () => {
+  let resolveCreate!: (value: { session: SessionDetail['summary'] }) => void
+  const created: SessionDetail['summary'] = {
+    id: 'new-1', title: 'New session', workspace: '/work', createdAt: 1, updatedAt: 1, eventCount: 0,
+  }
+  vi.spyOn(api, 'createSession').mockImplementation(() => new Promise(resolve => { resolveCreate = resolve }))
+  vi.spyOn(api, 'patchSession').mockResolvedValue({ summary: created })
+  vi.spyOn(api, 'questions').mockResolvedValue({ questions: [] })
+  vi.mocked(streamRun).mockImplementation(() => new Promise<void>(() => {}))
+  const onSessionCreated = vi.fn()
+  const view = render(createElement(Conversation, {
+    workspace: '/work', sessionId: undefined, config: undefined,
+    draftSettings: { agentType: 'general', permission: 'read-only', approvalMode: 'manual', reasoningEffort: 'default' },
+    onDraftSettingsChange: vi.fn(), onSessionCreated, onSessionsChanged: vi.fn(),
+    onSessionDeleted: vi.fn(), onOpenSettings: vi.fn(), onOpenSubagent: vi.fn(), onOpenFile: vi.fn(),
+    onTemporaryChat: vi.fn(),
+    sidebarOpen: true, onToggleSidebar: vi.fn(),
+  }))
+
+  expect(view.container.querySelector('.conversation.is-welcome')).toBeTruthy()
+  expect(view.getByText('Temporary chat')).toBeTruthy()
+  fireEvent.click(view.getByRole('button', { name: 'Mock send' }))
+
+  // Immediately visible before api.createSession resolves.
+  expect(view.container.querySelector('.conversation.is-welcome')).toBeNull()
+  expect(view.getByText('Hello from Home')).toBeTruthy()
+  expect(view.getByText('Working')).toBeTruthy()
+  expect(view.queryByText('Temporary chat')).toBeNull()
+  expect(onSessionCreated).not.toHaveBeenCalled()
+
+  resolveCreate({ session: created })
+  await waitFor(() => expect(onSessionCreated).toHaveBeenCalledWith(created))
+  await waitFor(() => expect(streamRun).toHaveBeenCalledOnce())
+  // Still exactly one user bubble (no duplicate on promotion).
+  expect(view.getAllByText('Hello from Home')).toHaveLength(1)
+})
+
+it('rolls back the optimistic message and restores Welcome if createSession fails', async () => {
+  let rejectCreate!: (reason: Error) => void
+  vi.spyOn(api, 'createSession').mockImplementation(() => new Promise((_resolve, reject) => { rejectCreate = reject }))
+  const onSessionCreated = vi.fn()
+  const view = render(createElement(Conversation, {
+    workspace: '/work', sessionId: undefined, config: undefined,
+    draftSettings: { agentType: 'general', permission: 'read-only', approvalMode: 'manual', reasoningEffort: 'default' },
+    onDraftSettingsChange: vi.fn(), onSessionCreated, onSessionsChanged: vi.fn(),
+    onSessionDeleted: vi.fn(), onOpenSettings: vi.fn(), onOpenSubagent: vi.fn(), onOpenFile: vi.fn(),
+    sidebarOpen: true, onToggleSidebar: vi.fn(),
+  }))
+
+  fireEvent.click(view.getByRole('button', { name: 'Mock send' }))
+  expect(view.getByText('Hello from Home')).toBeTruthy()
+  expect(view.container.querySelector('.conversation.is-welcome')).toBeNull()
+
+  rejectCreate(new Error('server offline'))
+  expect(await view.findByRole('alert')).toBeTruthy()
+  expect(view.getByRole('alert').textContent).toContain('server offline')
+  expect(view.queryByText('Hello from Home')).toBeNull()
+  expect(view.container.querySelector('.conversation.is-welcome')).toBeTruthy()
+  expect(onSessionCreated).not.toHaveBeenCalled()
 })

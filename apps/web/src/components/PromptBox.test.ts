@@ -218,3 +218,19 @@ it('keeps text typed in the same conversation while a send is still settling', a
   await act(async () => { settle(true) })
   expect(messageBox(view).value).toBe('first, and more')
 })
+
+it('does not call getComputedStyle on every keystroke while typing', async () => {
+  const spy = vi.spyOn(window, 'getComputedStyle')
+  const view = render(createElement(PromptBox, { onSubmit: () => true, placeholder: 'Reply…' }))
+  const box = messageBox(view)
+  Object.defineProperty(box, 'clientWidth', { value: 400, configurable: true })
+  await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)) })
+  const afterMount = spy.mock.calls.length
+  type(box, 'a')
+  type(box, 'ab')
+  type(box, 'abc')
+  type(box, 'abcd')
+  await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)) })
+  expect(spy.mock.calls.length).toBe(afterMount)
+  spy.mockRestore()
+})

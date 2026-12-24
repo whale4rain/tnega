@@ -173,21 +173,36 @@ export function PromptBox({
   const canReadClipboard = typeof navigator !== 'undefined' && typeof navigator.clipboard?.read === 'function'
 
   const maxHeight = compact || inline ? 180 : 280
+  const lastMirrorWidth = useRef(-1)
+  const mirrorFrame = useRef<number | undefined>(undefined)
   /**
    * The highlight layer sits under the textarea and must wrap exactly like
-   * it: same font, padding and text width (the textarea's scrollbar takes
-   * some), scrolled to the same place. Its height follows the box in CSS, so
-   * it keeps up while the textarea's height animates.
+   * it: same font, letter spacing, padding and text width (the textarea's
+   * scrollbar takes some), scrolled to the same place. Copy computed typography
+   * only when layout, fonts, or root theme/density/text-size attributes change;
+   * keystrokes only sync scrollTop and width-if-changed.
    */
-  const mirror = useCallback(() => {
+  const syncMirrorStyle = useCallback(() => {
     const el = input.current
     const layer = highlight.current
-    if (!el || !layer) return
+    if (!el || !layer || el.clientWidth === 0) return
     const style = getComputedStyle(el)
     layer.style.font = style.font
     layer.style.letterSpacing = style.letterSpacing
     layer.style.padding = style.padding
+    lastMirrorWidth.current = el.clientWidth
     layer.style.width = `${el.clientWidth}px`
+    layer.scrollTop = el.scrollTop
+  }, [])
+  const syncMirrorScroll = useCallback(() => {
+    const el = input.current
+    const layer = highlight.current
+    if (!el || !layer) return
+    const width = el.clientWidth
+    if (width > 0 && width !== lastMirrorWidth.current) {
+      lastMirrorWidth.current = width
+      layer.style.width = `${width}px`
+    }
     layer.scrollTop = el.scrollTop
   }, [])
   const fit = useCallback(() => {
@@ -201,10 +216,14 @@ export function PromptBox({
       el.style.height = '0px'
       el.style.height = `${Math.min(el.scrollHeight, maxHeight)}px`
     }
-    mirror()
-    // A new line scrolls the box to the caret after this; follow it in the same frame.
-    requestAnimationFrame(mirror)
-  }, [maxHeight, mirror])
+    syncMirrorScroll()
+    // A new line scrolls the box to the caret after this; follow it in the next frame.
+    if (mirrorFrame.current !== undefined) cancelAnimationFrame(mirrorFrame.current)
+    mirrorFrame.current = requestAnimationFrame(() => {
+      mirrorFrame.current = undefined
+      syncMirrorScroll()
+    })
+  }, [maxHeight, syncMirrorScroll])
 
   useLayoutEffect(fit, [text, fit])
 
@@ -216,20 +235,43 @@ export function PromptBox({
     pendingCaret.current = undefined
   }, [text])
 
-  // The height depends on width too (wrapping), so refit when the box resizes.
+  // Sync mirror typography and dimensions on mount, font load, resize, and root display attribute changes.
   useEffect(() => {
     const el = input.current
     if (!el) return
-    const frame = requestAnimationFrame(fit)
-    void document.fonts?.ready.then(fit)
+    let cancelled = false
+    const frame = requestAnimationFrame(() => {
+      syncMirrorStyle()
+      fit()
+    })
+    void document.fonts?.ready.then(() => {
+      if (cancelled) return
+      syncMirrorStyle()
+      fit()
+    })
     const parent = el.parentElement
-    const observer = typeof ResizeObserver === 'undefined' || !parent ? undefined : new ResizeObserver(fit)
-    if (parent) observer?.observe(parent)
+    const resizeObserver = typeof ResizeObserver === 'undefined' || !parent ? undefined : new ResizeObserver(() => {
+      syncMirrorStyle()
+      fit()
+    })
+    if (parent) resizeObserver?.observe(parent)
+    const root = document.documentElement
+    const mutationObserver = typeof MutationObserver === 'undefined' ? undefined : new MutationObserver(() => {
+      syncMirrorStyle()
+      fit()
+    })
+    mutationObserver?.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-text-size', 'data-density'] })
     return () => {
+      cancelled = true
       cancelAnimationFrame(frame)
-      observer?.disconnect()
+      if (mirrorFrame.current !== undefined) {
+        cancelAnimationFrame(mirrorFrame.current)
+        mirrorFrame.current = undefined
+      }
+      resizeObserver?.disconnect()
+      mutationObserver?.disconnect()
     }
-  }, [fit])
+  }, [fit, syncMirrorStyle])
 
   useEffect(() => {
     input.current?.focus()
@@ -507,7 +549,7 @@ export function PromptBox({
             setCaret(event.target.selectionStart)
           }}
           onSelect={event => setCaret(event.currentTarget.selectionStart)}
-          onScroll={mirror}
+          onScroll={syncMirrorScroll}
           onPaste={event => {
             if (!acceptsFiles) return
             const pasted = droppedFiles(event.clipboardData)

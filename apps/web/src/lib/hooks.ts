@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createElement, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react'
 import { applyFade, canMoveViewport, followsEnd, metricsOf, scrollsViewport, takesKeys, type ScrollEdges } from './scroll'
 import { workbenchApi } from './workbench-api'
 
@@ -326,6 +326,55 @@ export function useScrollFade(ref: React.RefObject<HTMLElement | null>, edges: S
       mutationObserver?.disconnect()
     }
   }, [ref, update])
+}
+
+export interface PrefetchableComponent<P extends object> {
+  Component: ComponentType<P>
+  prefetch: () => Promise<ComponentType<P>>
+}
+
+/**
+ * Wraps a dynamically imported component so `prefetch()` resolves the module
+ * into memory ahead of mount. When already loaded at mount time, the wrapper
+ * renders the component directly without going through React.lazy, avoiding
+ * Suspense's ~300ms fallback throttle on loopback/cached chunks.
+ */
+export function lazyWithPrefetch<P extends object>(loader: () => Promise<ComponentType<P>>): PrefetchableComponent<P> {
+  let loaded: ComponentType<P> | undefined
+  let pending: Promise<ComponentType<P>> | undefined
+  const prefetch = (): Promise<ComponentType<P>> => {
+    if (loaded) return Promise.resolve(loaded)
+    pending ??= loader().then(component => {
+      loaded = component
+      return component
+    }, error => {
+      pending = undefined
+      throw error
+    })
+    return pending
+  }
+  const Lazy = lazy(() => prefetch().then(component => ({ default: component })))
+  const Component: ComponentType<P> = (props: P) => {
+    // Snapshot once at mount so a prefetch finishing mid-suspend never swaps
+    // between Lazy and the direct component (which would remount the subtree).
+    const [direct] = useState(() => loaded !== undefined)
+    if (direct && loaded) return createElement(loaded, props)
+    return createElement(Lazy, props)
+  }
+  return { Component, prefetch }
+}
+
+/**
+ * Runs `task` when the browser is idle, with a cancelable `setTimeout` fallback
+ * for environments without `requestIdleCallback` (Safari, jsdom).
+ */
+export function scheduleIdle(task: () => void, timeoutMs = 600, fallbackDelayMs = 150): () => void {
+  if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+    const id = window.requestIdleCallback(task, { timeout: timeoutMs })
+    return () => window.cancelIdleCallback(id)
+  }
+  const timer = setTimeout(task, fallbackDelayMs)
+  return () => clearTimeout(timer)
 }
 
 /**

@@ -141,6 +141,8 @@ export const Conversation = memo(function Conversation({
   const [commands, setCommands] = useState<SlashCommand[]>([])
   const [loading, setLoading] = useState(false)
   const [running, setRunning] = useState(false)
+  const [startingDraft, setStartingDraft] = useState(false)
+  const draftRunId = useRef(0)
   const [remoteRunning, setRemoteRunning] = useState(false)
   const [busy, setBusy] = useState<string | undefined>()
   const [error, setError] = useState<string | undefined>()
@@ -188,7 +190,7 @@ export const Conversation = memo(function Conversation({
 
   // A local run belongs to the session that started it. Another session is
   // neither live nor stoppable, and must not receive that run stream frames.
-  const streamingHere = running && streamingFor.current === sessionId
+  const streamingHere = running && (streamingFor.current === sessionId || (startingDraft && sessionId === undefined))
   const live = streamingHere || remoteRunning
 
   // Settings lines in the transcript name a model the way the picker does.
@@ -255,6 +257,8 @@ export const Conversation = memo(function Conversation({
     setApprovals([])
     if (pendingResume.current !== sessionId) pendingResume.current = undefined
     if (!sessionId) {
+      draftRunId.current += 1
+      setStartingDraft(false)
       entriesFor.current = undefined
       setLoading(false)
       setSummary(undefined)
@@ -270,6 +274,8 @@ export const Conversation = memo(function Conversation({
     // started it); there is nothing to load over it. A switch back does load,
     // because the entries on screen belong to the session that was left.
     if (streamingFor.current === sessionId && entriesFor.current === sessionId) return
+    draftRunId.current += 1
+    setStartingDraft(false)
     if (entriesFor.current !== sessionId) {
       // A session viewed a moment ago shows at once from memory while the fresh
       // read is on its way; any other never shows the one that was left.
@@ -482,7 +488,7 @@ export const Conversation = memo(function Conversation({
     abort.current?.abort()
   }, [])
 
-  const run = useCallback(async (id: string, prompt: string, base: readonly Entry[], resumeQueued = false, images: readonly ImageAttachment[] = []) => {
+  const run = useCallback(async (id: string, prompt: string, base: readonly Entry[], resumeQueued = false, images: readonly ImageAttachment[] = [], reuseOptimistic = false) => {
     const controller = new AbortController()
     const notifyCompletion = completionObserver(controller.signal)
     abort.current = controller
@@ -493,7 +499,7 @@ export const Conversation = memo(function Conversation({
     setRunning(true)
     setError(undefined)
     entriesFor.current = id
-    setEntries(resumeQueued ? base : beginRun(base, prompt, Date.now(), images))
+    setEntries(resumeQueued || reuseOptimistic ? base : beginRun(base, prompt, Date.now(), images))
     // One id for every attempt below: a retry never queues the same message twice.
     const requestId = resumeQueued ? undefined : crypto.randomUUID()
     if (stopRequested.current === id) stopRequested.current = undefined
@@ -691,6 +697,7 @@ export const Conversation = memo(function Conversation({
   const send = async (text: string, images: ImageAttachment[] = []): Promise<boolean> => {
     const asked = aside(text, images)
     if (asked !== undefined) return asked
+    if (startingDraft && !sessionId) return false
     setError(undefined)
     const liveId = liveSession()
     if (liveId) {
@@ -699,17 +706,38 @@ export const Conversation = memo(function Conversation({
       return true
     }
     if (!images.length) {
-      const handled = await runClientCommand(text)
-      if (handled !== undefined) return handled
+      const parsed = parseCommand(text)
+      if (parsed && CLIENT_COMMANDS.some(command => command.name === parsed.name)) {
+        const handled = await runClientCommand(text)
+        if (handled !== undefined) return handled
+      }
     }
     return sendPrompt(text, settings, images)
   }
 
   const sendPrompt = async (text: string, settings: RunSettings, images: ImageAttachment[] = []): Promise<boolean> => {
     let id = sessionId
+    const slash = parseCommand(text)
+    const isServerSlash = Boolean(slash && !images.length && settings.agentType === 'coding' && allCommands.some(command => command.source === 'server' && command.name === slash.name))
+    const isOptimisticDraft = !id && !isServerSlash
+    let token = 0
+    let optimisticBase: Entry[] = []
+    if (isOptimisticDraft) {
+      // Paint the optimistic message bubble and live Thinking line on the first frame
+      // while session creation and settings patching run in the background.
+      token = ++draftRunId.current
+      optimisticBase = beginRun([], text, Date.now(), images)
+      entriesFor.current = undefined
+      streamingFor.current = undefined
+      shown.current = { workspace, sessionId: undefined }
+      setStartingDraft(true)
+      setRunning(true)
+      setError(undefined)
+      setEntries(optimisticBase)
+    }
     try {
       if (!id) {
-        setBusy('Starting session…')
+        if (!isOptimisticDraft) setBusy('Starting session…')
         const created = (await api.createSession(workspace, { agentType: settings.agentType })).session
         const patch = {
           approvalMode: settings.approvalMode ?? 'manual',
@@ -718,13 +746,18 @@ export const Conversation = memo(function Conversation({
           ...(settings.reasoningEffort !== 'default' ? { reasoningEffort: settings.reasoningEffort } : {}),
         }
         const session = Object.keys(patch).length ? (await api.patchSession(workspace, created.id, patch)).summary : created
+        if (isOptimisticDraft && (draftRunId.current !== token || shown.current.workspace !== workspace || shown.current.sessionId !== undefined)) {
+          return false
+        }
         id = session.id
         streamingFor.current = id
+        entriesFor.current = id
+        shown.current = { workspace, sessionId: id }
+        if (isOptimisticDraft) setStartingDraft(false)
         setSummary(session)
         onSessionCreated(session)
       }
-      const slash = parseCommand(text)
-      if (slash && !images.length && settings.agentType === 'coding' && allCommands.some(command => command.source === 'server' && command.name === slash.name)) {
+      if (isServerSlash && slash) {
         setBusy(`Running ${slash.name}…`)
         await api.runSlash(workspace, id, slash.name, slash.rest ? slash.rest.split(/\s+/) : [])
         await reload(id)
@@ -732,17 +765,37 @@ export const Conversation = memo(function Conversation({
         return true
       }
     } catch (reason) {
-      setError(errorText(reason))
-      streamingFor.current = undefined
+      if (isOptimisticDraft) {
+        if (draftRunId.current === token && shown.current.workspace === workspace && shown.current.sessionId === undefined) {
+          setStartingDraft(false)
+          setRunning(false)
+          setEntries([])
+          entriesFor.current = undefined
+          streamingFor.current = undefined
+          setError(errorText(reason))
+        }
+      } else {
+        setError(errorText(reason))
+        streamingFor.current = undefined
+      }
       return false
     } finally {
-      setBusy(undefined)
+      if (!isOptimisticDraft) setBusy(undefined)
     }
-    void run(id, text, sessionId ? entries : [], false, images)
+    void run(id, text, isOptimisticDraft ? optimisticBase : (sessionId ? entries : []), false, images, isOptimisticDraft)
     return true
   }
 
   const stop = async () => {
+    if (startingDraft && !sessionId) {
+      draftRunId.current += 1
+      setStartingDraft(false)
+      setRunning(false)
+      setEntries([])
+      entriesFor.current = undefined
+      streamingFor.current = undefined
+      return
+    }
     const id = streamingHere ? streamingFor.current : sessionId
     if (!id) return
     stopRequested.current = id
@@ -1057,7 +1110,7 @@ export const Conversation = memo(function Conversation({
             </button>
           )}
           <div className="header-group header-tools">
-          {!sessionId && onTemporaryChat && (
+          {!sessionId && !startingDraft && onTemporaryChat && (
             <button type="button" className="text-button header-word" onClick={onTemporaryChat} title="A chat beside this one that isn't saved">
               Temporary chat
             </button>

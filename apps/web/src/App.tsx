@@ -3,6 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Conversation } from './components/Conversation'
 import type { RunSettings } from './components/Composer'
 import { FolderPicker, HomeLists } from './components/Home'
+import { SearchWindow } from './components/SearchWindow'
 import { Sidebar, type PickedSession, type SidebarView } from './components/Sidebar'
 import { useWorkLists } from './lib/work-lists'
 import { allWork, sessionKind, type WorkItem } from './lib/work-items'
@@ -19,7 +20,7 @@ import { SHEET_QUERY } from './components/Menu'
 import { api, serverApi } from './lib/api'
 import { HostContext, useHost, type Host } from './lib/host'
 import { isRemoteWorkspace, loadServerHost, loadSources, parseWorkspace, sourceOf, type ServerSource } from './lib/servers'
-import { errorText, folderName, useStoredState, useTheme } from './lib/hooks'
+import { errorText, folderName, lazyWithPrefetch, scheduleIdle, useStoredState, useTheme } from './lib/hooks'
 import { useDisplay } from './lib/display'
 import { isDesktopChrome, useDesktopChrome, windowControlsSide } from './lib/desktop-chrome'
 import { noteAppUrl, useBackLayer } from './lib/back-layers'
@@ -34,16 +35,20 @@ import { confirmDialog, noticeDialog } from './lib/dialogs'
 
 const NewProjectDialog = lazy(() => import('./components/project/NewProjectDialog').then(m => ({ default: m.NewProjectDialog })))
 const ProjectView = lazy(() => import('./components/project/ProjectView').then(m => ({ default: m.ProjectView })))
-const SearchWindow = lazy(() => import('./components/SearchWindow').then(m => ({ default: m.SearchWindow })))
-const SettingsDialog = lazy(() => import('./components/SettingsDialog').then(m => ({ default: m.SettingsDialog })))
+const SettingsDialogLoader = lazyWithPrefetch(() => import('./components/SettingsDialog').then(m => m.SettingsDialog))
+const SettingsDialog = SettingsDialogLoader.Component
 const ArtifactFull = lazy(() => import('./components/artifacts/ArtifactFull').then(m => ({ default: m.ArtifactFull })))
 const ArtifactsPage = lazy(() => import('./components/artifacts/ArtifactsPage').then(m => ({ default: m.ArtifactsPage })))
-const Workbench = lazy(() => import('./components/workbench/Workbench').then(m => ({ default: m.Workbench })))
+const WorkbenchLoader = lazyWithPrefetch(() => import('./components/workbench/Workbench').then(m => m.Workbench))
+const Workbench = WorkbenchLoader.Component
 const WorkspaceDialog = lazy(() => import('./components/WorkspaceDialog').then(m => ({ default: m.WorkspaceDialog })))
 
 /** Keep aligned with WORKBENCH_MIN_WIDTH in Workbench.tsx without statically importing that chunk. */
 const WORKBENCH_MIN_WIDTH = 320
-const LAZY_FALLBACK = <div className="lazy-fallback" aria-busy="true" />
+const PROJECT_LOADING = <div className="lazy-fallback" data-label="Opening project…" aria-busy="true" />
+const ARTIFACTS_LOADING = <div className="lazy-fallback" data-label="Opening artifacts…" aria-busy="true" />
+const ARTIFACT_LOADING = <div className="lazy-fallback" data-label="Opening artifact…" aria-busy="true" />
+const WORKBENCH_LOADING = <div className="lazy-fallback" data-label="Loading panel…" aria-busy="true" />
 
 function formatChangeContext(request: Omit<ChangeRequest, 'text' | 'sessionId'>): string {
   return `About the artifact “${request.title}” (artifact_id ${request.artifactId}, now v${request.version}). Publish the change as its next version with publish_artifact.`
@@ -147,6 +152,15 @@ export function App() {
   useEffect(() => {
     if (workbenchWidth) appRoot.current?.style.setProperty('--workbench-width', `${workbenchWidth}px`)
   }, [workbenchWidth, framed])
+  // Prefetch the Workbench shell and Settings dialog once the main view is idle so
+  // first-time opens don't hit Suspense's ~300ms fallback throttle.
+  useEffect(() => {
+    if (!framed) return
+    return scheduleIdle(() => {
+      void WorkbenchLoader.prefetch()
+      void SettingsDialogLoader.prefetch()
+    }, 1200, 350)
+  }, [framed])
   const resizeDraft = useRef<number | undefined>(undefined)
   const resizeFrame = useRef<number | undefined>(undefined)
   useEffect(() => () => {
@@ -740,6 +754,7 @@ export function App() {
         onDeleteProject={deleteProject}
         onRefresh={() => { work.refresh(); reloadSources() }}
         onOpenSettings={() => setDialog('settings')}
+        onPrefetchSettings={() => { void SettingsDialogLoader.prefetch() }}
         onCollapse={() => setSidebarOpen(false)}
         sources={sources}
         onOpenServers={() => { setSettingsSection('servers'); setDialog('settings') }}
@@ -748,7 +763,7 @@ export function App() {
       <HostContext.Provider value={viewHost}>
       {workspace && inProject && (projectRoute.id
         ? (
-          <Suspense fallback={LAZY_FALLBACK}>
+          <Suspense fallback={PROJECT_LOADING}>
             <ProjectView
               key={projectRoute.id}
               workspace={workspace}
@@ -776,7 +791,7 @@ export function App() {
 
       {inProject && workspace ? null : workspace && artifactRoute?.kind === 'all'
         ? (
-          <Suspense fallback={LAZY_FALLBACK}>
+          <Suspense fallback={ARTIFACTS_LOADING}>
             <ArtifactsPage
               workspaces={workspaces ?? NO_WORKSPACES}
               folderName={path => folderName(parseWorkspace(path).path)}
@@ -789,7 +804,7 @@ export function App() {
         )
         : workspace && artifactRoute?.kind === 'one'
         ? (
-          <Suspense fallback={LAZY_FALLBACK}>
+          <Suspense fallback={ARTIFACT_LOADING}>
             <ArtifactFull
               key={`${workspace}\n${artifactRoute.id}`}
               workspace={workspace}
@@ -847,7 +862,7 @@ export function App() {
         )}
 
       {workbenchShown && workspace && (
-        <Suspense fallback={null}>
+        <Suspense fallback={workbenchOpen ? WORKBENCH_LOADING : null}>
           <Workbench
             key={workspace}
             open={workbenchOpen}
@@ -888,18 +903,16 @@ export function App() {
       </HostContext.Provider>
       <UpdatingOverlay updates={updates} />
       {searching && (
-        <Suspense fallback={null}>
-          <SearchWindow
-            lists={work.lists}
-            onClose={() => setSearching(false)}
-            onOpen={openItem}
-            onNewTask={text => {
-              select(undefined)
-              // The new task's composer mounts with this render; the words go in once it is there.
-              setTimeout(() => insertIntoComposer({ text }), 0)
-            }}
-          />
-        </Suspense>
+        <SearchWindow
+          lists={work.lists}
+          onClose={() => setSearching(false)}
+          onOpen={openItem}
+          onNewTask={text => {
+            select(undefined)
+            // The new task's composer mounts with this render; the words go in once it is there.
+            setTimeout(() => insertIntoComposer({ text }), 0)
+          }}
+        />
       )}
       {dialog === 'settings' && (
         <Suspense fallback={null}>
