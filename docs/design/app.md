@@ -158,8 +158,8 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
 
 ## Project
 
-- A project's side panel opens on its board (Overview), with Library and Routines beside the
-  work tabs. Project settings live in the project's ··· menu.
+- A project's side panel opens on its **Sky** (below), then its board (Overview), with Library
+  and Routines beside the work tabs. Project settings live in the project's ··· menu.
 - **A thread opens in the side panel** as a tab beside Overview (Ocean Rain, 12-16), so the
   project chat stays in view: its status, Messages, Stop or Resolve, and **Expand** on the
   toolbar, its own composer docked below.
@@ -171,6 +171,38 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
   status, Messages, Stop or Resolve, "Open in side panel" and "Back to project chat". The
   composer below messages the thread. On a phone there is no panel beside the chat, so a thread
   opens in the column directly.
+
+## Sky
+
+A project is a sky (Ocean Rain, 12-24; boards 29 to 32, SkyStates, Sky, DarkSky, SkyFull). The
+Sky is the first tab of a project's side panel (`components/project/Sky.tsx`, `lib/sky.ts`).
+
+- **The coordinator is the ink cloud**, biggest, top centre: the soft mark (`--brand-cloud-*`),
+  its name and one grey line (Routing N tasks, Watching N tasks, All clear).
+- **Each thread the coordinator started is a soft one-piece cloud** in one row of lanes under it,
+  joined to it by a dotted wind. A lane shows the cloud, its rain, the thread's name and one grey
+  line; it opens the thread. Helpers (deeper threads) are never clouds: they are puffs beside
+  their thread.
+- **Weather, one meaning each**: floating with no rain = thinking; light rain = working; heavier,
+  faster rain with helper puffs = working with helpers; puffs rising = starting a helper; the
+  whole cloud warm rust with a soft glow = needs you, the only colour; a green arc, then pale =
+  just finished (ten minutes); dark with a small bolt = failed; faint and still = queued; pale =
+  idle. A drop travelling a wind is a message between the coordinator and a thread.
+- **Only a cloud that needs you has buttons at rest**: the open decision's answers under it.
+- **Earlier today**: finished, failed and idle threads from today, then routines due in the next
+  day (queued), in a smaller row below a faded rule.
+- **Replay row** on top: Step back, Play (Replay today), a scrubber over today's moments (a
+  thread starting or settling, a message), and Live. A replayed moment rebuilds each thread from
+  what it had reported by then and never offers answers.
+- **Made today** below the sky: filled tiles for today's pull requests and artifacts.
+- **All skies** (`#skies`, `SkiesPage.tsx`) fills the main area with every open project's sky in a
+  grid, each tile with its name (opens the project) and "N needs you · N working" or "all clear".
+- **Night** (dark theme): stars twinkle and the coordinator turns paper; in snow season the snow
+  falls behind the clouds. Snow never means a state.
+- Colours are the `--sky-*` tokens, all derived from the palette (`--sky-paper` and `--sky-ink`
+  swap at night), so every palette and both themes follow. Every loop is a CSS keyframe;
+  `prefers-reduced-motion` stops each one (drops hang still, a message parks mid-wind).
+- The sidebar keeps its small status points; clouds appear only in the Sky and All skies.
 
 ## Ask about a selection
 

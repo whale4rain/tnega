@@ -10,7 +10,7 @@
  * the conversation opens documents. This module is the panel's state, kept
  * pure so App only wires it up.
  *
- * In a Project the same panel leads with the project's own tabs — Board,
+ * In a Project the same panel leads with the project's own tabs — Sky, Board,
  * Library, Routines — and opens threads and project settings as closable
  * tabs, so the project screen behaves like a session's.
  */
@@ -21,15 +21,18 @@ export type ToolId = 'overview' | 'files' | 'changes' | 'pull' | 'terminal' | 'b
 
 export const TOOLS: readonly ToolId[] = ['overview', 'files', 'changes', 'pull', 'terminal', 'browser', 'memory', 'context']
 
-export type ProjectTabId = 'board' | 'library' | 'routines'
+export type ProjectTabId = 'sky' | 'board' | 'library' | 'routines'
 
-export const PROJECT_TABS: readonly ProjectTabId[] = ['board', 'library', 'routines']
+export const PROJECT_TABS: readonly ProjectTabId[] = ['sky', 'board', 'library', 'routines']
 
 export function projectTabKey(tab: ProjectTabId): string {
   return `project:${tab}`
 }
 
 export const BOARD_KEY = projectTabKey('board')
+
+/** The project's sky (docs/design/app.md, "Sky"): the first tab, where a project opens. */
+export const SKY_KEY = projectTabKey('sky')
 
 export type DocTab =
   | { key: string; kind: 'artifact'; artifact: ArtifactFact; label: string }
@@ -156,16 +159,16 @@ export function openSideChat(state: WorkbenchState, ask?: Omit<SideAsk, 'nonce'>
   return openDoc(state, { kind: 'sidechat', label: 'Temporary chat', ...(ask ? { ask: { ...ask, nonce: previous + 1 } } : existing?.kind === 'sidechat' && existing.ask ? { ask: existing.ask } : {}) })
 }
 
-/** Show a project tab (Board, Library, Routines). */
+/** Show a project tab (Sky, Board, Library, Routines). */
 export function openProjectTab(state: WorkbenchState, tab: ProjectTabId): WorkbenchState {
   return { ...state, open: true, active: projectTabKey(tab) }
 }
 
 /**
- * Entering a project: drop another project's threads and show the Board.
+ * Entering a project: drop another project's threads and show its Sky.
  * Leaving it (`projectId` undefined): drop project tabs and fall back to a tool.
  * On a phone (`sheet`) the Workbench is a sheet over the whole screen, so the
- * Board is chosen but stays folded: the room shows first, the Board one tap away.
+ * Sky is chosen but stays folded: the room shows first, the Sky one tap away.
  */
 export function enterProject(state: WorkbenchState, projectId: string | undefined, previous: string | undefined, sheet = false): WorkbenchState {
   const docs = state.docs.filter(doc => doc.kind === 'preview' || doc.kind === 'library' || doc.kind === 'subagent' || doc.kind === 'sidechat')
@@ -173,7 +176,7 @@ export function enterProject(state: WorkbenchState, projectId: string | undefine
     return { ...state, docs, active: isProjectKey(state.active) ? lastTab(state.tools, docs) : state.active }
   }
   if (projectId === previous) return state
-  return { ...state, docs, open: sheet ? false : true, active: BOARD_KEY }
+  return { ...state, docs, open: sheet ? false : true, active: SKY_KEY }
 }
 
 /** Closing the active document falls back to its left neighbour, then to the given tab (by default the last open tool, or the launcher). */

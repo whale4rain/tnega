@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BOARD_KEY, closeDoc, closeTool, enterProject, INITIAL_WORKBENCH, LAUNCHER, openDoc, openSideChat, openTool, SIDE_CHAT_KEY, persisted, restore, select, toggle } from './workbench'
+import { BOARD_KEY, SKY_KEY, closeDoc, closeTool, enterProject, INITIAL_WORKBENCH, LAUNCHER, openDoc, openSideChat, openTool, SIDE_CHAT_KEY, persisted, restore, select, toggle } from './workbench'
 
 describe('workbench state', () => {
   it('opens tools, focusing a path for files and changes', () => {
@@ -74,23 +74,23 @@ describe('workbench in a project', () => {
     expect(enterProject(again, undefined, 'p')).toMatchObject({ docs: [], active: LAUNCHER })
     expect(enterProject(openTool(again, 'files'), undefined, 'p')).toMatchObject({ docs: [], active: 'files' })
   })
-  it('shows the Board when entering a project and drops another project\'s threads', () => {
+  it('shows the Sky when entering a project and drops another project\'s threads', () => {
     let state = openDoc(INITIAL_WORKBENCH, { kind: 'preview', path: 'a.docx' })
     state = enterProject(state, 'p1', undefined)
-    expect(state).toMatchObject({ open: true, active: BOARD_KEY })
+    expect(state).toMatchObject({ open: true, active: SKY_KEY })
     state = openDoc(state, { kind: 'thread', id: 't1', label: 'Compare' })
     expect(state.active).toBe('thread:t1')
     // Re-entering the same project keeps the open thread.
     expect(enterProject(state, 'p1', 'p1')).toBe(state)
     const other = enterProject(state, 'p2', 'p1')
     expect(other.docs.map(doc => doc.key)).toEqual(['preview:a.docx'])
-    expect(other.active).toBe(BOARD_KEY)
+    expect(other.active).toBe(SKY_KEY)
   })
-  it('on a phone picks the Board but leaves the sheet folded, so the room shows first', () => {
+  it('on a phone picks the Sky but leaves the sheet folded, so the room shows first', () => {
     const state = enterProject(INITIAL_WORKBENCH, 'p1', undefined, true)
-    expect(state).toMatchObject({ open: false, active: BOARD_KEY })
-    // The header's Workbench button then opens straight onto the Board.
-    expect(toggle(state)).toMatchObject({ open: true, active: BOARD_KEY })
+    expect(state).toMatchObject({ open: false, active: SKY_KEY })
+    // The header's Workbench button then opens straight onto the Sky.
+    expect(toggle(state)).toMatchObject({ open: true, active: SKY_KEY })
   })
 
   it('leaves project tabs behind when going back to sessions', () => {
