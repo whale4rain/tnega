@@ -42,7 +42,7 @@ it('loads the human transcript and collapses completed runs even when model surf
   expect(folder?.textContent).toBe('work')
   expect(folder?.getAttribute('title')).toBe('/work')
   expect(view.queryByText('Inspecting the project.')).toBeNull()
-  expect(await view.findByRole('textbox', { name: '你更喜欢哪个方向？：补充或自定义回答' })).toBeTruthy()
+  expect(await view.findByRole('textbox', { name: '你更喜欢哪个方向？: additional or custom answer' })).toBeTruthy()
   const toggle = view.getByRole('button', { name: 'Show details' })
   expect(toggle.getAttribute('aria-expanded')).toBe('false')
   fireEvent.click(toggle)
