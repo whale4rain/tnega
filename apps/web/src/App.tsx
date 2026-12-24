@@ -13,7 +13,8 @@ import { allWork, sessionKind, type WorkItem } from './lib/work-items'
 import { ArtifactFull, changeContext, type ChangeRequest } from './components/artifacts/ArtifactFull'
 import { ArtifactsPage } from './components/artifacts/ArtifactsPage'
 import { Workbench, WORKBENCH_MIN_WIDTH, type WorkbenchProject } from './components/workbench/Workbench'
-import { enterProject, openDoc, openSideChat, openTool, persisted, restore, toggle, type WorkbenchState } from './lib/workbench'
+import { enterProject, openDoc, openSideChat, openTool, persisted, restore, SIDE_CHAT_KEY, toggle, type WorkbenchState } from './lib/workbench'
+import { panelShortcut } from './lib/panel-shortcuts'
 import { useChangeCount } from './lib/hooks'
 import { desktopBrowser } from './lib/desktop-browser'
 import { browserAvailable, insertIntoComposer, navigateBrowser } from './lib/browser-live'
@@ -165,19 +166,24 @@ export function App() {
   }), [workspace, openPath, editPath, browserReady])
   const showBrowser = useCallback(() => setWorkbench(current => current.open && current.active === 'browser' ? current : openTool(current, 'browser')), [setWorkbench])
   useEffect(() => desktopBrowser()?.onReveal(showBrowser), [showBrowser])
-  // Ctrl+J shows or hides the Workbench; Ctrl+` opens the terminal, where the host offers one.
-  // A linked server's terminal is not forwarded to this computer.
+  // Ctrl+J shows or hides the Workbench. Ctrl+Shift+D, Ctrl+Shift+F, Ctrl+` and Ctrl+; open Changes,
+  // Files, the terminal (where the host offers one) and the side chat, and hide the panel again when
+  // that tab is already in front. A linked server's terminal is not forwarded to this computer.
   const terminalOffered = useHost().features.terminal !== false && !isRemoteWorkspace(workspace)
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return
-      if (event.key === 'j' || event.key === 'J') {
+      if (!event.shiftKey && (event.key === 'j' || event.key === 'J')) {
         event.preventDefault()
         setWorkbench(toggle)
-      } else if (event.key === '`' && terminalOffered) {
-        event.preventDefault()
-        setWorkbench(current => current.open && current.active === 'terminal' ? toggle(current) : openTool(current, 'terminal'))
+        return
       }
+      const target = panelShortcut(event)
+      if (!target || (target === 'terminal' && !terminalOffered)) return
+      event.preventDefault()
+      const key = target === 'sidechat' ? SIDE_CHAT_KEY : target
+      setWorkbench(current => current.open && current.active === key ? toggle(current)
+        : target === 'sidechat' ? openSideChat(current) : openTool(current, target))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

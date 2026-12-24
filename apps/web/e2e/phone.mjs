@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
 import { installFixtures, workspace } from './fixtures.mjs'
+import { openPanelTab } from './panel.mjs'
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const artifacts = resolve(web, 'e2e/.artifacts/phone')
@@ -183,7 +184,7 @@ try {
     await check(`${theme}: the side panel slides up from the bottom, fills with the tree when empty, and separates stacked panes`, async () => {
       await page.getByRole('button', { name: 'Show side panel' }).tap()
       const workbench = page.getByRole('complementary', { name: 'Workbench' })
-      await workbench.getByRole('tab', { name: 'Files' }).tap()
+      await openPanelTab(page, 'Files', workbench)
       await waitFor(async () => {
         const box = await workbench.boundingBox()
         return Boolean(box && box.y + box.height <= 845 && box.y > 20)
@@ -209,7 +210,7 @@ try {
       const divider = await treePane.evaluate(el => getComputedStyle(el).borderBottomWidth)
       assert(parseFloat(divider) >= 1, `Stacked split should separate panes with a border, got ${divider}`)
       await page.screenshot({ path: resolve(artifacts, `workbench-${theme}.png`) })
-      await workbench.getByRole('button', { name: 'Close workbench' }).tap()
+      await workbench.getByRole('button', { name: 'Hide side panel' }).tap()
     })
 
     await check(`${theme}: a pull request shows what blocks a merge and a thumb-sized merge sheet`, async () => {
@@ -217,7 +218,7 @@ try {
       await page.locator('.agent-body').first().waitFor()
       await page.getByRole('button', { name: 'Show side panel' }).tap()
       const workbench = page.getByRole('complementary', { name: 'Workbench' })
-      await workbench.getByRole('tab', { name: 'Pull request' }).tap()
+      await openPanelTab(page, 'Pull request', workbench)
       await workbench.getByRole('list', { name: 'Ready to merge' }).waitFor()
       await workbench.getByText('1 check failing', { exact: true }).waitFor()
       for (const name of ['Squash and merge', 'Merge commit']) {
@@ -227,7 +228,7 @@ try {
       await onScreen(workbench.getByRole('link', { name: 'Open on GitHub' }), 'Open on GitHub')
       await noOverflow(page)
       await page.screenshot({ path: resolve(artifacts, `pull-${theme}.png`) })
-      await workbench.getByRole('button', { name: 'Close workbench' }).tap()
+      await workbench.getByRole('button', { name: 'Hide side panel' }).tap()
       await page.goto(`${origin}/#session-fixture`)
       await page.locator('.agent-body').first().waitFor()
     })

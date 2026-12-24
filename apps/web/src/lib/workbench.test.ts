@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BOARD_KEY, closeDoc, enterProject, INITIAL_WORKBENCH, openDoc, openSideChat, openTool, SIDE_CHAT_KEY, persisted, restore, select, toggle } from './workbench'
+import { BOARD_KEY, closeDoc, closeTool, enterProject, INITIAL_WORKBENCH, LAUNCHER, openDoc, openSideChat, openTool, SIDE_CHAT_KEY, persisted, restore, select, toggle } from './workbench'
 
 describe('workbench state', () => {
   it('opens tools, focusing a path for files and changes', () => {
@@ -27,11 +27,38 @@ describe('workbench state', () => {
     expect(select(state, 'subagent:gone')).toBe(state)
   })
 
-  it('remembers only the open flag and a tool across reloads', () => {
+  it('starts with no tab, opens tool tabs in order and closes them back to a neighbour or the launcher', () => {
+    expect(INITIAL_WORKBENCH).toMatchObject({ active: LAUNCHER, tools: [] })
+    let state = openTool(INITIAL_WORKBENCH, 'changes')
+    state = openTool(state, 'files')
+    state = select(state, 'changes')
+    expect(state).toMatchObject({ active: 'changes', tools: ['changes', 'files'] })
+    // Context is Overview's report, never a tab of its own.
+    expect(select(state, 'context').tools).toEqual(['changes', 'files'])
+    state = closeTool(state, 'changes')
+    expect(state).toMatchObject({ active: 'files', tools: ['files'] })
+    // Closing a tab behind the shown one keeps the shown one.
+    const behind = closeTool(openTool(state, 'memory'), 'files')
+    expect(behind).toMatchObject({ active: 'memory', tools: ['memory'] })
+    expect(closeTool(behind, 'memory')).toMatchObject({ active: LAUNCHER, tools: [] })
+    // With no tool left, a document is next; in a project the board is.
+    const withDoc = openTool(openDoc(INITIAL_WORKBENCH, { kind: 'preview', path: 'a.pdf' }), 'files')
+    expect(closeTool(withDoc, 'files').active).toBe('preview:a.pdf')
+    expect(closeTool(withDoc, 'files', BOARD_KEY).active).toBe(BOARD_KEY)
+    // Closing Overview while its Context report shows closes the report too.
+    expect(closeTool(select(openTool(INITIAL_WORKBENCH, 'overview'), 'context'), 'overview').active).toBe(LAUNCHER)
+    expect(closeTool(state, 'browser')).toBe(state)
+  })
+
+  it('remembers the open flag and the tool tabs across reloads, not documents', () => {
     const state = openDoc(openTool(INITIAL_WORKBENCH, 'terminal'), { kind: 'preview', path: 'a.pdf' })
-    expect(persisted(state)).toEqual({ open: true, active: 'overview' })
-    expect(persisted(openTool(state, 'terminal'))).toEqual({ open: true, active: 'terminal' })
-    expect(restore({ open: true, active: 'terminal' })).toEqual({ open: true, active: 'terminal', docs: [] })
+    expect(persisted(state)).toEqual({ open: true, active: 'terminal', tools: ['terminal'] })
+    expect(persisted(select(openTool(state, 'overview'), 'context'))).toEqual({ open: true, active: 'overview', tools: ['terminal', 'overview'] })
+    expect(restore({ open: true, active: 'terminal', tools: ['files', 'terminal'] })).toEqual({ open: true, active: 'terminal', tools: ['files', 'terminal'], docs: [] })
+    // An unknown or closed tool falls back to the last tab; Context and repeats are dropped.
+    expect(restore({ open: true, active: 'memory', tools: ['files', 'context', 'files', 'nope'] })).toEqual({ open: true, active: 'files', tools: ['files'], docs: [] })
+    // Saved before tabs could close: no tabs, so the launcher.
+    expect(restore({ open: true, active: 'terminal' })).toEqual({ open: true, active: LAUNCHER, tools: [], docs: [] })
     expect(restore({ open: 'yes', active: 'nope' })).toEqual(INITIAL_WORKBENCH)
     expect(restore(null)).toEqual(INITIAL_WORKBENCH)
   })
@@ -44,7 +71,8 @@ describe('workbench in a project', () => {
     expect(again.docs).toHaveLength(1)
     expect(again.active).toBe(first.active)
     expect(closeDoc(again, again.active, BOARD_KEY).active).toBe(BOARD_KEY)
-    expect(enterProject(again, undefined, 'p')).toMatchObject({ docs: [], active: 'overview' })
+    expect(enterProject(again, undefined, 'p')).toMatchObject({ docs: [], active: LAUNCHER })
+    expect(enterProject(openTool(again, 'files'), undefined, 'p')).toMatchObject({ docs: [], active: 'files' })
   })
   it('shows the Board when entering a project and drops another project\'s threads', () => {
     let state = openDoc(INITIAL_WORKBENCH, { kind: 'preview', path: 'a.docx' })
@@ -70,7 +98,7 @@ describe('workbench in a project', () => {
     state = openDoc(state, { kind: 'settings', label: 'Settings' })
     state = enterProject(state, undefined, 'p1')
     expect(state.docs).toEqual([])
-    expect(state.active).toBe('overview')
+    expect(state.active).toBe(LAUNCHER)
   })
 
   it('selects project tabs, keeps thread labels current and closes threads back to the Board', () => {

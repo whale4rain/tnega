@@ -5,8 +5,10 @@
  * documents and transcripts opened from the conversation. The conversation
  * is where you talk about the work; the Workbench is where the work is.
  *
- * Tools are fixed tabs; documents are closable tabs opened on demand. This
- * module is the panel's state, kept pure so App only wires it up.
+ * Every tab is opened on demand and closes again, as in Claude's app: the `+`
+ * after the tabs (or the launcher shown while no tab is open) opens a tool,
+ * the conversation opens documents. This module is the panel's state, kept
+ * pure so App only wires it up.
  *
  * In a Project the same panel leads with the project's own tabs — Board,
  * Library, Routines — and opens threads and project settings as closable
@@ -61,15 +63,30 @@ export interface Focus {
   nonce: number
 }
 
+/** The `active` value while no tab is shown: the panel lists what it can open. */
+export const LAUNCHER = ''
+
 export interface WorkbenchState {
   open: boolean
-  /** A tool id, or the `key` of an open document. */
+  /** A tool id, the `key` of an open document, or `LAUNCHER`. */
   active: string
+  /** The tools open as tabs, in the order they were opened. Context is never one: Overview's meter opens it. */
+  tools: ToolId[]
   docs: DocTab[]
   focus?: Focus
 }
 
-export const INITIAL_WORKBENCH: WorkbenchState = { open: false, active: 'overview', docs: [] }
+export const INITIAL_WORKBENCH: WorkbenchState = { open: false, active: LAUNCHER, tools: [], docs: [] }
+
+/** Add a tool's tab, at the end, unless it is open already. */
+function withTool(state: WorkbenchState, tool: ToolId): ToolId[] {
+  return tool === 'context' || state.tools.includes(tool) ? state.tools : [...state.tools, tool]
+}
+
+/** Where the panel goes when the shown tab closes: the last open tool, else the last document, else the launcher. */
+function lastTab(tools: readonly ToolId[], docs: readonly DocTab[]): string {
+  return tools.at(-1) ?? docs.at(-1)?.key ?? LAUNCHER
+}
 
 export function isTool(value: string): value is ToolId {
   return (TOOLS as readonly string[]).includes(value)
@@ -85,7 +102,7 @@ export function isProjectKey(value: string): boolean {
 }
 
 export function openTool(state: WorkbenchState, tool: ToolId, path?: string): WorkbenchState {
-  const next: WorkbenchState = { ...state, open: true, active: tool }
+  const next: WorkbenchState = { ...state, open: true, active: tool, tools: withTool(state, tool) }
   if (path && (tool === 'files' || tool === 'changes')) next.focus = { tool, path, nonce: (state.focus?.nonce ?? 0) + 1 }
   return next
 }
@@ -153,34 +170,55 @@ export function openProjectTab(state: WorkbenchState, tab: ProjectTabId): Workbe
 export function enterProject(state: WorkbenchState, projectId: string | undefined, previous: string | undefined, sheet = false): WorkbenchState {
   const docs = state.docs.filter(doc => doc.kind === 'preview' || doc.kind === 'library' || doc.kind === 'subagent' || doc.kind === 'sidechat')
   if (!projectId) {
-    return { ...state, docs, active: isProjectKey(state.active) ? 'overview' : state.active }
+    return { ...state, docs, active: isProjectKey(state.active) ? lastTab(state.tools, docs) : state.active }
   }
   if (projectId === previous) return state
   return { ...state, docs, open: sheet ? false : true, active: BOARD_KEY }
 }
 
-/** Closing the active document falls back to its left neighbour, then to the given tab. */
-export function closeDoc(state: WorkbenchState, key: string, fallback: string = 'overview'): WorkbenchState {
+/** Closing the active document falls back to its left neighbour, then to the given tab (by default the last open tool, or the launcher). */
+export function closeDoc(state: WorkbenchState, key: string, fallback?: string): WorkbenchState {
   const index = state.docs.findIndex(doc => doc.key === key)
   if (index < 0) return state
   const docs = state.docs.filter(doc => doc.key !== key)
   if (state.active !== key) return { ...state, docs }
   const neighbour = docs[Math.max(0, index - 1)]
-  return { ...state, docs, active: neighbour?.key ?? fallback }
+  return { ...state, docs, active: neighbour?.key ?? fallback ?? lastTab(state.tools, []) }
+}
+
+/**
+ * Close a tool's tab. While it was shown (Overview also while its Context report is), the panel moves to
+ * its left neighbour, then to the given tab, then to the last document, then to the launcher.
+ */
+export function closeTool(state: WorkbenchState, tool: ToolId, fallback?: string): WorkbenchState {
+  const index = state.tools.indexOf(tool)
+  if (index < 0) return state
+  const tools = state.tools.filter(item => item !== tool)
+  const shown = state.active === tool || (tool === 'overview' && state.active === 'context')
+  if (!shown) return { ...state, tools }
+  const neighbour = tools[Math.max(0, index - 1)]
+  return { ...state, tools, active: neighbour ?? fallback ?? lastTab([], state.docs) }
 }
 
 export function select(state: WorkbenchState, key: string): WorkbenchState {
-  return isTool(key) || isProjectTab(key) || state.docs.some(doc => doc.key === key) ? { ...state, open: true, active: key } : state
+  if (isTool(key)) return { ...state, open: true, active: key, tools: withTool(state, key) }
+  return isProjectTab(key) || state.docs.some(doc => doc.key === key) ? { ...state, open: true, active: key } : state
 }
 
-/** Only whether the panel is open and which tool it shows outlive a reload; documents do not. */
+/** Whether the panel is open, its tool tabs and which one it shows outlive a reload; documents do not. */
 export function restore(saved: unknown): WorkbenchState {
   if (!saved || typeof saved !== 'object') return INITIAL_WORKBENCH
   const open = Reflect.get(saved, 'open') === true
+  const listed: unknown = Reflect.get(saved, 'tools')
+  const tools: ToolId[] = []
+  if (Array.isArray(listed)) {
+    for (const item of listed) if (typeof item === 'string' && isTool(item) && item !== 'context' && !tools.includes(item)) tools.push(item)
+  }
   const active = Reflect.get(saved, 'active')
-  return { open, active: typeof active === 'string' && isTool(active) ? active : 'overview', docs: [] }
+  return { open, active: typeof active === 'string' && isTool(active) && tools.includes(active) ? active : lastTab(tools, []), tools, docs: [] }
 }
 
-export function persisted(state: WorkbenchState): { open: boolean; active: ToolId } {
-  return { open: state.open, active: isTool(state.active) ? state.active : 'overview' }
+export function persisted(state: WorkbenchState): { open: boolean; active: string; tools: ToolId[] } {
+  const active = state.active === 'context' ? 'overview' : state.active
+  return { open: state.open, active: isTool(active) && state.tools.includes(active) ? active : lastTab(state.tools, []), tools: state.tools }
 }
