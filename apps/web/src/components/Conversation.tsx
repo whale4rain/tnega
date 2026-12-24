@@ -38,7 +38,7 @@ import { useProcessView } from '../lib/process-view'
 import { Composer, type RunSettings } from './Composer'
 import type { ArgumentSuggestion } from './PromptBox'
 import { Menu } from './Menu'
-import { Signal } from './Signal'
+import { Bead, Signal } from './Signal'
 import { Timeline, type TimelineActions, type TimelineAgent, type TimelineSky } from './Timeline'
 import { QuestionPanel } from './QuestionPanel'
 import { QueuedMessages, type QueuedMessage } from './QueuedMessages'
@@ -1022,7 +1022,7 @@ export function Conversation({
           {/* What the task is doing, as a small signal and a grey word; Stop beside it while it works (docs/design/app.md, "Frame"). */}
           {(live || waiting) && (
             <span className={`title-status signal-${waiting ? 'you' : 'working'}`} role="status">
-              <span className="signal-dot" aria-hidden />
+              <Bead />
               {waiting ? 'Needs you' : 'Working'}
             </span>
           )}
@@ -1303,7 +1303,7 @@ export function ApprovalCard({ approval, onAnswer, autoFocus = true }: { approva
       }}
     >
       <div className="approval-head">
-        <span className="signal signal-you" aria-hidden><span className="signal-dot" /></span>
+        <span className="signal signal-you" aria-hidden><Bead /></span>
         <span className="approval-question">{question}</span>
         {why && <span className="approval-why">{why}</span>}
       </div>

@@ -362,6 +362,7 @@ button.files-card-open:hover {
 /* --- Title bar: what the task does, and Stop --------------------------------------------------- */
 
 .title-status {
+  --bead-size: 11px;
   display: inline-flex;
   align-items: center;
   gap: 6px;

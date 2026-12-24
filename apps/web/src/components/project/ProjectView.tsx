@@ -48,7 +48,7 @@ import { ThreadCard } from './ThreadCard'
 import { GitCard } from './GitCard'
 import { ChatRun as Run } from './ChatRun'
 import { Reactions } from './Reactions'
-import { Signal } from '../Signal'
+import { Bead, Signal } from '../Signal'
 
 /**
  * The last state of recently opened projects. Coming back to one shows it at
@@ -476,7 +476,7 @@ export function ProjectView({
               ? <span className="title-status" role="status">Reconnecting…</span>
               : working > 0 && (
                 <span className="title-status signal-working" role="status">
-                  <span className="signal-dot" aria-hidden />
+                  <Bead />
                   {working === 1 ? 'Working' : `${working} working`}
                 </span>
               )}
