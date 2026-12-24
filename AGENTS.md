@@ -49,7 +49,7 @@ Tnega 是一个 Agent Harness。核心包将可组合插件生命周期、Agent 
 - 颜色只来自 `apps/web/src/styles/tokens.css`，组件不写裸色值；字号只用 `--text-*`、控件与行高只用密度 token。每个调色板的深浅两份同步修改，并通过 `apps/web/src/styles/contrast.test.ts` 的对比度底线（正文 ≥7:1，所有文字角色在所有面上 ≥4.5:1）。
 - 状态是一个**信号**（`components/Signal.tsx`）：铁锈色点 = 需要你（失败也算），灰色脉动点 = 工作中，其余显示时间；不用状态词、不用填充的药丸。铁锈色只用于“需要你”。动效遵循 `prefers-reduced-motion`。TUI 仍用天气（`@tnega/client/weather`，见 `docs/design/weather-language.md`）。
 - 文字先于图标，控件用词命名；面板标签是带下划线的词，不带数量，与按钮看起来不同。组件不用一像素外框：卡片是填充的块，按钮是填充的，输入框与菜单是带柔和阴影的凸起面。
-- 标识是「瑞士几何切片云」（与主 Agent 头像同形）：改标志时同步 `--brand-cloud` / `--brand-cloud-cuts`、`BRAND_CLOUD` 与 `BRAND_CLOUD_CUTS`（`apps/web/src/lib/avatar.ts`）、README 的 `docs/assets/tnega-icon.png`、`Welcome.tsx`、`AgentAvatar.tsx`、favicon 与 `apps/desktop/build/icon.svg`，并用 `apps/desktop/scripts/render-icon.mjs` 重新生成安装包图标。
+- 标识是「柔云」（2026-12-24 起，与主 Agent 头像同形：不切开的积云，自上而下的墨色渐变，底部一道淡白唇线；浅色墨云、深色纸云，应用图标是纸色方块上的墨云）：改标志时同步 `--brand-cloud` / `--brand-cloud-lip-mask` 与 `--brand-cloud-top` / `-bottom` / `-lip`（`tokens.css`）、`BRAND_CLOUD` 与 `BRAND_CLOUD_LIP`（`apps/web/src/lib/avatar.ts`）、`BrandCloud.tsx`、README 的 `docs/assets/tnega-icon.png`、`Welcome.tsx`、`AgentAvatar.tsx`、favicon 与 `apps/desktop/build/icon.svg`，并用 `apps/desktop/scripts/render-icon.mjs` 重新生成安装包图标。
 - 文件、改动、终端、浏览器、记忆与从对话打开的文档都放在右侧**侧面板**（`apps/web/src/components/workbench/`，Overview 在前）；新增此类能力时加成侧面板的标签或文档标签，不再新开抽屉。
 - Agent 浏览器在两端都显示在侧面板的 Browser 标签里（桌面原生视图 / Web 端 screencast），不弹独立窗口。
 

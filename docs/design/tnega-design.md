@@ -36,16 +36,16 @@ Tnega 是一个让人长时间和 Agent 一起工作的地方。2026-11-22 起�
 
 另外三条主张不变：界面要**安静**（导航退后，对话与产物居中）；状态要**一眼可辨**（Agent 在想、在做、在等你还是出了错，不读文字也看得出）；能力要**就在手边**（图片能直接贴进来，Agent 打开的网页就在旁边的面板里）。
 
-## 2. 标识：切片云
+## 2. 标识：柔云
 
-- 品牌标志是一朵**瑞士几何切片云**（2026-11-23 起）：不对称双穹平底积云轮廓，被一道水平负空间横切成两段墨色（2026-11-24 起：上段是较高的穹顶，下段是一条平带；切口在 64 视框的 y=33.2、高 4，`BRAND_CLOUD_CUTS`）。所有尺寸用同一刀：此前的 6 道 / 5 道细切口在 24px 以下糊成一团。无卡通五官、无描边、无渐变，在 16px 到 1024px 都清晰克制。
-- **载板**：侧栏与对话主 Agent 头像直接以裸形墨色切片云落面；欢迎页（64px）与桌面端安装包图标（`apps/desktop/build/icon.svg`）放在一枚浅色圆角方片上（`--surface-raised` / `#f3f3f1` 配极淡描边）。
+- 品牌标志是一朵**柔云**（2026-12-24 起，取代切片云）：与此前同一条不对称双穹平底积云轮廓（`BRAND_CLOUD`），不再切开；自上而下渐变着色，底部一道淡白唇线（`BRAND_CLOUD_LIP`：`M14 44 Q32 49 50 44`，宽 2.2，圆头）。浅色下是墨云（`#3A3935 → #1B1B19`，唇线白 22%），深色下是纸云（`#FFFFFF → #D9D5CC`，唇线白 60%），颜色是 `tokens.css` 的 `--brand-cloud-top` / `--brand-cloud-bottom` / `--brand-cloud-lip`，所有调色板共用。应用图标是纸色圆角方块（`#FBFAF8 → #EFECE6`）上的墨云，云占方块宽度的 74%；浏览器标签页图标（favicon）浅色墨云、深色纸云。无五官、无描边。
+- **载板**：侧栏与对话主 Agent 头像直接以裸形柔云落面；欢迎页（64px）放在一枚凸起的圆角方片上（`--surface-raised`），桌面端安装包图标（`apps/desktop/build/icon.svg`）放在纸色圆角方块上，无描边。
 - 任务栏角标（`apps/desktop/build/completion-*.png`，由 `scripts/render-completion-icons.mjs` 生成）只画天气本身——雨滴、闪电、雪花，放在小深色圆片上——任务栏上始终只有一朵云。桌面通知不闪烁任务栏按钮（Windows 把它画成橙红色，像警报），提示音是应用自己合成的两声轻音，不用系统提示音。
 - 来源：
-  - 品牌标志：`apps/web/src/styles/app.css` 的 `--brand-cloud`（云形遮罩）与 `--brand-cloud-cuts`（水平切片遮罩），用当前调色板的 `--accent` 填色（Umbrella 调色板里就是墨色），水平切片以 `mask-composite: exclude` 镂空，露出背后的底色，在任何调色板和明暗下都成立。
-  - 欢迎页与头像共享路径：`apps/web/src/lib/avatar.ts` 的 `BRAND_CLOUD`、`BRAND_CLOUD_CUTS_LARGE` 与 `BRAND_CLOUD_CUTS_SMALL`。欢迎页（`Welcome.tsx`）的云轻轻漂浮，`prefers-reduced-motion` 下静止。改标志时与 CSS 遮罩一起改。
+  - 品牌标志：`apps/web/src/styles/app.css` 的 `.brand-mark` 用 `--brand-cloud`（云形遮罩）盖在渐变上，`::after` 以 `--brand-cloud-lip-mask` 画唇线。
+  - 欢迎页与主 Agent 头像共用 `apps/web/src/components/BrandCloud.tsx`（路径来自 `apps/web/src/lib/avatar.ts` 的 `BRAND_CLOUD` 与 `BRAND_CLOUD_LIP`）。欢迎页（`Welcome.tsx`）的云轻轻漂浮，`prefers-reduced-motion` 下静止。改标志时与 CSS 遮罩一起改。
   - favicon：`apps/web/index.html`；安装包图标：`apps/desktop/build/icon.svg`，浅灰圆角方片上横切一刀的墨色云，用 `node apps/desktop/scripts/render-icon.mjs` 生成 `icon.png` 与多尺寸 `icon.ico`。
-- 会话主 Agent 画成切片云（`AgentAvatar` 的 `brand`）；会话里的子 Agent 保留随机的形状和颜色（圆、软方、斜方、软糖、云、水滴），便于区分。
+- 会话主 Agent 画成柔云（`AgentAvatar` 的 `brand`）；会话里的子 Agent 保留随机的形状和颜色（圆、软方、斜方、软糖、云、水滴），便于区分。
 - **Project 里不画 Agent 头像**（2026-10-09 起）：Project 是任务驱动的，协调者只负责转派，Thread 用标题和手绘状态记号辨认（§3.9、§5.7）。
 
 ## 3. 色彩、形状与手绘层
@@ -539,6 +539,6 @@ Tnega 的界面上同时有很多 Agent、很多步骤、很多文件。目标�
 1. 没有裸色值、裸字号、裸控件高度；颜色只改 `tokens.css`，**所有调色板的两种模式**同步，并跑对比度测试。
 2. 在真实页面里至少看过：浅色与深色；Umbrella 与另一个调色板；Large 字号 + Comfortable 密度。截图与校准用 `/weather.html` 和真实页面，不用脱离实现的效果图。
 3. 新图形按 [`app.md`](app.md)：精确的扁平形状、无外框，凸起处只用 §3.8 的高度阶梯；状态用 `Signal`，重点用字重，不画笔迹、不加新图标。
-4. 改标志时同步改 `--brand-cloud` / `--brand-cloud-cuts`、`BRAND_CLOUD`、`Welcome.tsx`、`AgentAvatar.tsx`、favicon 与 `apps/desktop/build/icon.svg`，并重新生成安装包图标。
+4. 改标志时同步改 `--brand-cloud` / `--brand-cloud-lip-mask`、`--brand-cloud-top` / `-bottom` / `-lip`、`BRAND_CLOUD` / `BRAND_CLOUD_LIP`、`BrandCloud.tsx`、favicon、`apps/desktop/build/icon.svg` 与 README 的 `docs/assets/tnega-icon.png`，并用 `apps/desktop/scripts/render-icon.mjs` 重新生成安装包图标。
 5. 测试与源文件同目录，覆盖用户可见的行为；跑 `pnpm exec vitest run apps/web`。改了颜色跑 `contrast.test.ts`，改了玻璃或新增浮层跑 `glass.test.ts`。
 6. 用户可见的变化写在 PR 描述里，不改 `CHANGELOG.md`（由发布准备 PR 统一写入）；改变了设计规则的，同一次改动里更新本文。

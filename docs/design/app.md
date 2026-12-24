@@ -23,6 +23,14 @@ the one thing to press (`--accent`), three greys for text (`--text`, `--text-2`,
 the "Needs you" label. Never use rust for anything else, and never a filled pill for status.
 Colours come only from `tokens.css`, light and dark together.
 
+## Mark
+
+The mark is the **soft cloud** (2026-12-24, canvas board 33, option B): one uncut cumulus shaded
+top to bottom, ink on light and paper on dark (`--brand-cloud-top` / `-bottom` / `-lip`), with a
+faint lip at its base. The app icon is the ink cloud on a paper tile, the cloud at 74% of the tile;
+the tab icon is the bare cloud, ink on light and paper on dark. The main agent's avatar is the same
+cloud. The old cut cloud is retired. Details and the files to sync: `tnega-design.md` §2.
+
 ## Frame
 
 - Surfaces, back to front: **frame** (sidebar and title bar, no border), **work surface** (chat,

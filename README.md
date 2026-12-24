@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/tnega-icon.png" alt="Tnega: a geometric cloud cut once across" width="112" />
+  <img src="docs/assets/tnega-icon.png" alt="Tnega: a soft ink cloud" width="112" />
 </p>
 
 <h1 align="center">Tnega</h1>

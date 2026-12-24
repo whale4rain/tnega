@@ -355,35 +355,43 @@ kbd {
 }
 
 /* ==========================================================================
-   Brand mark — the Tnega Swiss sliced cloud: geometric horizontal bars cut
-   through an asymmetric cumulus silhouette, matching the main agent avatar.
+   Brand mark: the Tnega soft cloud, one uncut cumulus shaded ink (paper in
+   dark mode) with a faint lip at its base, matching the main agent avatar.
    ========================================================================== */
 
 .brand-mark {
   --size: 24px;
+  position: relative;
   display: inline-block;
   flex: none;
   width: var(--size);
   height: var(--size);
   /*
-   * The cloud silhouette is a mask filled with the palette's accent (ink in
-   * Umbrella), sliced by crisp horizontal bars so the surface behind shows
-   * through cleanly in every palette and mode.
+   * The soft cloud (docs/design/tnega-design.md §1): the cloud silhouette is a mask over a
+   * top-to-bottom shade, ink on light and paper on dark; ::after lays the faint lip on its base.
    */
-  background: var(--accent);
-  -webkit-mask: var(--brand-cloud-cuts) center / contain no-repeat, var(--brand-cloud) center / contain no-repeat;
-  -webkit-mask-composite: xor;
-  mask: var(--brand-cloud-cuts) center / contain no-repeat exclude, var(--brand-cloud) center / contain no-repeat;
+  background: linear-gradient(var(--brand-cloud-top) 22%, var(--brand-cloud-bottom) 78%);
+  -webkit-mask: var(--brand-cloud) center / contain no-repeat;
+  mask: var(--brand-cloud) center / contain no-repeat;
 }
 
-/* Sidebar lockup uses the bare sliced cloud directly on the ground — clean and crisp at 24px. */
+.brand-mark::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--brand-cloud-lip);
+  -webkit-mask: var(--brand-cloud-lip-mask) center / contain no-repeat;
+  mask: var(--brand-cloud-lip-mask) center / contain no-repeat;
+}
+
+/* Sidebar lockup uses the bare cloud directly on the ground, clean at 24px. */
 .brand-mark.disc {
   --size: 24px;
 }
 
 :root {
   --brand-cloud: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M16.5 50 A9.5 9.5 0 0 1 12.99 31.67 A14 14 0 0 1 38.32 20.49 A10.5 10.5 0 0 1 51.88 32.07 A9.5 9.5 0 0 1 47.5 50 Z'/%3E%3C/svg%3E");
-  --brand-cloud-cuts: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cg fill='%23fff'%3E%3Crect x='0' y='33.2' width='64' height='4'/%3E%3C/g%3E%3C/svg%3E");
+  --brand-cloud-lip-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M14 44 Q32 49 50 44' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 
 .brand-mark.small {
@@ -2545,7 +2553,7 @@ input[type="radio"]:focus-visible {
   fill: var(--text);
 }
 
-/* The Swiss sliced cloud on a crisp raised squircle tile (64px). */
+/* The soft cloud on a raised squircle tile (64px), the cloud at 74% of the tile. */
 .welcome-umbrella {
   position: relative;
   display: grid;
@@ -2559,14 +2567,10 @@ input[type="radio"]:focus-visible {
 
 .welcome-umbrella svg {
   display: block;
-  width: 50px;
-  height: 50px;
+  width: 47px;
+  height: 47px;
   overflow: visible;
   animation: welcome-float 6s ease-in-out infinite;
-}
-
-.welcome-umbrella-body {
-  fill: var(--accent);
 }
 
 @keyframes welcome-float {
