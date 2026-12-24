@@ -190,7 +190,6 @@ export function FolderBrowser({ root, maxDepth, onSelect }: {
               aria-label={`Open folder ${folder.name}`}
               onClick={() => void show(folder.path)}
             >
-              
               <span className="folder-name">{folder.name}</span>
             </button>
           </li>

@@ -116,7 +116,6 @@ export function SideChatView({ workspace, ask, current, visible }: {
             title={about ? 'The chat reads this session. Click to stop.' : 'Let the chat read the open session'}
             onClick={() => setAbout(about ? undefined : current)}
           >
-            
             <span className="side-chat-about-label">{subject ? subject.title : 'Ask about this session'}</span>
           </button>
         )}

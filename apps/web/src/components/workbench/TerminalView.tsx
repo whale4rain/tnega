@@ -64,7 +64,6 @@ export function TerminalView({ workspace, visible }: { workspace: string; visibl
           {terminals?.map((terminal, index) => (
             <div key={terminal.id} className={`wb-subtab${terminal.id === active ? ' active' : ''}`} role="tab" aria-selected={terminal.id === active}>
               <button type="button" className="wb-subtab-main" onClick={() => setActive(terminal.id)}>
-                
                 <span>{terminal.title} {index + 1}</span>
               </button>
               <button type="button" className="wb-subtab-close" aria-label={`Close ${terminal.title} ${index + 1}`} onClick={() => void close(terminal.id)}>
@@ -92,6 +91,8 @@ export function TerminalView({ workspace, visible }: { workspace: string; visibl
 function themeFromTokens(): ITheme {
   const style = getComputedStyle(document.documentElement)
   const token = (name: string) => style.getPropertyValue(name).trim()
+  // Paper's --accent/--accent-text are black/white ink, so ANSI blue uses --syntax-function for readability.
+  const ansiBlue = token('--syntax-function') || token('--accent')
   return {
     background: token('--code-bg'),
     foreground: token('--text'),
@@ -102,7 +103,7 @@ function themeFromTokens(): ITheme {
     red: token('--danger'),
     green: token('--success'),
     yellow: token('--warn'),
-    blue: token('--accent'),
+    blue: ansiBlue,
     magenta: token('--syntax-keyword'),
     cyan: token('--syntax-property'),
     white: token('--text-2'),
@@ -110,11 +111,17 @@ function themeFromTokens(): ITheme {
     brightRed: token('--danger'),
     brightGreen: token('--success'),
     brightYellow: token('--warn'),
-    brightBlue: token('--accent-text'),
+    brightBlue: ansiBlue,
     brightMagenta: token('--syntax-keyword'),
     brightCyan: token('--syntax-property'),
     brightWhite: token('--text'),
   }
+}
+
+/** Match the user's Text size preference (--text-sm ramps 12.5 / 13 / 14). */
+function terminalFontSize(): number {
+  const raw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--text-sm'))
+  return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 13
 }
 
 const MOD = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'
@@ -138,7 +145,7 @@ function XtermPane({ id, visible }: { id: string; visible: boolean }) {
     const style = getComputedStyle(document.documentElement)
     const term = new Terminal({
       fontFamily: style.getPropertyValue('--font-mono').trim() || 'monospace',
-      fontSize: 13,
+      fontSize: terminalFontSize(),
       lineHeight: 1.2,
       cursorBlink: true,
       scrollback: 5000,
@@ -185,9 +192,12 @@ function XtermPane({ id, visible }: { id: string; visible: boolean }) {
     const refit = () => { if (element.clientWidth > 0 && element.clientHeight > 0) fit.fit() }
     const observer = new ResizeObserver(() => requestAnimationFrame(refit))
     observer.observe(element)
-    // Follow light/dark switches.
-    const themeWatch = new MutationObserver(() => { term.options.theme = themeFromTokens() })
-    themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-palette', 'class'] })
+    // Follow light/dark, palette, and text-size switches.
+    const themeWatch = new MutationObserver(() => {
+      term.options.theme = themeFromTokens()
+      term.options.fontSize = terminalFontSize()
+    })
+    themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-palette', 'data-text-size', 'class'] })
     requestAnimationFrame(refit)
 
     return () => {

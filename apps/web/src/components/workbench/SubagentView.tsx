@@ -38,7 +38,7 @@ export function SubagentView({
         <button type="button" className="text-button" onClick={load} aria-label="Refresh">Refresh</button>
       </div>
       <div className="wb-card wb-scroll subagent-card">
-        {error && <div className="error-banner">{error}</div>}
+        {error && <div className="notice notice-error" role="alert">{error}</div>}
         {!entries && !error && <div className="skeleton"><div className="skeleton-line w90" /><div className="skeleton-line w60" /></div>}
         {entries && entries.length === 0 && <p className="muted">This subagent hasn't produced anything yet.</p>}
         {entries && <Timeline entries={entries} running={false} actions={{ onOpenSubagent }} agent={{ id }} />}

@@ -40,7 +40,7 @@ const threads = [
 ]
 const seen = { rest: now, fin: now }
 
-it('sorts threads into Your turn, On it, Waiting on others and done', () => {
+it('sorts threads into Needs you, On it, Waiting on others and done', () => {
   const groups = boardGroups(state(threads), seen)
   expect(groups.yours.map(item => item.id).sort()).toEqual(['ask', 'boom'])
   expect(groups.onIt.map(item => item.id)).toEqual(['run'])
@@ -54,9 +54,9 @@ it('answers what needs you first, as work rows, and keeps the dashboard out', ()
   expect(view.getByRole('heading', { name: 'Launch' })).toBeTruthy()
   expect(view.getByText('4 going')).toBeTruthy()
   const regions = view.getAllByRole('region').map(region => region.getAttribute('aria-label'))
-  expect(regions).toEqual(['Your turn', 'On it', 'Waiting on others', 'Done'])
+  expect(regions).toEqual(['Needs you', 'On it', 'Waiting on others', 'Done'])
 
-  const yours = view.getByRole('region', { name: 'Your turn' })
+  const yours = view.getByRole('region', { name: 'Needs you' })
   expect(yours.querySelectorAll('.work-row.tone-you')).toHaveLength(2)
   expect(within(yours).getByText('Which colour for the button?')).toBeTruthy()
   // A failure reason takes the danger tone; the state is said once per row, as one signal dot.
@@ -65,7 +65,7 @@ it('answers what needs you first, as work rows, and keeps the dashboard out', ()
     expect(row.querySelectorAll('.signal').length).toBeLessThanOrEqual(1)
     expect(row.querySelector('svg')).toBeNull()
   }
-  expect(within(yours).getAllByText('Your turn').length).toBeGreaterThan(0)
+  expect(within(yours).getAllByText('Needs you').length).toBeGreaterThan(0)
   // The step the thread is on, not a segment bar or token count.
   expect(within(view.getByRole('region', { name: 'On it' })).getByText('Write tests')).toBeTruthy()
   expect(view.container.querySelector('.board-steps, .board-progress, .board-chip')).toBeNull()

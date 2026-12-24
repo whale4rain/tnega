@@ -11,6 +11,17 @@ function columnName(index: number): string {
   return name
 }
 
+function contrastInk(fill: string): string {
+  const hex = fill.match(/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i)
+  if (!hex) return 'var(--text)'
+  const raw = hex[1]!.length === 3 ? hex[1]!.split('').map(ch => ch + ch).join('') : hex[1]!
+  const n = parseInt(raw, 16)
+  const lum = 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)
+  const darkTheme = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark'
+  if (lum >= 140) return darkTheme ? 'var(--text-inverse)' : 'var(--text)'
+  return darkTheme ? 'var(--text)' : 'var(--text-inverse)'
+}
+
 export default function XlsxPreview({ blob }: PreviewProps) {
   const [sheets, setSheets] = useState<SheetView[] | undefined>()
   const [charts, setCharts] = useState<Map<string, ChartView[]>>(new Map())
@@ -68,7 +79,7 @@ export default function XlsxPreview({ blob }: PreviewProps) {
                       style={{
                         ...(cell.bold ? { fontWeight: 600 } : {}),
                         ...(cell.italic ? { fontStyle: 'italic' } : {}),
-                        ...(cell.fill ? { background: cell.fill, color: '#1f1f1f' } : {}),
+                        ...(cell.fill ? { background: cell.fill, color: contrastInk(cell.fill) } : {}),
                         ...(cell.align ? { textAlign: cell.align } : {}),
                       }}
                     >

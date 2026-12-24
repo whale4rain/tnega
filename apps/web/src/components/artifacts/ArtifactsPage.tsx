@@ -6,6 +6,8 @@ import { artifactKind, type ArtifactKind } from '../project/Artifacts'
 import { ArtifactThumb } from './ArtifactThumb'
 import { kindLabel } from './use-artifact'
 
+const MOD = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'
+
 type KindFilter = 'all' | 'page' | 'doc' | 'slides' | 'sheet' | 'image'
 
 const FILTERS: ReadonlyArray<{ value: KindFilter; label: string }> = [
@@ -66,11 +68,10 @@ export function ArtifactsPage({ workspaces, folderName, taskTitle, sidebarOpen, 
   return (
     <main className="conversation art-page" aria-label="Artifacts">
       <header className="conv-header">
-        <button type="button" className="text-button header-sidebar-toggle" onClick={onToggleSidebar} aria-label="Show sidebar" title="Show sidebar (Ctrl+B)"
+        <button type="button" className="text-button header-sidebar-toggle" onClick={onToggleSidebar} aria-label="Show sidebar" title={`Show sidebar (${MOD}B)`}
           aria-hidden={sidebarOpen || undefined} tabIndex={sidebarOpen ? -1 : undefined}>
           Sidebar
         </button>
-        <div className="conv-title-wrap"><div className="conv-title-row"><span className="conv-title">Artifacts</span></div></div>
       </header>
       <div className="art-library">
         <div className="art-library-head">

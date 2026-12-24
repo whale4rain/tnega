@@ -2,18 +2,18 @@ import { relativeTime } from '../../lib/hooks'
 import { PULL_REQUEST_LABEL } from '../../lib/project-model'
 import type { GitInfo, PullRequestState, ResourceFact } from '../../lib/project-types'
 
-type Tone = 'success' | 'neutral' | 'danger' | 'accent'
+type Tone = 'neutral' | 'danger'
 
 const STATUS: Record<GitInfo['status'], { label: string; tone: Tone }> = {
-  pushed: { label: 'Pushed', tone: 'success' },
-  opened: { label: 'Opened', tone: 'success' },
+  pushed: { label: 'Pushed', tone: 'neutral' },
+  opened: { label: 'Opened', tone: 'neutral' },
   'up-to-date': { label: 'Up to date', tone: 'neutral' },
   rejected: { label: 'Rejected', tone: 'danger' },
   failed: { label: 'Failed', tone: 'danger' },
 }
 
 /** An opened pull request shows where it stands now, when the server knows. */
-const PR_TONE: Record<PullRequestState, Tone> = { open: 'success', draft: 'neutral', merged: 'accent', closed: 'danger' }
+const PR_TONE: Record<PullRequestState, Tone> = { open: 'neutral', draft: 'neutral', merged: 'neutral', closed: 'danger' }
 
 /** Only web pages open from a card; a remote on disk or behind a local proxy has none. */
 function webUrl(uri: string): string | undefined {
@@ -33,12 +33,12 @@ export function GitCard({ resource, author }: { resource: ResourceFact; author?:
   const url = webUrl(resource.data.uri)
   const meta = [git.repo, author, relativeTime(resource.updatedAt)].filter(Boolean).join(' · ')
   return (
-    <div className={`git-card tone-${status.tone}`} role="group" aria-label={`${resource.data.title}: ${status.label}`}>
+    <div className={`git-card${status.tone === 'danger' ? ' tone-danger' : ''}`} role="group" aria-label={`${resource.data.title}: ${status.label}`}>
       <span className="git-card-body">
         <span className="git-card-title" title={resource.data.title}>{resource.data.title}</span>
         <span className="git-card-meta" title={git.detail ?? meta}>{git.detail ?? meta}</span>
       </span>
-      <span className={`git-card-status tone-${status.tone}`}>{status.label}</span>
+      <span className={`git-card-status${status.tone === 'danger' ? ' tone-danger' : ''}`}>{status.label}</span>
       {url && (
         <a className="button ghost small git-card-open" href={url} target="_blank" rel="noreferrer noopener" title={`Open ${url} in the browser`}>
           Open

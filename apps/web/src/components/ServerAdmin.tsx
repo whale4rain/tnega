@@ -4,6 +4,7 @@ import { confirmDialog } from '../lib/dialogs'
 import { errorText, folderName, relativeTime } from '../lib/hooks'
 import type { AccountInfo, AccountRole, AdminBox, AdminDevice, AdminOverview, InviteCode } from '../lib/types'
 import { ChoiceField } from './ChoiceField'
+import { Signal } from './Signal'
 
 export const ROLE_LABEL: Record<AccountRole, string> = { owner: 'Owner', admin: 'Admin', member: 'Member' }
 
@@ -131,10 +132,12 @@ export function ServerAdmin({ me }: { me: AccountInfo }) {
       {!boxes.list.length && <p className="muted small">No boxes yet. A box starts the first time someone runs an agent here.</p>}
       {boxes.list.length > 0 && <ul className="people-list" aria-label="Boxes">
         {boxes.list.map(box => <li key={box.id} className="people-row">
-          
           <span className="people-name">{nameOf(box.accountId)}</span>
           <span className="server-admin-owner" title={box.workspace}>{folderName(box.workspace)}</span>
-          <span className={box.state === 'running' ? 'pill' : 'muted small'}>{BOX_STATE[box.state]}</span>
+          <span className={box.state === 'running' ? 'small' : 'muted small'}>
+            {box.state === 'running' && <Signal signal="working" />}{' '}
+            {BOX_STATE[box.state]}
+          </span>
           <span className="muted small">{relativeTime(Date.parse(box.lastUsed))}</span>
           {box.state === 'running' && <button
             type="button"
@@ -210,7 +213,6 @@ export function People({ me }: { me: AccountInfo }) {
     {error && <div className="notice notice-error" role="alert">{error}</div>}
     {people && <ul className="people-list" aria-label="People">
       {people.map(person => <li key={person.id} className="people-row">
-        
         <span className="people-name">{person.name}</span>
         <span className="people-login">{person.login}</span>
         {editable(person)
@@ -222,7 +224,7 @@ export function People({ me }: { me: AccountInfo }) {
             {roles.map(role => <option key={role} value={role}>{ROLE_LABEL[role]}</option>)}
           </select>
           : <span className="muted small">{ROLE_LABEL[person.role]}{person.id === me.id ? ' · you' : ''}</span>}
-        {person.disabled && <span className="pill pill-danger">Disabled</span>}
+        {person.disabled && <span className="danger small">Disabled</span>}
         {editable(person) && <button
           type="button"
           className="button ghost small"

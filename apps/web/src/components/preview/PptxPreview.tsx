@@ -27,7 +27,12 @@ export default function PptxPreview({ blob }: PreviewProps) {
     void (async () => {
       try {
         const { PPTXViewer } = await import('pptxviewjs')
-        const instance = new PPTXViewer({ canvas: target, slideSizeMode: 'fit', backgroundColor: '#ffffff' })
+        const backgroundColor = getComputedStyle(document.documentElement).getPropertyValue('--surface').trim()
+        const instance = new PPTXViewer({
+          canvas: target,
+          slideSizeMode: 'fit',
+          ...(backgroundColor ? { backgroundColor } : {}),
+        })
         await instance.loadFile(await blob.arrayBuffer())
         if (cancelled) {
           instance.destroy()

@@ -27,6 +27,8 @@ import { GitCard } from './GitCard'
 // Memory
 // ---------------------------------------------------------------------------
 
+const MOD = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'
+
 export function MemoryPanel({ workspace, state }: { workspace: string; state: ProjectState }) {
   const [draft, setDraft] = useState('')
   const [error, setError] = useState<string | undefined>()
@@ -58,14 +60,13 @@ export function MemoryPanel({ workspace, state }: { workspace: string; state: Pr
           }}
         />
         <div className="memory-add-footer">
-          <span className="muted small">Ctrl+Enter to save</span>
+          <span className="muted small">{MOD}Enter to save</span>
           <button type="button" className="button primary small" onClick={() => void add()} disabled={!draft.trim()}>Remember</button>
         </div>
       </div>
-      {error && <div className="error-banner">{error}</div>}
+      {error && <div className="notice notice-error" role="alert">{error}</div>}
       {sorted.length === 0 && (
         <div className="panel-empty">
-          
           <p>Nothing remembered yet.</p>
           <span>Things like "release moved to Friday" or "ask Sam before touching billing" belong here.</span>
         </div>

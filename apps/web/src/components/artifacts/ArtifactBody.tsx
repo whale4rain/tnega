@@ -155,7 +155,7 @@ export function ArtifactBody({ workspace, id, title, mediaType, version, view = 
     : undefined), [view, content, before, mediaType])
 
   if (!text) return <div className="art-body art-file"><PreviewView workspace={workspace} path={artifactFileName(title, mediaType)} load={load} /></div>
-  if (error) return <p className="pull-error" role="alert">{error}</p>
+  if (error) return <div className="notice notice-error" role="alert">{error}</div>
   if (content === undefined) return <div className="art-body"><div className="skeleton"><div className="skeleton-line w90" /><div className="skeleton-line w75" /></div></div>
 
   if (view === 'source') return <div className="art-body art-source"><CodeBlock code={content} language={kind === 'page' ? 'html' : kind === 'doc' ? 'markdown' : mediaType.split('/').pop()?.replace(/^x-/u, '')} /></div>

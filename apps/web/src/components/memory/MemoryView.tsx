@@ -66,7 +66,7 @@ export function MemoryView({ workspace, visible }: { workspace: string; visible:
         </nav>
       )}
       <div className="mem-scroll">
-        {error && <div className="error-banner" role="alert">{error}</div>}
+        {error && <div className="notice notice-error" role="alert">{error}</div>}
         {place.kind === 'list' && (
           !current
             ? !error && <div className="skeleton"><div className="skeleton-line w90" /><div className="skeleton-line w60" /></div>
@@ -282,7 +282,7 @@ export function MemoryFileView({ workspace, scope, path, onChanged, onDeleted }:
           {!editing && <button type="button" className="button ghost small" onClick={() => setEditing({ description: file.description, body: file.body })}>Edit</button>}
         </span>
       </div>
-      {error && <div className="error-banner" role="alert">{error}</div>}
+      {error && <div className="notice notice-error" role="alert">{error}</div>}
       <dl className="mem-meta">
         {!core && <><dt>Description</dt><dd>{file.description || '—'}</dd></>}
         {core && <><dt>Loaded</dt><dd>Every conversation · {file.body.trim().length.toLocaleString()} of {MEMORY_CORE_LIMIT.toLocaleString()} characters</dd></>}
@@ -362,7 +362,7 @@ export function MemorySettings({ workspace }: { workspace: string }) {
         <ScopeSwitch value={scope} onChange={next => { setScope(next); setOpen(undefined) }} />
         {!open && !creating && <button type="button" className="button small" onClick={() => setCreating({ path: '', description: '', body: '' })}>New file</button>}
       </div>
-      {error && <div className="error-banner" role="alert">{error}</div>}
+      {error && <div className="notice notice-error" role="alert">{error}</div>}
       {open ? (
         <>
           <button type="button" className="text-button mem-more" onClick={() => setOpen(undefined)}>All files</button>

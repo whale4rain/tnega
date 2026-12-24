@@ -192,7 +192,6 @@ function TabStrip({ tabs, onSelect, onClose, onNew }: {
         {tabs.map(tab => (
           <div key={tab.id} className={`wb-subtab${tab.active ? ' active' : ''}`} role="tab" aria-selected={tab.active} title={tab.url}>
             <button type="button" className="wb-subtab-main" onClick={() => onSelect(tab.id)}>
-              
               <span>{tab.title || displayUrl(tab.url) || 'New tab'}</span>
             </button>
             <button type="button" className="wb-subtab-close" aria-label={`Close ${tab.title || 'tab'}`} onClick={() => onClose(tab.id)}>
@@ -276,7 +275,6 @@ function Toolbar({ state, pending, loading, picking, onNavigate, onCommand, onPi
 function EmptyPage({ children }: { children?: ReactNode }) {
   return (
     <div className="browser-empty">
-      
       <p>{children ?? 'The agent opens pages here when it checks your frontend. You can browse too.'}</p>
     </div>
   )

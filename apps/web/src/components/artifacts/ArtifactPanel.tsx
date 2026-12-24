@@ -25,7 +25,7 @@ export function ArtifactPanel({ workspace, id, visible, onOpenFull }: {
   const [commenting, setCommenting] = useState(false)
   const { artifact, current, newest, previous } = state
 
-  if (state.error && !artifact) return <div className="wb-view art-view"><p className="pull-error" role="alert">{state.error}</p></div>
+  if (state.error && !artifact) return <div className="wb-view art-view"><div className="notice notice-error" role="alert">{state.error}</div></div>
   if (!artifact || !current) return <div className="wb-view art-view"><div className="skeleton"><div className="skeleton-line w90" /><div className="skeleton-line w75" /></div></div>
 
   const kind = kindLabel(current.mediaType)
@@ -52,8 +52,8 @@ export function ArtifactPanel({ workspace, id, visible, onOpenFull }: {
         </button>
         <Menu className="button ghost small art-tool" label="Export" align="end" trigger={<><Share size={14} aria-hidden />Export</>} items={exportMenu(state, workspace)} />
         {onOpenFull && (
-          <button type="button" className="icon-button small" aria-label="Open full" title="Open full" onClick={onOpenFull}>
-            <Expand size={14} />
+          <button type="button" className="button ghost small art-tool" aria-label="Expand to full view" title="Expand to full view" onClick={onOpenFull}>
+            <Expand size={14} aria-hidden />Expand
           </button>
         )}
       </div>

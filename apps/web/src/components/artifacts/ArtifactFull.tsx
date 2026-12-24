@@ -7,6 +7,8 @@ import { isTextArtifact, type BodyView } from './ArtifactBody'
 import { CommentStage } from './CommentStage'
 import { exportMenu, kindLabel, useArtifact, versionMenu } from './use-artifact'
 
+const MOD = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'
+
 /** What "Ask for a change" hands back to the task: the artifact it is about and the words. */
 export interface ChangeRequest {
   artifactId: string
@@ -51,7 +53,7 @@ export function ArtifactFull({ workspace, id, taskTitle, sidebarOpen, onToggleSi
   if (!artifact || !current) {
     return (
       <main className="conversation art-page">
-        {state.error ? <p className="pull-error" role="alert">{state.error}</p> : <div className="skeleton"><div className="skeleton-line w90" /><div className="skeleton-line w75" /></div>}
+        {state.error ? <div className="notice notice-error" role="alert">{state.error}</div> : <div className="skeleton"><div className="skeleton-line w90" /><div className="skeleton-line w75" /></div>}
       </main>
     )
   }
@@ -118,7 +120,7 @@ export function ArtifactFull({ workspace, id, taskTitle, sidebarOpen, onToggleSi
   return (
     <main className="conversation art-page" aria-label={artifact.title}>
       <header className="conv-header">
-        <button type="button" className="text-button header-sidebar-toggle" onClick={onToggleSidebar} aria-label="Show sidebar" title="Show sidebar (Ctrl+B)"
+        <button type="button" className="text-button header-sidebar-toggle" onClick={onToggleSidebar} aria-label="Show sidebar" title={`Show sidebar (${MOD}B)`}
           aria-hidden={sidebarOpen || undefined} tabIndex={sidebarOpen ? -1 : undefined}>
           Sidebar
         </button>

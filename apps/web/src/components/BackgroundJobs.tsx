@@ -34,8 +34,17 @@ export function BackgroundJobs({ workspace, sessionId, onOpenBrowser }: { worksp
     setOutput(undefined)
     setError(undefined)
     setPending(undefined)
-    let timer: ReturnType<typeof setTimeout>
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let active = false
+    const schedule = (ms: number) => {
+      clearTimeout(timer)
+      if (!scope.signal.aborted && document.visibilityState === 'visible') {
+        timer = setTimeout(() => void poll(), ms)
+      }
+    }
     const poll = async () => {
+      if (scope.signal.aborted || document.visibilityState !== 'visible') return
+      let nextMs = 6000
       try {
         const [result, processResult] = await Promise.all([
           sessionId ? api.jobs(workspace, sessionId, scope.signal) : Promise.resolve({ jobs: [] }),
@@ -47,21 +56,34 @@ export function BackgroundJobs({ workspace, sessionId, onOpenBrowser }: { worksp
           setError(undefined)
           setNow(Date.now())
         }
+        const merged = mergeTasks(result.jobs, processResult.processes ?? [])
+        active = merged.some(isLive)
+        if (active) nextMs = 1500
         // Follow the open output while its task runs.
         const key = selected.current
-        const task = key ? mergeTasks(result.jobs, processResult.processes ?? []).find(item => item.key === key) : undefined
+        const task = key ? merged.find(item => item.key === key) : undefined
         if (task && (isLive(task) || task.source === 'process')) {
+          nextMs = 1500
           const text = await readOutput(task, scope.signal)
           if (!scope.signal.aborted && selected.current === key) setOutput({ key: task.key, text })
         }
       } catch (reason) {
         if (!scope.signal.aborted) setError(errorText(reason))
       } finally {
-        if (!scope.signal.aborted) timer = setTimeout(() => void poll(), 1500)
+        schedule(nextMs)
       }
     }
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void poll()
+      else clearTimeout(timer)
+    }
+    document.addEventListener('visibilitychange', onVisibility)
     void poll()
-    return () => { scope.abort(); clearTimeout(timer) }
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      scope.abort()
+      clearTimeout(timer)
+    }
   }, [workspace, sessionId])
 
   const readOutput = async (task: BackgroundTask, signal?: AbortSignal): Promise<string> => {

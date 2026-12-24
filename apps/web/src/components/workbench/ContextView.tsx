@@ -34,9 +34,15 @@ export function ContextView({ workspace, sessionId, visible }: { workspace: stri
   useEffect(() => {
     if (!visible || !sessionId) return
     const scope = new AbortController()
-    load(scope.signal)
-    const timer = window.setInterval(() => load(scope.signal), CONTEXT_REFRESH_MS)
-    return () => { scope.abort(); window.clearInterval(timer) }
+    const refreshIfVisible = () => { if (document.visibilityState === 'visible') load(scope.signal) }
+    document.addEventListener('visibilitychange', refreshIfVisible)
+    refreshIfVisible()
+    const timer = window.setInterval(refreshIfVisible, CONTEXT_REFRESH_MS)
+    return () => {
+      document.removeEventListener('visibilitychange', refreshIfVisible)
+      scope.abort()
+      window.clearInterval(timer)
+    }
   }, [visible, sessionId, load])
 
   if (!sessionId) {

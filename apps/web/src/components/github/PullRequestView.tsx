@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, X } from 'lucide-react'
 import { insertIntoComposer } from '../../lib/browser-live'
+import { confirmDialog } from '../../lib/dialogs'
 import { useMediaQuery } from '../../lib/panels'
 import { duration, pullsApi, type DraftReview, type PullCheck, type PullDetail, type PullThread } from '../../lib/pulls-api'
 import { SHEET_QUERY } from '../Menu'
@@ -42,9 +43,14 @@ export function PullRequestView({ workspace, url, visible, draft }: { workspace:
 
   useEffect(() => {
     if (!visible) return
-    void load()
-    const timer = window.setInterval(() => void load(), REFRESH_MS)
-    return () => window.clearInterval(timer)
+    const refreshIfVisible = () => { if (document.visibilityState === 'visible') void load() }
+    document.addEventListener('visibilitychange', refreshIfVisible)
+    refreshIfVisible()
+    const timer = window.setInterval(refreshIfVisible, REFRESH_MS)
+    return () => {
+      document.removeEventListener('visibilitychange', refreshIfVisible)
+      window.clearInterval(timer)
+    }
   }, [visible, load])
 
   const act = async (name: string, run: () => Promise<unknown>): Promise<boolean> => {
@@ -164,7 +170,19 @@ export function PullRequestView({ workspace, url, visible, draft }: { workspace:
               </button>
             )}
             <span className="pull-merge-fill" />
-            <button type="button" className="button ghost small" disabled={busy !== undefined} onClick={() => void act('close', () => pullsApi.close(workspace, detail.url))}>Close PR</button>
+            <button
+              type="button"
+              className="button ghost small"
+              disabled={busy !== undefined}
+              onClick={() => void confirmDialog({
+                title: `Close pull request #${detail.number}?`,
+                message: 'This closes the pull request on GitHub without merging it. You can reopen it later.',
+                confirmLabel: 'Close PR',
+                danger: true,
+              }).then(confirmed => confirmed ? act('close', () => pullsApi.close(workspace, detail.url)) : undefined)}
+            >
+              Close PR
+            </button>
           </div>
           {!detail.readiness.ready && !detail.autoMerge && (
             <p className="pull-merge-note">“Merge when ready” lets tnega fix the checks and comments; GitHub merges once it is green and approved.</p>

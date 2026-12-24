@@ -46,7 +46,7 @@ export function boardGroups(state: ProjectState, seen: Readonly<Record<string, n
 
 /**
  * The Board (work.md): "what needs me, what is moving", in that order. The project's name and how
- * many threads are going; then Your turn, On it and Waiting on others as work rows; then one line,
+ * many threads are going; then Needs you, On it and Waiting on others as work rows; then one line,
  * "N done today", which opens the finished threads grouped by day. No progress bars, outputs,
  * tokens or minutes: those live in the thread itself. The Board is not a dashboard.
  */
@@ -64,7 +64,7 @@ export function BoardPanel({
   const projectId = state.project.id
   const groups = useMemo(() => boardGroups(state, seen), [state, seen])
   const total = groups.yours.length + groups.onIt.length + groups.others.length + groups.done.length
-  // Going: everything not finished. A result you have not opened is in Your turn but is not going.
+  // Going: everything not finished. A result you have not opened is in Needs you but is not going.
   const going = [...groups.yours, ...groups.onIt, ...groups.others]
     .filter(thread => !FINISHED.has(threadState(state, thread))).length
   const [error, setError] = useState<string | undefined>()
@@ -91,7 +91,7 @@ export function BoardPanel({
           ? <EmptyState arrow="left">Ask for something in the conversation. Each focused task gets its own thread, and it shows up here.</EmptyState>
           : (
             <>
-              <Group label="Your turn" threads={groups.yours} state={state} seen={seen} tone="you" actions={actions} />
+              <Group label="Needs you" threads={groups.yours} state={state} seen={seen} tone="you" actions={actions} />
               <Group label="On it" threads={groups.onIt} state={state} seen={seen} tone="flat" actions={actions} />
               <Group label="Waiting on others" threads={groups.others} state={state} seen={seen} tone="flat" actions={actions} />
               <DoneLine threads={groups.done} state={state} seen={seen} actions={actions} />
@@ -119,7 +119,7 @@ function Group({ label, threads, state, seen, tone, actions }: {
   if (threads.length === 0) return null
   return (
     <section className="board-group" aria-label={label}>
-      <h3 className="board-group-head">{label} <span className="count">{threads.length}</span></h3>
+      <h3 className="board-group-head">{label}</h3>
       <div className="board-rows">
         {threads.map(thread => <BoardRow key={thread.id} thread={thread} state={state} seen={seen} tone={tone} actions={actions} />)}
       </div>

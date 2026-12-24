@@ -44,6 +44,7 @@ export function OverviewView({ workspace, sessionId, visible, onOpenChanges, onO
     const key = `${workspace}\n${sessionId}`
     const scope = new AbortController()
     const load = () => {
+      if (document.visibilityState !== 'visible') return
       api.jobs(workspace, sessionId, scope.signal).then(
         result => setJobs(current => ({ key, jobs: result.jobs, processes: current.key === key ? current.processes : [], at: Date.now() })),
         () => undefined,
@@ -57,9 +58,15 @@ export function OverviewView({ workspace, sessionId, visible, onOpenChanges, onO
         () => undefined,
       )
     }
+    const onVisibility = () => { if (document.visibilityState === 'visible') load() }
+    document.addEventListener('visibilitychange', onVisibility)
     load()
     const timer = window.setInterval(load, REFRESH_MS)
-    return () => { scope.abort(); window.clearInterval(timer) }
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      scope.abort()
+      window.clearInterval(timer)
+    }
   }, [visible, workspace, sessionId])
 
   const background = sessionId && jobs.key === currentKey ? mergeTasks(jobs.jobs, jobs.processes).filter(task => isLive(task) && task.kind !== 'subagent') : []
@@ -200,7 +207,17 @@ export function ContextMeter({ report, onOpen }: { report: SessionContextReport;
         ))}
         <span className="meter-mark" style={{ left: `${compactAt * 100}%` }} />
       </span>
-      <span className="meter-mark-label" style={{ left: `${compactAt * 100}%` }} aria-hidden>Compacts here</span>
+      <span
+        className="meter-mark-label"
+        style={compactAt >= 0.8
+          ? { marginLeft: 'auto', marginRight: 0, left: 'auto', transform: 'none' }
+          : compactAt <= 0.18
+            ? { left: `${Math.max(0, compactAt * 100)}%`, transform: 'none' }
+            : { left: `${compactAt * 100}%` }}
+        aria-hidden
+      >
+        Compacts here
+      </span>
       <span className="meter-legend" aria-hidden>
         {METER_KINDS.map(kind => (
           <span key={kind.key}><span className={`meter-swatch meter-${kind.key}`} />{kind.label}</span>

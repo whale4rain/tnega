@@ -435,7 +435,7 @@ export function ProjectView({
       <main className="conversation project-main">
         <header className="conv-header">
           {/* Always rendered: it folds away while the sidebar is open, so the title glides instead of jumping. */}
-          <button type="button" className="text-button header-sidebar-toggle" onClick={onToggleSidebar} aria-label="Show sidebar" title="Show sidebar (Ctrl+B)"
+          <button type="button" className="text-button header-sidebar-toggle" onClick={onToggleSidebar} aria-label="Show sidebar" title={`Show sidebar (${MOD}B)`}
             aria-hidden={sidebarOpen || undefined} tabIndex={sidebarOpen ? -1 : undefined}>
             Sidebar
           </button>
@@ -486,7 +486,7 @@ export function ProjectView({
               </button>
             ) : !workbench.open && (
               <button type="button" className="icon-button small header-panel" onClick={() => onWorkbench(toggle)}
-                aria-label="Show side panel" title="Show side panel (Ctrl+J)">
+                aria-label="Show side panel" title={`Show side panel (${MOD}J)`}>
                 <PanelRight size={16} />
               </button>
             )}
@@ -505,9 +505,13 @@ export function ProjectView({
             onBack={closeThread}
             {...(!narrow ? { onCollapse: () => collapseThread(threadId) } : {})}
             onOpenExchange={openExchange}
-            composerContext={
+            composerContext={error ? <div className="notice notice-error" role="alert"><span>{error}</span></div> : undefined}
+            hasComposerCards={
+              state.decisions.some(decision => decision.threadId === threadId || !decision.threadId)
+              || state.approvals.length > 0
+            }
+            composerCards={
               <>
-                {error && <div className="error-banner" role="alert"><span>{error}</span></div>}
                 {state.decisions
                   .filter(decision => decision.threadId === threadId || !decision.threadId)
                   .map(decision => (
@@ -551,25 +555,12 @@ export function ProjectView({
                 <span>{notice}</span>
               </div>
             )}
-            {error && <div className="error-banner" role="alert"><span>{error}</span></div>}
+            {error && <div className="notice notice-error" role="alert"><span>{error}</span></div>}
             {digest && (digest.done.length > 0 || digest.failed.length > 0) && (
               <AwayDigestNotice digest={digest} onOpenThread={openThread} onClose={closeDigest} />
             )}
-            {state.decisions.map(decision => (
-              <DecisionCard
-                key={decision.id}
-                decision={decision}
-                threadLabel={decision.threadId ? state.threads[decision.threadId]?.label : undefined}
-                onAnswer={choice => answerDecision(decision.id, choice)}
-                onOpenThread={openThread}
-              />
-            ))}
-            {state.approvals.map(approval => (
-              <ApprovalCard key={approval.id} approval={approval} onAnswer={(allow, once) => void answer(approval.id, allow, once)} />
-            ))}
             {replyTarget && (
               <div className="reply-bar">
-                
                 <span className="reply-bar-text">
                   Replying to <strong>{replyTarget.label}</strong>
                   <span className="reply-bar-excerpt">{replyTarget.excerpt}</span>
@@ -577,16 +568,30 @@ export function ProjectView({
                 <button type="button" className="icon-button tiny" aria-label="Cancel reply" onClick={() => setReplyTarget(undefined)}><X size={14} /></button>
               </div>
             )}
-            <PromptBox
-              inline
-              placeholder={replyTarget ? `Reply to ${replyTarget.label}…` : items.length ? 'Message the project…' : 'Describe what needs to get done…'}
-              onSubmit={text => send(text)}
-              onInterruptSubmit={text => send(text, true)}
-              onStop={() => void stopMessageTarget()}
-              running={messageTargetRunning}
-              allowWhileRunning
-              autoFocusKey={replyTarget?.id ?? projectId}
-            />
+            <div className={`composer-stack${state.decisions.length > 0 || state.approvals.length > 0 ? ' has-approval' : ''}`}>
+              {state.decisions.map(decision => (
+                <DecisionCard
+                  key={decision.id}
+                  decision={decision}
+                  threadLabel={decision.threadId ? state.threads[decision.threadId]?.label : undefined}
+                  onAnswer={choice => answerDecision(decision.id, choice)}
+                  onOpenThread={openThread}
+                />
+              ))}
+              {state.approvals.map(approval => (
+                <ApprovalCard key={approval.id} approval={approval} onAnswer={(allow, once) => void answer(approval.id, allow, once)} />
+              ))}
+              <PromptBox
+                inline
+                placeholder={replyTarget ? `Reply to ${replyTarget.label}…` : items.length ? 'Message the project…' : 'Describe what needs to get done…'}
+                onSubmit={text => send(text)}
+                onInterruptSubmit={text => send(text, true)}
+                onStop={() => void stopMessageTarget()}
+                running={messageTargetRunning}
+                allowWhileRunning
+                autoFocusKey={replyTarget?.id ?? projectId}
+              />
+            </div>
           </div>
         </div>
         </>}
@@ -607,6 +612,8 @@ type Group =
   | { kind: 'agent'; id: string; at: number; items: MainItem[] }
   | { kind: 'threads'; id: string; at: number; item: Extract<MainItem, { kind: 'threads' }> }
   | { kind: 'git'; id: string; at: number; item: Extract<MainItem, { kind: 'git' }> }
+
+const MOD = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'
 
 /** How long one author can keep talking under the same head. */
 const RUN_GAP_MS = 5 * 60_000

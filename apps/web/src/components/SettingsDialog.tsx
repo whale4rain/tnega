@@ -1,15 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api, type ConfigPatch } from '../lib/api'
 import { errorText, useStoredState, type ThemePreference } from '../lib/hooks'
 import { DISPLAY_DEFAULTS, PALETTES, type DisplayChange, type DisplayPreferences } from '../lib/display'
 import { formatComputerApps, isFsGuardMode, parseComputerApps, type ApprovalMode, type ComputerApprovalMode, type ApprovalReviewerSettings, type CommandNetworkMode, type ConfigSnapshot, type Effort, type FsGuardMode, type InsightsSession, type Protocol, type SandboxNetworkSupport } from '../lib/types'
 import { Dialog } from './Dialog'
-import { ModelRoutes } from './ModelRoutes'
-import { ContextInsights } from './context/ContextInsights'
 import { WorkspacePrompt } from './WorkspacePrompt'
 import { SecretsSettings } from './SecretsSettings'
 import { AccountSettings } from './AccountSettings'
-import { ServerAdmin } from './ServerAdmin'
 import { ChoiceField } from './ChoiceField'
 import { SettingsCard, Switch } from './SettingsCard'
 import { confirmDialog } from '../lib/dialogs'
@@ -18,7 +15,13 @@ import type { AuthSession } from '../lib/types'
 import { UpdateSettings } from './UpdateButton'
 import type { DesktopUpdates } from '../lib/desktop-updates'
 import { ServersSettings } from './ServersSettings'
-import { MemorySettings } from './memory/MemoryView'
+
+const ModelRoutes = lazy(() => import('./ModelRoutes').then(mod => ({ default: mod.ModelRoutes })))
+const ContextInsights = lazy(() => import('./context/ContextInsights').then(mod => ({ default: mod.ContextInsights })))
+const ServerAdmin = lazy(() => import('./ServerAdmin').then(mod => ({ default: mod.ServerAdmin })))
+const MemorySettings = lazy(() => import('./memory/MemoryView').then(mod => ({ default: mod.MemorySettings })))
+
+const SECTION_LOADING = <div className="panel-loading" aria-busy="true" />
 
 /**
  * Settings are grouped into sections listed in the left rail. A new option
@@ -307,12 +310,14 @@ export function SettingsDialog({
             {hostSettings && panel('model', <>
               <SettingsCard title="Chat models" description="The model sessions start with is marked Default; switch per session from the composer.">
                 {config && (
-                  <ModelRoutes
-                    config={config}
-                    defaultId={model.trim() || effective?.modelId || ''}
-                    onDefault={setModel}
-                    onChanged={onSaved}
-                  />
+                  <Suspense fallback={SECTION_LOADING}>
+                    <ModelRoutes
+                      config={config}
+                      defaultId={model.trim() || effective?.modelId || ''}
+                      onDefault={setModel}
+                      onChanged={onSaved}
+                    />
+                  </Suspense>
                 )}
                 {!stored?.models?.length && effective && (
                   <div className="effective-card">
@@ -347,7 +352,6 @@ export function SettingsDialog({
                     <label className="field span-2">
                       <span className="field-label">API key</span>
                       <span className="input-with-icon">
-                        
                         <input
                           type={showKey ? 'text' : 'password'}
                           value={apiKey}
@@ -419,13 +423,13 @@ export function SettingsDialog({
               </SettingsCard>
             </>)}
 
-            {panel('usage', section === 'usage' ? <ContextInsights workspace={workspace} onOpenSession={onOpenSession} /> : null)}
+            {panel('usage', section === 'usage' ? <Suspense fallback={SECTION_LOADING}><ContextInsights workspace={workspace} onOpenSession={onOpenSession} /></Suspense> : null)}
             {panel('instructions', section === 'instructions' ? <SettingsCard title="Workspace instructions" description="Every session in the open workspace reads these first."><WorkspacePrompt key={workspace} workspace={workspace} /></SettingsCard> : null)}
-            {panel('memory', section === 'memory' ? (workspace ? <MemorySettings key={workspace} workspace={workspace} /> : <p className="mem-empty">Open a folder to see what tnega remembers there.</p>) : null)}
+            {panel('memory', section === 'memory' ? (workspace ? <Suspense fallback={SECTION_LOADING}><MemorySettings key={workspace} workspace={workspace} /></Suspense> : <p className="mem-empty">Open a folder to see what tnega remembers there.</p>) : null)}
             {panel('secrets', section === 'secrets' ? <SecretsSettings workspace={workspace} sessionId={sessionId} /> : null)}
             {panel('servers', section === 'servers' ? <ServersSettings {...(onServersChanged ? { onChanged: onServersChanged } : {})} /> : null)}
             {session && panel('account', section === 'account' ? <AccountSettings session={session} onSignedOut={() => location.assign('/')} /> : null)}
-            {session && runsServer(session) && panel('server', section === 'server' ? <ServerAdmin me={session.account} /> : null)}
+            {session && runsServer(session) && panel('server', section === 'server' ? <Suspense fallback={SECTION_LOADING}><ServerAdmin me={session.account} /></Suspense> : null)}
 
             {hostSettings && panel('approvals', <>
               <SettingsCard title="Approval reviewer" labelFor="settings-review-provider" description="Who looks at an action that needs permission before it runs.">
@@ -476,10 +480,10 @@ export function SettingsDialog({
                 </select>
                 <p className="field-help">Git Bash cannot run inside the Windows sandbox; choose it only with full access.</p>
               </SettingsCard>
-              <SettingsCard title="CodeMode" labelFor="settings-codemode" description="开启后模型只看到 run_code，通过代码调用原有工具。关闭后仅使用原生工具。保存后于下一次运行生效。">
+              <SettingsCard title="CodeMode" labelFor="settings-codemode" description="When enabled, the model sees only run_code and calls existing tools from code. When disabled, it uses native tools directly. Takes effect on the next run.">
                 <select id="settings-codemode" aria-label="CodeMode" value={codeMode ? 'enabled' : 'disabled'} onChange={event => setCodeMode(event.target.value === 'enabled')}>
-                  <option value="disabled">关闭 · 原生工具</option>
-                  <option value="enabled">开启 · 仅 run_code</option>
+                  <option value="disabled">Off · native tools</option>
+                  <option value="enabled">On · run_code only</option>
                 </select>
               </SettingsCard>
               <SettingsCard title="Computer use" labelFor="settings-computer-use" description="Experimental. Uses cua-driver, which must be installed; screenshots of the windows it works in go to the model. Takes effect from the next run.">
@@ -503,13 +507,13 @@ export function SettingsDialog({
                   </label>
                 </>}
               </SettingsCard>
-              <SettingsCard title="File write guard" labelFor="settings-fs-guard" description="实验性。覆盖已有文件时，与本次会话读到的版本比对：warn 只提示，enforce 会拒绝并要求重读。">
+              <SettingsCard title="File write guard" labelFor="settings-fs-guard" description="Experimental. Compares existing files against the version read in this session before overwriting: warn writes with a notice, enforce rejects and asks to re-read.">
                 <select id="settings-fs-guard" aria-label="File write guard" value={fsGuard} onChange={event => { const next = event.target.value; if (isFsGuardMode(next)) setFsGuard(next) }}>
-                  <option value="off">off · 不记录读取版本</option>
-                  <option value="warn">warn · 覆盖被改过的文件时写入并提示</option>
-                  <option value="enforce">enforce · 未读过或被改过则拒绝</option>
+                  <option value="off">off · do not track read versions</option>
+                  <option value="warn">warn · overwrite changed files with a notice</option>
+                  <option value="enforce">enforce · reject unread or changed files</option>
                 </select>
-                <p className="field-help">新建文件不受影响；精确编辑（edit_file）的匹配校验始终生效。默认 warn，观察一段时间后再决定是否收紧。</p>
+                <p className="field-help">New files are unaffected, and exact edits (edit_file) always verify matches. Defaults to warn.</p>
               </SettingsCard>
               {config?.network && (
                 <SettingsCard title="Agent web requests" description="The proxy and trusted hosts for the agent's own web tools, skill installs and the commands Command network lets out.">

@@ -28,6 +28,8 @@ export function ThreadPanel({
   onOpenExchange,
   onSend,
   composerContext,
+  composerCards,
+  hasComposerCards = false,
   hideOutputs = false,
   layout = 'panel',
 }: {
@@ -41,6 +43,9 @@ export function ThreadPanel({
   onCollapse?: () => void
   onSend?: (text: string) => Promise<boolean>
   composerContext?: ReactNode
+  /** Approval/decision cards fused into the raised composer shell. */
+  composerCards?: ReactNode
+  hasComposerCards?: boolean
   /** Beside an open artifact the outputs strip would only repeat what is already on screen. */
   hideOutputs?: boolean
   /**
@@ -195,7 +200,7 @@ export function ThreadPanel({
       )}
       {!column && !messages.some(message => message.sender.id === parentId && message.text.startsWith(thread.goal)) && <Brief goal={thread.goal} />}
       {notice && <div className="notice notice-info">{notice}</div>}
-      {error && <div className="error-banner">{error}</div>}
+      {error && <div className="notice notice-error" role="alert">{error}</div>}
       {!events && !error && <div className="skeleton"><div className="skeleton-line w90" /><div className="skeleton-line w60" /></div>}
       {events && events.length === 0 && <p className="muted small">Starting up…</p>}
       <ThreadMessages messages={messages} label={thread.label} running={working} threadId={threadId} goal={thread.goal} authorOf={authorOf} workspace={workspace} state={state} />
@@ -204,17 +209,20 @@ export function ThreadPanel({
   const composer = (
     <>
       {composerContext}
-      <PromptBox
-        inline
-        placeholder={`Message ${thread.label}…`}
-        onSubmit={text => send(text)}
-        {...(!onSend ? { onInterruptSubmit: (text: string) => send(text, true) } : {})}
-        onStop={() => void stop()}
-        running={working}
-        allowWhileRunning
-        autoFocusKey={threadId}
-        resetKey={threadId}
-      />
+      <div className={`composer-stack${hasComposerCards ? ' has-approval' : ''}`}>
+        {composerCards}
+        <PromptBox
+          inline
+          placeholder={`Message ${thread.label}…`}
+          onSubmit={text => send(text)}
+          {...(!onSend ? { onInterruptSubmit: (text: string) => send(text, true) } : {})}
+          onStop={() => void stop()}
+          running={working}
+          allowWhileRunning
+          autoFocusKey={threadId}
+          resetKey={threadId}
+        />
+      </div>
     </>
   )
 

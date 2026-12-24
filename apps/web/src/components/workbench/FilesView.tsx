@@ -11,6 +11,8 @@ import { FileActionsContext } from '../FileMenu'
 import { Markdown } from '../Markdown'
 import { EmptyState, Loading } from '../EmptyState'
 
+const MOD = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'
+
 /** CodeMirror and its grammars load only when a file is first opened. */
 const CodeEditor = lazy(() => import('../files/CodeEditor'))
 
@@ -152,7 +154,7 @@ export function FilesView({
         )}
         <button type="button" className="text-button" aria-label="Reload from disk" onClick={() => file ? void reload() : tree.current?.refresh()}>Reload</button>
         {file?.content !== undefined && (
-          <button type="button" className="button primary small" disabled={!dirty || saving} onClick={() => void save()} title="Save (Ctrl+S)">
+          <button type="button" className="button primary small" disabled={!dirty || saving} onClick={() => void save()} title={`Save (${MOD}S)`}>
             {saving ? 'Saving…' : 'Save'}
           </button>
         )}
