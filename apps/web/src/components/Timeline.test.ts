@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { createElement } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Block, Entry, ToolView } from '../lib/timeline'
@@ -8,7 +8,10 @@ import { applyStream, beginRun } from '../lib/timeline'
 import { Timeline } from './Timeline'
 import { LinkContext } from '../lib/links'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
 
 it('opens file and website references in ordinary user messages', () => {
   const openPath = vi.fn()
@@ -372,4 +375,134 @@ it('holds back half-written Markdown while a reply streams, and shows no Working
   expect(reply?.textContent).toContain('How they')
   expect(reply?.textContent).not.toContain('**')
   expect(view.queryByText('Working')).toBeNull()
+})
+
+it('shows a miniature living cloud on waiting lines, rotates phrases after 3s, and adds elapsed time after 7s', () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-12-24T12:00:00Z'))
+  const start = Date.now()
+  const empty: Entry[] = [{ kind: 'agent', id: 'wait-initial', status: 'running', startedAt: start, blocks: [] }]
+  const view = render(createElement(Timeline, { entries: empty, running: true, actions: {} }))
+
+  const line = view.container.querySelector('.thinking.thinking-live.step-line')
+  expect(line?.getAttribute('role')).toBe('status')
+  expect(line?.querySelector('.thinking-phrase')?.textContent).toBe('Thinking')
+  expect(line?.querySelector('.thinking-elapsed')).toBeNull()
+  expect(line?.querySelector('.living-cloud-top')).toBeTruthy()
+  expect(line?.querySelector('.living-cloud-base')).toBeTruthy()
+
+  act(() => { vi.advanceTimersByTime(2000) })
+  expect(line?.querySelector('.thinking-phrase')?.textContent).toBe('Thinking')
+  expect(line?.querySelector('.thinking-elapsed')).toBeNull()
+
+  act(() => { vi.advanceTimersByTime(1000) })
+  expect(line?.querySelector('.thinking-phrase')?.textContent).toBe('Gathering thoughts')
+  expect(line?.querySelector('.thinking-elapsed')).toBeNull()
+
+  act(() => { vi.advanceTimersByTime(4000) })
+  expect(line?.querySelector('.thinking-elapsed')?.textContent).toBe('· 7s')
+
+  act(() => { vi.advanceTimersByTime(1000) })
+  expect(line?.querySelector('.thinking-phrase')?.textContent).toBe('Weighing the details')
+  expect(line?.querySelector('.thinking-elapsed')?.textContent).toBe('· 8s')
+
+  cleanup()
+  const withContent: Entry[] = [{
+    kind: 'agent', id: 'wait-working', status: 'running', startedAt: Date.now(),
+    blocks: [{ kind: 'reasoning', id: 'r1', text: 'Done thinking.', durationMs: 1000 }],
+  }]
+  const working = render(createElement(Timeline, { entries: withContent, running: true, actions: {} }))
+  expect(working.container.querySelector('.thinking-phrase')?.textContent).toBe('Working')
+  act(() => { vi.advanceTimersByTime(3000) })
+  expect(working.container.querySelector('.thinking-phrase')?.textContent).toBe('Reading the results')
+})
+
+it('puffs the waiting cloud and advances the phrase without stealing focus', () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-12-24T12:00:00Z'))
+  const entries: Entry[] = [{ kind: 'agent', id: 'wait-puff', status: 'running', startedAt: Date.now(), blocks: [] }]
+  const view = render(createElement(Timeline, { entries, running: true, actions: {} }))
+
+  const button = view.getByRole('button', { name: 'Show next status phrase' })
+  const mouseDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+  button.dispatchEvent(mouseDown)
+  expect(mouseDown.defaultPrevented).toBe(true)
+
+  expect(view.container.querySelector('.thinking-phrase')?.textContent).toBe('Thinking')
+  expect(view.container.querySelector('.living-cloud.is-puffed')).toBeNull()
+
+  fireEvent.click(button)
+  expect(view.container.querySelector('.thinking-phrase')?.textContent).toBe('Gathering thoughts')
+  expect(view.container.querySelector('.living-cloud.is-puffed')).toBeTruthy()
+
+  act(() => { vi.advanceTimersByTime(360) })
+  expect(view.container.querySelector('.living-cloud.is-puffed')).toBeNull()
+
+  fireEvent.click(button)
+  expect(view.container.querySelector('.living-cloud.is-puffed')).toBeTruthy()
+  expect(() => view.unmount()).not.toThrow()
+  act(() => { vi.advanceTimersByTime(500) })
+})
+
+it('shows the active running step inline when a live WorkingHead is folded', () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-12-24T12:00:00Z'))
+  const start = Date.now()
+  const live: Entry = {
+    kind: 'agent', id: 'live-head', status: 'running', startedAt: start,
+    blocks: [
+      { kind: 'text', id: 'say', text: 'Checking files.' },
+      { kind: 'tool', id: 't1', tool: { callId: 't1', name: 'read_file', args: { path: 'a.ts' }, status: 'running', startedAt: start } },
+    ],
+  }
+  const view = render(createElement(Timeline, { entries: [live], running: true, actions: {} }))
+  const head = view.getByRole('button', { name: /^Working/ })
+  expect(head.querySelector('.living-cloud')).toBeTruthy()
+  expect(head.querySelector('.working-current')).toBeNull()
+
+  fireEvent.click(head)
+  expect(head.getAttribute('aria-expanded')).toBe('false')
+  expect(head.querySelector('.working-current')?.textContent).toBe('· Reading a.ts')
+})
+
+it('shows live elapsed time on streaming Thought and still running hint on slow tools', () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-12-24T12:00:00Z'))
+  const start = Date.now()
+  const entry: Entry = {
+    kind: 'agent', id: 'slow-live', status: 'running', startedAt: start,
+    blocks: [
+      { kind: 'reasoning', id: 'r-live', text: 'Analyzing carefully.', streaming: true },
+      { kind: 'tool', id: 't-slow', tool: { callId: 't-slow', name: 'shell', args: { command: 'pnpm test' }, status: 'running', startedAt: start } },
+    ],
+  }
+  const view = render(createElement(Timeline, { entries: [entry], running: true, actions: {} }))
+  expect(view.container.querySelector('.thought-body.is-live')).toBeTruthy()
+  expect(view.container.querySelector('.thought-elapsed')).toBeNull()
+  expect(view.container.querySelector('.tool-long-hint')).toBeNull()
+
+  act(() => { vi.advanceTimersByTime(1000) })
+  expect(view.container.querySelector('.thought-elapsed')?.textContent).toBe('· 1s')
+  expect(view.container.querySelector('.tool-long-hint')).toBeNull()
+
+  act(() => { vi.advanceTimersByTime(3000) })
+  expect(view.container.querySelector('.tool-long-hint')).toBeNull()
+
+  act(() => { vi.advanceTimersByTime(2000) })
+  expect(view.container.querySelector('.thought-elapsed')?.textContent).toBe('· 6s')
+  expect(view.container.querySelector('.tool-long-hint')?.textContent).toBe('· still running')
+})
+
+it('marks an agent turn as turn-settled only when transitioning from live to finished', () => {
+  const historical = render(createElement(Timeline, { entries: [completed], running: false, actions: {} }))
+  expect(historical.container.querySelector('.agent-turn.turn-settled')).toBeNull()
+  cleanup()
+
+  const live = render(createElement(Timeline, { entries: [completed], running: true, actions: {} }))
+  expect(live.container.querySelector('.agent-turn.is-live')).toBeTruthy()
+  expect(live.container.querySelector('.agent-turn.turn-settled')).toBeNull()
+
+  live.rerender(createElement(Timeline, { entries: [completed], running: false, actions: {} }))
+  expect(live.container.querySelector('.agent-turn.is-live')).toBeNull()
+  expect(live.container.querySelector('.agent-turn.turn-settled')).toBeTruthy()
 })

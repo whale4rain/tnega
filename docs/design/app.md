@@ -106,7 +106,20 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
   1 helper ›" (layer 2). The time runs from the turn's first event to its end.
 - **The live turn** keeps its narration in view and stands the steps it is taking now open
   under one ink line, "Working · 1m 12s ⌄" (layer 3). Its chevron folds them; the choice is kept
-  for later turns. Steps that came before newer narration fold to one grey line again.
+  for later turns. Steps that came before newer narration fold to one grey line again. When folded
+  while a step runs, the `Working` line keeps the current step inline ("Working · 12s · Reading a.ts").
+- **Living waits** keep long pauses calm and grounded without breaking Paper restraint:
+  - A miniature kinetic sliced cloud (`16 px`, muted ink — never rust or blue) accompanies the live
+    waiting line and the active `Working` head. Clicking the waiting cloud gives a gentle tactile
+    puff and advances the quiet phrase without stealing focus from the composer.
+  - Phase-aware, grounded phrases fade in quietly after `3 s` (so quick replies show only
+    `"Thinking"` or `"Working"`), followed by a tabular elapsed counter (`· 7s`) after `7 s`.
+  - The active step rail carries a subtle traveling ink-flow sheen, streaming reasoning shows a
+    live tabular elapsed clock (`Thinking · 6s`), and long-running tools (`≥ 5 s`) add a quiet
+    `· still running` hint in muted ink.
+  - Contextual Paper loading states show a miniature breathing sliced cloud and a short label
+    (`"Opening terminal…"`, `"Preparing diff…"`, and similar).
+  - All motion stops cleanly under `prefers-reduced-motion`.
 - **A step** is one 28 px row on a hairline rail: its mark (grey check when done, dark pulsing
   dot while it runs, cross when it failed), its words (a command in mono, with no verb), a grey
   "· detail", and its time at the right edge. A failed command shows the last two lines it

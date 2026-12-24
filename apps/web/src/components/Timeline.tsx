@@ -1,5 +1,6 @@
 import { Check, ChevronDown, ChevronRight, X } from 'lucide-react'
-import { memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { memo, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { BRAND_CLOUD, BRAND_CLOUD_CUTS } from '../lib/avatar'
 import { useCopy } from '../lib/hooks'
 import type { ProcessView } from '../lib/process-view'
 import type { Block, Entry, SubagentView, ToolView } from '../lib/timeline'
@@ -409,6 +410,13 @@ const AgentTurn = memo(function AgentTurn({
   const segments = useMemo(() => segment(presentation.visible), [presentation.visible])
   const [processOpen, setProcessOpen] = useState(false)
   const [stepsShut, setStepsShut] = useState(false)
+  const wasLiveRef = useRef(live)
+  const [settled, setSettled] = useState(false)
+  useEffect(() => {
+    if (wasLiveRef.current && !live) setSettled(true)
+    else if (!wasLiveRef.current && live) setSettled(false)
+    wasLiveRef.current = live
+  }, [live])
   const [copied, copy] = useCopy()
   const text = useMemo(() => entry.blocks.filter(b => b.kind === 'text').map(b => b.text).join('\n\n'), [entry.blocks])
   const last = entry.blocks.at(-1)
@@ -452,14 +460,16 @@ const AgentTurn = memo(function AgentTurn({
   const stepsOpen = viewToggle ? processView !== 'answer' : !stepsShut
   const toggleSteps = () => (viewToggle ? viewToggle('answer') : setStepsShut(value => !value))
   const before = current ? segments.slice(0, -1) : segments
+  const currentProcessTool = live ? findRunningTool(presentation.process) : undefined
+  const currentStepTool = live && current?.kind === 'steps' ? findRunningTool(current.steps) : undefined
 
   return (
-    <div className={`agent-turn turn${live ? ' is-live' : ''}${latest ? ' is-latest' : ''}`}>
+    <div className={`agent-turn turn${live ? ' is-live' : ''}${latest ? ' is-latest' : ''}${settled ? ' turn-settled' : ''}`}>
       <div className="agent-body">
         {presentation.process.length > 0 && (
           <div className={`tool-group process${foldOpen ? ' open' : ''}${live ? ' is-live' : ''}`}>
             {live
-              ? <WorkingHead startedAt={entry.startedAt} open={foldOpen} onToggle={toggleFold} />
+              ? <WorkingHead startedAt={entry.startedAt} open={foldOpen} onToggle={toggleFold} currentStep={currentProcessTool} />
               : <ProcessHead blocks={presentation.process} took={turnTook(entry)} open={foldOpen} onToggle={toggleFold} />}
             {foldOpen && <div className="tool-group-list run-process-list">{processSegments(presentation.process).map(renderSegment)}</div>}
           </div>
@@ -467,7 +477,7 @@ const AgentTurn = memo(function AgentTurn({
         {before.map(renderSegment)}
         {current?.kind === 'steps' && (
           <div className="tool-group process open is-live">
-            <WorkingHead startedAt={entry.startedAt} open={stepsOpen} onToggle={toggleSteps} />
+            <WorkingHead startedAt={entry.startedAt} open={stepsOpen} onToggle={toggleSteps} currentStep={currentStepTool} />
             {stepsOpen && (
               <div className="tool-group-list">
                 {current.steps.map(item => <StepItem key={item.id} item={item} onOpenSubagent={actions.onOpenSubagent} />)}
@@ -477,7 +487,7 @@ const AgentTurn = memo(function AgentTurn({
         )}
         {replies.length > 0 && <ReplyOutputs items={replies} onOpen={actions.onOpenFile} onOpenArtifact={actions.onOpenArtifact} answerable={answerable} answer={answer} onAction={actions.onUiAction} />}
         {files.length > 0 && <OfficeFiles files={files} onOpen={actions.onOpenFile} />}
-        {thinking && <ThinkingLine hasContent={entry.blocks.length > 0} />}
+        {thinking && <ThinkingLine hasContent={entry.blocks.length > 0} startedAt={entry.startedAt} />}
         {!live && (text || entry.forkId) && (
           <div className="turn-actions">
             {text && (
@@ -520,17 +530,69 @@ function turnTook(entry: Extract<Entry, { kind: 'agent' }>): number | undefined 
     ? entry.endedAt - entry.startedAt : undefined
 }
 
+/** Miniature 16px sliced brand cloud split into two clipPath layers for kinetic motion. */
+function LivingCloud({ puffed = false }: { puffed?: boolean }) {
+  const id = useId().replace(/:/g, '')
+  const topClipId = `cloud-top-${id}`
+  const baseClipId = `cloud-base-${id}`
+  const cutY = BRAND_CLOUD_CUTS.ys[0]
+  const baseY = cutY + BRAND_CLOUD_CUTS.height
+  return (
+    <svg
+      width={16}
+      height={16}
+      viewBox="0 0 64 64"
+      fill="currentColor"
+      className={`living-cloud${puffed ? ' is-puffed' : ''}`}
+      aria-hidden="true"
+    >
+      <defs>
+        <clipPath id={topClipId}>
+          <rect x={0} y={0} width={64} height={cutY} />
+        </clipPath>
+        <clipPath id={baseClipId}>
+          <rect x={0} y={baseY} width={64} height={64 - baseY} />
+        </clipPath>
+      </defs>
+      <path className="living-cloud-top" d={BRAND_CLOUD} clipPath={`url(#${topClipId})`} />
+      <path className="living-cloud-base" d={BRAND_CLOUD} clipPath={`url(#${baseClipId})`} />
+    </svg>
+  )
+}
+
+function findRunningTool(blocks: readonly Block[]): ToolView | undefined {
+  for (let i = blocks.length - 1; i >= 0; i -= 1) {
+    const block = blocks[i]
+    if (block?.kind === 'tool' && block.tool.status === 'running') return block.tool
+  }
+  return undefined
+}
+
 /**
  * The live turn's one line (layer 3): "Working · 1m 12s", its clock running.
  * Its chevron folds the steps under it; the choice stays for later turns.
  */
-function WorkingHead({ startedAt, open, onToggle }: { startedAt: number | undefined; open: boolean; onToggle: () => void }) {
+function WorkingHead({ startedAt, open, onToggle, currentStep }: {
+  startedAt: number | undefined
+  open: boolean
+  onToggle: () => void
+  currentStep?: ToolView | undefined
+}) {
   const now = useNow(startedAt !== undefined)
   const time = startedAt !== undefined ? elapsed(Math.max(0, now - startedAt)) : undefined
+  const presented = !open && currentStep ? presentTool(currentStep) : undefined
+  const stepText = presented ? `${presented.verb}${presented.target ? ` ${presented.target}` : ''}` : undefined
   return (
-    <button type="button" className="tool-group-head step-line working-head" onClick={onToggle} aria-expanded={open}
-      aria-label={`Working${time ? ` for ${time}` : ''}, ${open ? 'hide' : 'show'} steps`}>
+    <button
+      type="button"
+      className="tool-group-head step-line working-head"
+      onClick={onToggle}
+      aria-expanded={open}
+      aria-label={`Working${time ? ` for ${time}` : ''}${stepText ? `, ${stepText}` : ''}, ${open ? 'hide' : 'show'} steps`}
+    >
+      <LivingCloud />
       <span className="working-title">Working{time ? ` · ${time}` : ''}</span>
+      {stepText && <span className="working-current">· {stepText}</span>}
       <ChevronDown size={14} className="chevron" aria-hidden />
     </button>
   )
@@ -603,10 +665,14 @@ function thoughtTitle(durationMs: number | undefined): string {
  * The model's visible reasoning. It reads as it is written, then folds to one
  * line ("Thought for 8s") once the answer begins; opening it is a choice.
  */
-function Thought({ text, streaming, durationMs }: { text: string; streaming: boolean; durationMs?: number }) {
+function Thought({ text, streaming, durationMs, startedAt }: { text: string; streaming: boolean; durationMs?: number; startedAt?: number }) {
   const [chosen, setChosen] = useState<boolean | undefined>(undefined)
   const open = chosen ?? streaming
   const body = useRef<HTMLDivElement>(null)
+  const mountRef = useRef(Date.now())
+  const now = useNow(streaming)
+  const anchor = startedAt !== undefined && Number.isFinite(startedAt) && startedAt > 0 ? startedAt : mountRef.current
+  const streamingMs = streaming ? Math.max(0, now - anchor) : 0
   useEffect(() => {
     // Follow the newest line while it streams, like a terminal tail.
     if (streaming && open && body.current) body.current.scrollTop = body.current.scrollHeight
@@ -616,6 +682,7 @@ function Thought({ text, streaming, durationMs }: { text: string; streaming: boo
     <div className={`thought${open ? ' open' : ''}${streaming ? ' is-live' : ''}`}>
       <button type="button" className="thought-head step-line" aria-expanded={open} onClick={() => setChosen(!open)}>
         <span className={`thought-title${streaming ? ' shimmer' : ''}`}>{title}</span>
+        {streaming && streamingMs >= 1000 && <span className="thought-elapsed">· {elapsed(streamingMs)}</span>}
         <ChevronRight size={14} className="chevron" aria-hidden />
       </button>
       {open && <div ref={body} className={`thought-body${streaming ? ' is-live' : ''}`}>{text}</div>}
@@ -638,10 +705,62 @@ function StreamingText({ text }: { text: string }) {
   )
 }
 
-function ThinkingLine({ hasContent }: { hasContent: boolean }) {
+const INITIAL_PHRASES = [
+  'Thinking',
+  'Gathering thoughts',
+  'Weighing the details',
+  'Mapping a path',
+  'Composing an answer',
+] as const
+
+const WORKING_PHRASES = [
+  'Working',
+  'Reading the results',
+  'Connecting the pieces',
+  'Checking the details',
+  'Putting it together',
+] as const
+
+function ThinkingLine({ hasContent, startedAt }: { hasContent: boolean; startedAt?: number | undefined }) {
+  const mountRef = useRef(Date.now())
+  const now = useNow(true)
+  const [clickOffset, setClickOffset] = useState(0)
+  const [puffed, setPuffed] = useState(false)
+  const puffTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  useEffect(() => () => {
+    if (puffTimerRef.current !== undefined) clearTimeout(puffTimerRef.current)
+  }, [])
+
+  const anchor = startedAt !== undefined && Number.isFinite(startedAt) && startedAt > 0 ? startedAt : mountRef.current
+  const waitMs = Math.max(0, now - anchor)
+  const phrases = hasContent ? WORKING_PHRASES : INITIAL_PHRASES
+  const autoIndex = waitMs < 3000 ? 0 : (1 + Math.floor((waitMs - 3000) / 4500)) % phrases.length
+  const phrase = phrases[(autoIndex + clickOffset) % phrases.length]!
+
+  const handlePuff = () => {
+    setClickOffset(count => count + 1)
+    if (puffTimerRef.current !== undefined) clearTimeout(puffTimerRef.current)
+    setPuffed(true)
+    puffTimerRef.current = setTimeout(() => {
+      setPuffed(false)
+      puffTimerRef.current = undefined
+    }, 360)
+  }
+
   return (
-    <div className="thinking step-line" role="status">
-      <span className="shimmer">{hasContent ? 'Working' : 'Thinking'}</span>
+    <div className="thinking thinking-live step-line" role="status">
+      <button
+        type="button"
+        className="living-cloud-button"
+        onMouseDown={event => event.preventDefault()}
+        onClick={handlePuff}
+        aria-label="Show next status phrase"
+      >
+        <LivingCloud puffed={puffed} />
+      </button>
+      <span key={phrase} className="thinking-phrase shimmer">{phrase}</span>
+      {waitMs >= 7000 && <span className="thinking-elapsed">· {elapsed(waitMs)}</span>}
     </div>
   )
 }
@@ -782,9 +901,11 @@ function ToolRow({ tool }: { tool: ToolView }) {
   // A command reads as itself, in mono (docs/design/app.md, "Chat"); other steps as words.
   const command = tool.name === 'shell' && target !== undefined
   const now = useNow(tool.status === 'running' && tool.startedAt !== undefined)
+  const runningMs = tool.status === 'running' && tool.startedAt !== undefined ? Math.max(0, now - tool.startedAt) : 0
   const time = tool.status === 'running'
-    ? tool.startedAt !== undefined ? elapsed(Math.max(0, now - tool.startedAt)) : undefined
+    ? tool.startedAt !== undefined ? elapsed(runningMs) : undefined
     : tool.durationMs !== undefined ? elapsed(tool.durationMs) : undefined
+  const longRunning = tool.status === 'running' && runningMs >= 5000
   // Any failed call shows its cross and, for a command, the last lines it printed: the agent may
   // handle it, but the reader sees what broke (layer 2).
   const tail = tool.status === 'error' && !expanded ? failureTail(tool) : []
@@ -797,6 +918,7 @@ function ToolRow({ tool }: { tool: ToolView }) {
         {target && <span className={command ? 'tool-target tool-command' : 'tool-target'}>{target}</span>}
         {children.length ? <span className="tool-group-summary">· {children.length} tool {children.length === 1 ? 'call' : 'calls'}{running ? ` · ${running} running` : ''}{failed ? ` · ${failed} failed` : ''}</span> : null}
         {attention && !expanded && <span className="tool-reason">· {failureReason(tool)}</span>}
+        {longRunning && <span className="tool-long-hint">· still running</span>}
         <span className="tool-meta">
           {time && <span className="tool-duration">{time}</span>}
         </span>
