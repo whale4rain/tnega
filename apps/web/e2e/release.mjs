@@ -9,6 +9,7 @@ import { fileURLToPath, URL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
 import { installFixtures, workspace, snapshot, session as savedSession, config as baseConfig } from './fixtures.mjs'
+import { openPanelTab } from './panel.mjs'
 
 /*
  * Release readiness: the main flows a person walks through after installing a stable version, end to
@@ -275,12 +276,12 @@ try {
         await page.keyboard.press('Control+j')
         const rail = page.getByRole('tablist', { name: 'Workbench', exact: true })
         await rail.waitFor()
-        await rail.getByRole('tab', { name: 'Files', exact: true }).click()
+        await openPanelTab(page, 'Files')
         await page.getByRole('treeitem', { name: /docs/ }).click()
         await page.getByRole('treeitem', { name: /brief\.md/ }).click()
         await page.locator('.wb-detail').getByRole('heading', { name: 'Short writing brief', exact: true }).waitFor()
-        await rail.getByRole('tab', { name: 'Changes', exact: true }).click()
-        await rail.getByRole('tab', { name: 'Browser', exact: true }).click()
+        await openPanelTab(page, 'Changes')
+        await openPanelTab(page, 'Browser')
         const handle = page.getByRole('separator', { name: 'Resize workbench', exact: true })
         const box = await handle.boundingBox()
         const before = await page.locator('.workbench').evaluate(element => element.getBoundingClientRect().width)

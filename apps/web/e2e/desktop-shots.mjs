@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
 import { installFixtures, workspace } from './fixtures.mjs'
+import { openPanelTab } from './panel.mjs'
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const artifacts = process.env.SHOTS_DIR ?? resolve(web, 'e2e/.artifacts/desktop')
@@ -38,15 +39,28 @@ try {
       ['files', '#session-fixture', async page => {
         await page.locator('.agent-body').first().waitFor()
         if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
-        await page.getByRole('tab', { name: /^Files/ }).click().catch(() => undefined)
+        await openPanelTab(page, 'Files')
         await page.locator('.file-tree-row', { hasText: 'docs' }).click()
         await page.locator('.file-tree-row', { hasText: 'brief.md' }).click()
       }],
       ['work', '#session-work', async page => {
         await page.locator('.agent-body').first().waitFor()
         if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
-        await page.getByRole('tab', { name: 'Overview' }).click()
+        await openPanelTab(page, 'Overview')
         await page.locator('.overview-section').first().waitFor()
+      }],
+      ['panel', '#session-work', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
+        await page.locator('.wb-launcher').waitFor()
+      }],
+      ['panel-tabs', '#session-work', async page => {
+        await page.locator('.agent-body').first().waitFor()
+        if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
+        await openPanelTab(page, 'Changes')
+        await openPanelTab(page, 'Files')
+        await page.getByRole('button', { name: 'Open a tab' }).click()
+        await page.getByRole('menuitem', { name: /^Side chat/ }).waitFor()
       }],
       ['model-menu', '#session-work', async page => {
         await page.locator('.agent-body').first().waitFor()
@@ -61,13 +75,13 @@ try {
       ['pull', '#session-work', async page => {
         await page.locator('.agent-body').first().waitFor()
         if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
-        await page.getByRole('tab', { name: 'Pull request' }).click()
+        await openPanelTab(page, 'Pull request')
         await page.locator('.pull-merge, .pull-sheet').first().waitFor()
       }],
       ['review', '#session-review', async page => {
         await page.locator('.agent-body').first().waitFor()
         if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
-        await page.getByRole('tab', { name: 'Pull request' }).click()
+        await openPanelTab(page, 'Pull request')
         await page.getByText('tnega suggests').first().waitFor()
         await page.getByRole('button', { name: 'Keep' }).first().click()
         await page.getByRole('button', { name: 'Comment on line 19' }).click()
@@ -107,14 +121,14 @@ try {
       ['memory', '#session-work', async page => {
         await page.locator('.agent-body').first().waitFor()
         if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
-        await page.getByRole('tab', { name: 'Memory' }).click()
+        await openPanelTab(page, 'Memory')
         await page.getByText('Read when needed', { exact: false }).waitFor()
         await page.getByText('Dreaming').first().waitFor()
       }],
       ['memory-file', '#session-work', async page => {
         await page.locator('.agent-body').first().waitFor()
         if (!(await page.locator('.workbench:not(.is-closed)').count())) await page.getByRole('button', { name: 'Show side panel' }).click()
-        await page.getByRole('tab', { name: 'Memory' }).click()
+        await openPanelTab(page, 'Memory')
         await page.getByRole('button', { name: 'Open conventions.md, not checked' }).click()
         await page.getByText('Nobody has confirmed it.').waitFor()
       }],

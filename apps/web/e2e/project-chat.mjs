@@ -240,7 +240,7 @@ try {
       assert.equal(line.inner, line.height, 'No horizontal scrollbar in the tab rail')
       await page.getByRole('tab', { name: 'Browser', exact: true }).click()
       await page.screenshot({ path: resolve(artifacts, `scroll-tabs-${theme}.png`), fullPage: true })
-      await page.getByRole('button', { name: 'Close workbench', exact: true }).click()
+      await page.getByRole('button', { name: 'Hide side panel', exact: true }).click()
       const input = main.getByRole('textbox', { name: 'Message', exact: true })
       // Nothing runs: an empty box shows a disabled Send, never a Stop it cannot use.
       assert.equal(await main.getByRole('button', { name: 'Stop', exact: true }).count(), 0)

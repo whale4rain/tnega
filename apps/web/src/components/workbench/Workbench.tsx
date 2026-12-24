@@ -1,12 +1,13 @@
-import { X } from 'lucide-react'
+import { Brain, FileDiff, Folder, GitPullRequest, Globe, LayoutList, MessageSquareText, PanelRight, Plus, SquareTerminal, X, type LucideIcon } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMediaQuery } from '../../lib/panels'
 import { useSwipeClose } from '../../lib/swipe'
-import { SHEET_QUERY } from '../Menu'
+import { Menu, SHEET_QUERY } from '../Menu'
+import { PANEL_SHORTCUTS, shortcutLabel, type PanelShortcutTarget } from '../../lib/panel-shortcuts'
 import { useHost } from '../../lib/host'
 import { fileName } from '../../lib/office'
 import { revealInRail } from '../../lib/rail'
-import { BOARD_KEY, closeDoc, isProjectKey, isTool, openDoc, openTool, projectTabKey, select, type DocTab, type ProjectTabId, type ToolId, type WorkbenchState } from '../../lib/workbench'
+import { BOARD_KEY, closeDoc, closeTool, isProjectKey, isTool, LAUNCHER, openDoc, openSideChat, openTool, projectTabKey, select, type DocTab, type ProjectTabId, type ToolId, type WorkbenchState } from '../../lib/workbench'
 import { PreviewView } from '../preview/FilePreview'
 import { SideChatView, type SideSession } from './SideChatView'
 import { BrowserView } from './BrowserView'
@@ -38,6 +39,20 @@ export interface WorkbenchProject {
 export const WORKBENCH_MIN_WIDTH = 320
 export const WORKBENCH_MAX_SHARE = 0.5
 
+/** The tools a tab can show, in the order the launcher and the `+` menu list them. */
+const TOOL_ORDER = ['overview', 'changes', 'pull', 'files', 'terminal', 'browser', 'memory'] as const satisfies readonly ToolId[]
+
+const TOOL_ICON: Record<(typeof TOOL_ORDER)[number] | 'sidechat', LucideIcon> = {
+  overview: LayoutList,
+  changes: FileDiff,
+  pull: GitPullRequest,
+  files: Folder,
+  terminal: SquareTerminal,
+  browser: Globe,
+  memory: Brain,
+  sidechat: MessageSquareText,
+}
+
 const TOOL_META: Record<ToolId, { label: string; hint: string }> = {
   overview: { label: 'Overview', hint: 'Plan, what it made, helpers and problems' },
   files: { label: 'Files', hint: 'Browse and edit workspace files' },
@@ -50,9 +65,11 @@ const TOOL_META: Record<ToolId, { label: string; hint: string }> = {
 }
 
 /**
- * The Workbench: one panel for what you and the agent work on. A tab rail on
- * top (tools, then documents opened from the conversation), and below it each
- * view in the same shape — a toolbar row, then the content in a rounded card.
+ * The Workbench: one panel for what you and the agent work on, laid out like
+ * Claude's side panel. A row on top holds the open tabs (tools, then documents
+ * opened from the conversation), a `+` that opens another, and the panel
+ * toggle at the far end. With no tab open the panel lists what it can open,
+ * each with its shortcut. Every tab closes; a project's own tabs stay.
  *
  * Files, Changes and Terminal stay mounted once visited, so unsaved edits,
  * selections and shells survive switching tabs. The panel itself stays mounted
@@ -106,10 +123,15 @@ export function Workbench({
   // The Pull request tab exists while the open task has one (docs/design/app.md, "GitHub").
   const overview = useOverview()
   const pullUrl = !project && sessionId && overview?.key === `${workspace}\n${sessionId}` ? overview.pullRequest : undefined
-  const active = !project && isProjectKey(state.active) ? 'overview'
-    : state.active === 'pull' && !pullUrl ? (project ? BOARD_KEY : 'overview')
-    : project && (state.active === 'context' || state.active === 'overview') ? BOARD_KEY
-    : !terminal && state.active === 'terminal' ? (project ? BOARD_KEY : 'files')
+  // Tools this panel can show here; Overview and Context belong to a session, a project has its board instead.
+  const offered = TOOL_ORDER.filter(tool => (tool !== 'browser' || browser) && (tool !== 'overview' || !project) && (tool !== 'terminal' || terminal) && (tool !== 'pull' || pullUrl !== undefined))
+  const isOffered = (tool: ToolId): boolean => offered.some(item => item === tool)
+  // The open tool tabs, in the order they were opened.
+  const tools = state.tools.filter(isOffered)
+  const fallback = project ? BOARD_KEY : tools[0] ?? state.docs.find(item => !isProjectKey(item.key))?.key ?? LAUNCHER
+  const active = !project && isProjectKey(state.active) ? fallback
+    : state.active === 'context' ? (!project && tools.includes('overview') ? 'context' : fallback)
+    : isTool(state.active) && !tools.includes(state.active) ? fallback
     : state.active
   const projectDocs = project ? state.docs.filter(doc => doc.kind === 'artifact' || doc.kind === 'thread' || doc.kind === 'exchange' || doc.kind === 'settings') : []
   // An artifact's tab sits right after Changes (docs/design/app.md, "Artifacts").
@@ -117,13 +139,33 @@ export function Workbench({
   const otherDocs = state.docs.filter(doc => doc.kind === 'preview' || doc.kind === 'subagent' || doc.kind === 'sidechat')
   const sideChat = state.docs.find(item => item.kind === 'sidechat')
   if (isTool(active) && !visited.has(active)) setVisited(new Set([...visited, active]))
-  // Overview and Context belong to a session; a project screen has its own panels instead. Context has
-  // no tab of its own: the meter at the foot of Overview opens it.
-  const tools = (['overview', 'changes', 'pull', 'files', 'terminal', 'browser', 'memory'] as const).filter(tool => (tool !== 'browser' || browser) && (tool !== 'overview' || !project) && (tool !== 'terminal' || terminal) && (tool !== 'pull' || pullUrl !== undefined))
-  const keep = (tool: ToolId, view: ReactNode) => (visited.has(tool) || active === tool) && (
+  // A closed tab's view unmounts (its shell ends); opening it again starts afresh.
+  if ([...visited].some(tool => tool !== 'context' && !tools.includes(tool))) setVisited(new Set([...visited].filter(tool => tool === 'context' || tools.includes(tool))))
+  const keep = (tool: ToolId, view: ReactNode) => tools.includes(tool) && (visited.has(tool) || active === tool) && (
     <div className="wb-pane" hidden={active !== tool} key={tool}>{view}</div>
   )
   const doc = state.docs.find(item => item.key === active)
+  // No tab shown: the panel lists what it can open (docs/design/app.md, "Side panel").
+  const launcher = active === LAUNCHER || (!isTool(active) && !isProjectKey(active) && !doc)
+  // What the launcher and the `+` menu offer: every tool here, then the temporary chat.
+  const entries: LaunchEntry[] = [
+    ...offered.map(tool => ({
+      id: tool,
+      label: TOOL_META[tool].label,
+      hint: TOOL_META[tool].hint,
+      icon: TOOL_ICON[tool],
+      shortcut: shortcutFor(tool),
+      onSelect: () => onChange(current => select(current, tool)),
+    })),
+    {
+      id: 'sidechat',
+      label: 'Side chat',
+      hint: 'A chat beside this one that isn’t saved',
+      icon: TOOL_ICON.sidechat,
+      shortcut: shortcutFor('sidechat'),
+      onSelect: () => onChange(current => openSideChat(current)),
+    },
+  ]
   // The rail scrolls without a scrollbar, so bring the selected tab into view. Only the rail scrolls:
   // `scrollIntoView` would also scroll the app frame, and while the panel is folded past the window
   // edge that shifts the whole layout sideways.
@@ -148,6 +190,7 @@ export function Workbench({
       {/* The panel itself: a rounded card inset from the window edges, so it reads as its own surface. */}
       <div className="wb-frame">
       <div className="wb-header">
+      {/* The open tabs, then `+` right after them and the panel toggle at the far end, as in Claude's side panel. */}
       <div className="wb-rail" ref={rail} role="tablist" aria-label="Workbench" onWheel={event => {
         if (event.deltaX === 0) event.currentTarget.scrollLeft += event.deltaY
       }}>
@@ -166,30 +209,39 @@ export function Workbench({
           )
         })}
         {projectDocs.map(item => <DocTabButton key={item.key} doc={item} active={active === item.key} onSelect={() => onChange(current => select(current, item.key))} onClose={() => onChange(current => closeDoc(current, item.key, BOARD_KEY))} />)}
-        {project && <span className="wb-rail-divider" aria-hidden />}
+        {project && (tools.length > 0 || otherDocs.length > 0 || libraryDocs.length > 0) && <span className="wb-rail-divider" aria-hidden />}
         {tools.map(tool => {
           const meta = TOOL_META[tool]
           return (
             <Fragment key={tool}>
-              <ToolTab
+              <ClosableTab
                 label={meta.label}
-                hint={meta.hint}
+                title={meta.hint}
                 active={active === tool || (tool === 'overview' && active === 'context')}
                 onSelect={() => onChange(current => select(current, tool))}
+                onClose={() => onChange(current => closeTool(current, tool, project ? BOARD_KEY : undefined))}
               />
               {tool === 'changes' && libraryDocs.map(item => <DocTabButton key={item.key} doc={item} active={active === item.key} onSelect={() => onChange(current => select(current, item.key))} onClose={() => onChange(current => closeDoc(current, item.key, 'changes'))} />)}
             </Fragment>
           )
         })}
-        {otherDocs.length > 0 && <span className="wb-rail-divider" aria-hidden />}
-        {otherDocs.map(item => <DocTabButton key={item.key} doc={item} active={active === item.key} onSelect={() => onChange(current => select(current, item.key))} onClose={() => onChange(current => closeDoc(current, item.key))} />)}
-        <span className="wb-rail-fill" />
+        {/* With Changes closed, an artifact's tab follows the tools. */}
+        {!tools.includes('changes') && libraryDocs.map(item => <DocTabButton key={item.key} doc={item} active={active === item.key} onSelect={() => onChange(current => select(current, item.key))} onClose={() => onChange(current => closeDoc(current, item.key, project ? BOARD_KEY : undefined))} />)}
+        {otherDocs.map(item => <DocTabButton key={item.key} doc={item} active={active === item.key} onSelect={() => onChange(current => select(current, item.key))} onClose={() => onChange(current => closeDoc(current, item.key, project ? BOARD_KEY : undefined))} />)}
       </div>
-        <button type="button" className="icon-button small" aria-label="Close workbench" title="Close (Ctrl+J)" onClick={onClose}>
-          <X size={14} />
+        <Menu
+          label="Open a tab"
+          className="icon-button small wb-add"
+          trigger={<Plus size={16} />}
+          items={entries.map(entry => ({ key: entry.id, label: entry.label, ...(entry.shortcut ? { hint: entry.shortcut } : {}), onSelect: entry.onSelect }))}
+        />
+        <span className="wb-rail-fill" />
+        <button type="button" className="icon-button small wb-toggle" aria-label="Hide side panel" title="Hide side panel (Ctrl+J)" onClick={onClose}>
+          <PanelRight size={16} />
         </button>
       </div>
       <div className="wb-body">
+        {launcher && <Launcher entries={entries} />}
         {project && <div className="wb-pane" ref={project.slot} hidden={!isProjectKey(active)} />}
         {!project && keep('overview', (
           <OverviewView
@@ -261,6 +313,69 @@ function ToolTab({ label, hint, active, attention, onSelect }: {
       <span className="wb-tab-label">{label}</span>
       {attention && <span className="signal signal-you" aria-hidden><span className="signal-dot" /></span>}
     </button>
+  )
+}
+
+interface LaunchEntry {
+  id: string
+  label: string
+  hint: string
+  icon: LucideIcon
+  shortcut: string | undefined
+  onSelect: () => void
+}
+
+function shortcutFor(target: string): string | undefined {
+  const shortcut = isShortcutTarget(target) ? PANEL_SHORTCUTS[target] : undefined
+  return shortcut && shortcutLabel(shortcut)
+}
+
+function isShortcutTarget(value: string): value is PanelShortcutTarget {
+  return value in PANEL_SHORTCUTS
+}
+
+/**
+ * The panel with no tab open: a short list in the middle, one row per thing it can open, the icon and
+ * its word on the left and its shortcut in grey on the right (docs/design/app.md, "Side panel").
+ */
+function Launcher({ entries }: { entries: LaunchEntry[] }) {
+  return (
+    <div className="wb-pane wb-launcher">
+      <ul className="wb-launcher-list" aria-label="Open in the side panel">
+        {entries.map(entry => {
+          const Icon = entry.icon
+          return (
+            <li key={entry.id}>
+              <button
+                type="button"
+                className="wb-launcher-row"
+                title={entry.hint}
+                aria-label={entry.shortcut ? `${entry.label} (${entry.shortcut})` : entry.label}
+                onClick={entry.onSelect}
+              >
+                <Icon size={16} aria-hidden />
+                <span className="wb-launcher-label">{entry.label}</span>
+                {entry.shortcut && <kbd className="wb-launcher-key">{entry.shortcut}</kbd>}
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+/** A tool's tab: its word, underlined while open, and a ✕ on hover that closes it. */
+function ClosableTab({ label, title, active, onSelect, onClose }: { label: string; title: string; active: boolean; onSelect: () => void; onClose: () => void }) {
+  return (
+    <div className={`wb-tab doc${active ? ' active' : ''}`} role="tab" aria-selected={active} aria-label={label} title={title}>
+      <button type="button" className="wb-tab-main" onClick={onSelect}>
+        <span className="wb-tab-label">{label}</span>
+      </button>
+      <button type="button" className="wb-tab-close" aria-label={`Close ${label}`} onClick={onClose}>
+        <X size={12} />
+      </button>
+    </div>
   )
 }
 

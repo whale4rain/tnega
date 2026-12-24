@@ -133,10 +133,20 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
 
 ## Side panel
 
-- **Tabs are underlined words** the height of the title bar: Overview, Changes, Files, Terminal,
-  Browser. No counts. A tab that needs you gets the rust dot after its word, nothing else. Tabs
-  never look like buttons.
-- **Overview comes first** and reads top to bottom: Plan ("N of M", the current step in bold),
+- **Laid out like Claude's side panel** (Ocean Rain, 12-24). The row on top holds the open tabs,
+  then `+` right after them, then the panel toggle at the far end. Every tool tab opens on demand
+  and closes with its ✕ (a closed Terminal ends its shell); a project's own tabs stay. The open
+  tool tabs, in the order they were opened, survive a reload.
+- **With no tab open, the panel lists what it can open**: a short list in the middle, one row per
+  tool (Overview, Changes, Pull request while there is one, Files, Terminal, Browser, Memory, Side
+  chat), a lucide icon and the word on the left and the shortcut in grey on the right. This list is
+  the one place panel tools carry icons. `+` opens the same list as a menu.
+- **Shortcuts** open a tab, or hide the panel when that tab is already in front: Ctrl+Shift+D
+  Changes, Ctrl+Shift+F Files, Ctrl+` Terminal, Ctrl+; Side chat (⌘ on a Mac). Ctrl+J shows or
+  hides the panel.
+- **Tabs are underlined words** the height of the title bar. No counts. A tab that needs you gets
+  the rust dot after its word, nothing else. Tabs never look like buttons.
+- **Overview is first in the list** and reads top to bottom: Plan ("N of M", the current step in bold),
   Made (files changed with +/−, which opens Changes; outputs open a preview), Helpers (one line,
   a signal dot), Running in background, Problems (last five). Empty sections are left out.
 - **The context meter** is pinned at the bottom of Overview: "Context · N% of 128k", one bar
@@ -144,7 +154,7 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
   "Compacts here" mark. Clicking it opens the full context view, which has no tab of its own
   and a "Back to Overview" word.
 - The chat title bar no longer carries a meter or a work pill; a closed panel leaves one
-  panel icon there.
+  panel icon there, the same icon the open panel's toggle shows.
 
 ## Project
 
