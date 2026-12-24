@@ -2348,7 +2348,8 @@ button.sky-made-tile:hover { box-shadow: var(--shadow-sm-hover); }
 .skies-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  align-items: start;
+  /* Tiles in a row share one height, so the grid reads as even blocks. */
+  align-items: stretch;
   gap: var(--space-3);
   padding: var(--space-3);
 }
