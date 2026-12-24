@@ -854,8 +854,6 @@
   --meter-chat: color-mix(in srgb, var(--success) 45%, var(--border-strong));
   /* The project Sky (app.md, "Sky"): every colour derived from the palette, so every palette and
      both themes follow. Rust (--attention) only where a thread needs you. */
-  --sky-top: var(--bg);
-  --sky-bottom: color-mix(in srgb, var(--bg) 35%, var(--surface));
   --sky-cloud-top: color-mix(in srgb, var(--sky-ink) 11%, var(--sky-paper));
   --sky-cloud-bottom: color-mix(in srgb, var(--sky-ink) 19%, var(--sky-paper));
   --sky-done-top: color-mix(in srgb, var(--sky-ink) 6%, var(--sky-paper));
@@ -866,8 +864,6 @@
   --sky-needs-bottom: color-mix(in srgb, var(--attention) 44%, var(--sky-paper));
   --sky-lip: color-mix(in srgb, var(--sky-paper) 45%, transparent);
   --sky-rain: color-mix(in srgb, var(--text) 38%, var(--bg));
-  --sky-ripple: color-mix(in srgb, var(--text) 16%, var(--bg));
-  --sky-wind: var(--border-strong);
   --sky-message: var(--text);
   --sky-star: var(--text);
 }

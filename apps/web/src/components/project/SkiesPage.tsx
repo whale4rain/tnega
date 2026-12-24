@@ -4,7 +4,7 @@ import { fromSnapshot, type ProjectState } from '../../lib/project-model'
 import type { ProjectRecord } from '../../lib/project-types'
 import { projectSky, skySummary, type Sky } from '../../lib/sky'
 import { EmptyState } from '../EmptyState'
-import { SkyScene } from './Sky'
+import { SkyList } from './Sky'
 
 /** How often each project's state is read again while the page is open. */
 const REFRESH_MS = 4000
@@ -93,7 +93,7 @@ function SkyTile({ name, sky, onOpen }: { name: string; sky: Sky; onOpen: (threa
           ))}
         </span>
       </div>
-      <SkyScene sky={{ ...sky, earlier: sky.earlier.slice(0, 3) }} compact onOpenThread={threadId => onOpen(threadId)} label={`${name} sky: ${summary}`} />
+      <SkyList sky={{ ...sky, earlier: sky.earlier.slice(0, 3) }} compact onOpenThread={threadId => onOpen(threadId)} label={`${name} sky: ${summary}`} />
     </section>
   )
 }

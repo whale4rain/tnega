@@ -174,34 +174,33 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
 
 ## Sky
 
-A project is a sky (Ocean Rain, 12-24; boards 29 to 32, SkyStates, Sky, DarkSky, SkyFull). The
-Sky is the first tab of a project's side panel (`components/project/Sky.tsx`, `lib/sky.ts`).
+A project is a sky (Ocean Rain, 12-24; boards 29 to 32). After the first build Ocean Rain asked
+for it simple, "like the original but with clouds": the Sky is a list of text lines like the
+Overview, each led by a small cloud whose weather is the thread's state. It is the first tab of
+a project's side panel (`components/project/Sky.tsx`, `lib/sky.ts`).
 
-- **The coordinator is the ink cloud**, biggest, top centre: the soft mark (`--brand-cloud-*`),
-  its name and one grey line (Routing N tasks, Watching N tasks, All clear).
-- **Each thread the coordinator started is a soft one-piece cloud** in one row of lanes under it,
-  joined to it by a dotted wind. A lane shows the cloud, its rain, the thread's name and one grey
-  line; it opens the thread. Helpers (deeper threads) are never clouds: they are puffs beside
-  their thread.
-- **Weather, one meaning each**: floating with no rain = thinking; light rain = working; heavier,
-  faster rain with helper puffs = working with helpers; puffs rising = starting a helper; the
-  whole cloud warm rust with a soft glow = needs you, the only colour; a green arc, then pale =
-  just finished (ten minutes); dark with a small bolt = failed; faint and still = queued; pale =
-  idle. A drop travelling a wind is a message between the coordinator and a thread.
-- **Only a cloud that needs you has buttons at rest**: the open decision's answers under it.
+- **Head**: the project's name, "N needs you · N working" (or "all clear") and "All skies".
+- **The coordinator's line comes first**, led by the ink cloud (the mark, `--brand-cloud-*`):
+  Routing N tasks, Watching N tasks or All clear.
+- **Then one line per thread the coordinator started**: cloud, name with its time on the right,
+  one grey line. Helpers (deeper threads) are puffs beside their thread's cloud, never lines.
+- **Weather, one meaning each**: a cloud that floats with no rain = thinking; light rain =
+  working; faster rain and helper puffs = working with helpers; a puff rising = starting a
+  helper; a warm rust cloud with a soft glow = needs you, the only colour (the grey line turns
+  rust); a green arc, then pale = just finished (ten minutes); dark with a small bolt = failed;
+  faint = queued; pale = idle. A dot dropping into a cloud is a message from the coordinator; one
+  rising out of it is a report back.
+- **Only a line that needs you has buttons at rest**: the open decision's answers under it.
 - **Earlier today**: finished, failed and idle threads from today, then routines due in the next
-  day (queued), in a smaller row below a faded rule.
-- **Replay row** on top: Step back, Play (Replay today), a scrubber over today's moments (a
-  thread starting or settling, a message), and Live. A replayed moment rebuilds each thread from
-  what it had reported by then and never offers answers.
-- **Made today** below the sky: filled tiles for today's pull requests and artifacts.
-- **All skies** (`#skies`, `SkiesPage.tsx`) fills the main area with every open project's sky in a
-  grid, each tile with its name (opens the project) and "N needs you · N working" or "all clear".
-- **Night** (dark theme): stars twinkle and the coordinator turns paper; in snow season the snow
-  falls behind the clouds. Snow never means a state.
+  day (queued, with their time as the grey line).
+- **Made today** at the foot: filled tiles for today's pull requests and artifacts.
+- **All skies** (`#skies`, `SkiesPage.tsx`) fills the main area with a grid of filled tiles, one
+  per open project: its name (opens the project), its summary, and the same lines.
+- **Night** (dark theme): faint stars twinkle behind the lines, and in snow season snow falls
+  behind them. Snow never means a state.
 - Colours are the `--sky-*` tokens, all derived from the palette (`--sky-paper` and `--sky-ink`
   swap at night), so every palette and both themes follow. Every loop is a CSS keyframe;
-  `prefers-reduced-motion` stops each one (drops hang still, a message parks mid-wind).
+  `prefers-reduced-motion` stops each one.
 - The sidebar keeps its small status points; clouds appear only in the Sky and All skies.
 
 ## Ask about a selection

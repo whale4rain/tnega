@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { fromSnapshot } from './project-model'
 import type { BoxEnvelope, ProjectSnapshot, ThreadRecord, UserDecision } from './project-types'
-import { DROP_MS, projectSky, skyMoments, skySummary } from './sky'
+import { DROP_MS, projectSky, skySummary } from './sky'
 
 const COORD = 'coord'
 const now = new Date(2026, 11, 24, 15, 0, 0).getTime()
@@ -92,7 +92,6 @@ describe('projectSky', () => {
     // A replayed moment never offers today's answers, and threads not started yet are not there.
     expect(asked.lanes[0]?.decision).toBeUndefined()
     expect(asked.made).toEqual([])
-    expect(skyMoments(project, now)).toEqual([now - 50 * min, now - 40 * min, now - 10 * min, now - 5 * min, now - min])
   })
 
   it('shows routines due in the next day as queued clouds, and today\'s pull requests as made', () => {

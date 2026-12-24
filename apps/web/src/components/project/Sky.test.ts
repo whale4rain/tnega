@@ -41,12 +41,9 @@ it('shows each thread as a cloud, answers a decision from the sky, and opens a t
   expect(onOpenThread).toHaveBeenCalledWith('run')
 })
 
-it('replays an earlier moment without its answers, and Live comes back to now', () => {
-  render(createElement(SkyPanel, { state: project(), onAnswer: vi.fn(), onOpenThread: vi.fn(), onOpenFull: vi.fn() }))
-  const scrub = screen.getByRole('slider', { name: 'Replay today' })
-  fireEvent.change(scrub, { target: { value: '0' } })
-  expect(screen.queryByRole('button', { name: 'Stable. Ship' })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: /Back to live$/ }))
-  expect(screen.getByRole('button', { name: 'Stable. Ship' })).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'All skies' })).toBeTruthy()
+it('offers All skies when the app can show them', () => {
+  const onOpenFull = vi.fn()
+  render(createElement(SkyPanel, { state: project(), onAnswer: vi.fn(), onOpenThread: vi.fn(), onOpenFull }))
+  fireEvent.click(screen.getByRole('button', { name: 'All skies' }))
+  expect(onOpenFull).toHaveBeenCalled()
 })

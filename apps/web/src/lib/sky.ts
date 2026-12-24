@@ -34,6 +34,8 @@ export interface SkyCloud {
   fresh: boolean
   /** The open decision it waits on, whose options the Sky offers as its one action row. */
   decision?: UserDecision | undefined
+  /** When it last changed, or when a queued routine runs next. */
+  at: number
   /** The thread to open, when the cloud is one. */
   threadId?: string | undefined
 }
@@ -127,7 +129,7 @@ function liveCloud(state: ProjectState, thread: ThreadRecord, now: number): SkyC
   const current = threadState(state, thread)
   const decision = state.decisions.find(item => item.threadId === thread.id)
   const helpers = descendants(state, thread.id).filter(child => threadState(state, child) === 'working')
-  const base = { id: thread.id, label: thread.label, threadId: thread.id, helpers: helpers.length, fresh: false, line: threadActivity(state, thread) }
+  const base = { id: thread.id, label: thread.label, threadId: thread.id, at: thread.updatedAt, helpers: helpers.length, fresh: false, line: threadActivity(state, thread) }
   if (decision) return { ...base, weather: 'needs', decision, line: plainPreview(decision.question, 80) }
   if (current === 'waiting' || current === 'blocked') return { ...base, weather: 'needs' }
   if (current === 'failed') return { ...base, weather: 'failed', line: base.line ? `Failed · ${base.line}` : 'Failed' }
@@ -157,6 +159,7 @@ function pastCloud(state: ProjectState, thread: ThreadRecord, at: number): SkyCl
     id: thread.id,
     label: thread.label,
     threadId: thread.id,
+    at: report?.createdAt ?? thread.createdAt,
     helpers,
     fresh: weather === 'done' && report !== undefined && at - report.createdAt < FRESH_MS,
     line,
@@ -213,7 +216,7 @@ export function projectSky(state: ProjectState, now: number, at?: number): Sky {
     ? state.routines
       .filter(routine => routine.data.enabled && routine.data.nextRunAt > now && routine.data.nextRunAt - now < 86_400_000)
       .sort((a, b) => a.data.nextRunAt - b.data.nextRunAt)
-      .map(routine => ({ id: `routine:${routine.id}`, label: routine.data.title, line: routineTime(routine.data.nextRunAt, now), weather: 'queued' as const, helpers: 0, fresh: false }))
+      .map(routine => ({ id: `routine:${routine.id}`, label: routine.data.title, line: routineTime(routine.data.nextRunAt, now), weather: 'queued' as const, helpers: 0, fresh: false, at: routine.data.nextRunAt }))
     : []
   const earlier = [...finished, ...queued].slice(0, EARLIER_LIMIT)
   const laneIds = new Set(lanes.map(cloud => cloud.id))
@@ -255,21 +258,6 @@ export function projectSky(state: ProjectState, now: number, at?: number): Sky {
     },
     made,
   }
-}
-
-/**
- * The moments the replay row steps through, oldest first: a thread starting, a message on the
- * wind, a thread settling. Only today's, and at most `limit` of the latest.
- */
-export function skyMoments(state: ProjectState, now: number, limit = 120): number[] {
-  const today = startOfDay(now)
-  const times = new Set<number>()
-  for (const thread of skyThreads(state)) {
-    times.add(thread.createdAt)
-    times.add(thread.updatedAt)
-  }
-  for (const drop of skyMessages(state)) times.add(drop.at)
-  return [...times].filter(at => at >= today && at <= now).sort((a, b) => a - b).slice(-limit)
 }
 
 /** "1 needs you · 3 working", or "all clear": a sky's summary in words. */

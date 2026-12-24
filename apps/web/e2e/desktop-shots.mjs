@@ -143,7 +143,7 @@ try {
         await page.getByRole('button', { name: 'Expand', exact: true }).click()
         await page.getByRole('button', { name: 'Open in side panel', exact: true }).waitFor()
       }],
-      ['sky', '#p/sky', async page => page.locator('.sky-scene').first().waitFor(), undefined, 'sky'],
+      ['sky', '#p/sky', async page => page.locator('.sky-list').first().waitFor(), undefined, 'sky'],
       ['skies', '#skies', async page => page.locator('.skies-tile').nth(3).waitFor(), undefined, 'sky'],
       ['thread', '#p/project/writer', async page => page.getByText('Done. The headings are shorter.').first().waitFor()],
       ['projects', '', async page => page.getByRole('heading', { name: 'Projects' }).waitFor(), 'projects'],
