@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { createElement } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { Choice, Menu } from './Menu'
+import { Choice, Menu, SectionChoice } from './Menu'
 
 afterEach(() => {
   cleanup()
@@ -90,4 +90,20 @@ it('flips a popover to the side that has room and keeps it inside the window', (
   expect(window.innerWidth).toBe(1024)
   expect(menu.style.translate).toBe('-148px 0')
   spy.mockRestore()
+})
+
+it('does not nest radiogroup inside listbox when SectionChoice contains segments', () => {
+  const view = render(createElement(SectionChoice, {
+    label: 'Model',
+    summary: 'One · High',
+    sections: [
+      { key: 'models', label: '', items: [{ key: 'm1', label: 'One', selected: true, select: vi.fn() }] },
+      { key: 'thinking', label: 'Thinking', layout: 'segments', items: [{ key: 'high', label: 'High', selected: true, select: vi.fn() }] },
+    ],
+  }))
+  fireEvent.click(view.getByRole('button', { name: 'Model: One · High' }))
+  const radiogroup = view.getByRole('radiogroup', { name: 'Thinking' })
+  expect(radiogroup.closest('[role="listbox"]')).toBeNull()
+  const option = view.getByRole('option', { name: 'One' })
+  expect(option.closest('[role="listbox"]')).toBeTruthy()
 })

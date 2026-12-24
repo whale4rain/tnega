@@ -32,6 +32,7 @@ interface Completion {
 }
 
 const MAX_ITEMS = 12
+const MOD = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'
 
 /** A dropped file on its way into the workspace, then the path it was saved at. */
 interface AttachedFile {
@@ -582,7 +583,7 @@ export function PromptBox({
                 Interrupt and send
               </button>
             )}
-            {running && hasContent && onSteerSubmit && <span className="composer-hint">Ctrl+Enter steers now</span>}
+            {running && hasContent && onSteerSubmit && <span className="composer-hint">{MOD}Enter steers now</span>}
             {(singleControl ? running && !hasContent : showStop) && (
               <button type="button" className="send-button stop" onClick={onStop} aria-label="Stop" title="Stop (Esc)">
                 <Square size={12} fill="currentColor" strokeWidth={0} />
@@ -596,8 +597,8 @@ export function PromptBox({
                 disabled={!canSend || Boolean(disabledReason)}
                 aria-label={running && onSteerSubmit && !onInterruptSubmit ? 'Queue message' : 'Send'}
                 title={running && onInterruptSubmit
-                  ? 'Send (Enter); interrupt and send (Ctrl+Enter)'
-                  : running && onSteerSubmit ? 'Queue for after this run (Enter); steer now (Ctrl+Enter)' : 'Send (Enter)'}
+                  ? `Send (Enter); interrupt and send (${MOD}Enter)`
+                  : running && onSteerSubmit ? `Queue for after this run (Enter); steer now (${MOD}Enter)` : 'Send (Enter)'}
               >
                 <ArrowUp size={18} strokeWidth={2.2} />
               </button>

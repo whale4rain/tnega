@@ -13,7 +13,7 @@ export function Signal({ signal, at, count }: { signal: WorkSignal; at?: number 
   return (
     <span className={`signal signal-${signal}`} title={SIGNAL_WORD[signal]}>
       <span className="signal-dot" aria-hidden />
-      {count !== undefined && count > 1 && <span className="signal-count">{count}</span>}
+      {count !== undefined && count >= 1 && <span className="signal-count">{count}</span>}
       <span className="visually-hidden">{SIGNAL_WORD[signal]}</span>
     </span>
   )

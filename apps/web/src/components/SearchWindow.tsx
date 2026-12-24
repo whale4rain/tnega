@@ -1,4 +1,4 @@
-import { Pencil, Plus, Search } from 'lucide-react'
+import { MessageSquare, Plus, Search } from 'lucide-react'
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import { api } from '../lib/api'
 import { folderName } from '../lib/hooks'
@@ -44,15 +44,19 @@ export function SearchWindow({
   const q = query.trim().toLowerCase()
   const items = useMemo(() => allWork(lists), [lists])
 
-  const [hits, setHits] = useState<{ query: string; found: Array<{ path: string; hit: SessionSearchHit }> }>()
+  const [hits, setHits] = useState<{ query: string; found: Array<{ path: string; hit: SessionSearchHit }>; failed: boolean }>()
   const paths = lists.map(entry => entry.path).join('\n')
   useEffect(() => {
     if (q.length < SEARCH_MIN) return
     const controller = new AbortController()
     const timer = setTimeout(() => {
+      let failed = false
       void Promise.all(lists.map(entry => api.searchSessions(entry.path, q, controller.signal)
-        .then(result => result.hits.map(hit => ({ path: entry.path, hit })), () => [])))
-        .then(found => { if (!controller.signal.aborted) setHits({ query: q, found: found.flat() }) })
+        .then(result => result.hits.map(hit => ({ path: entry.path, hit })), () => {
+          if (!controller.signal.aborted) failed = true
+          return []
+        })))
+        .then(found => { if (!controller.signal.aborted) setHits({ query: q, found: found.flat(), failed }) })
     }, 200)
     return () => {
       clearTimeout(timer)
@@ -105,6 +109,8 @@ export function SearchWindow({
     }
   }
   const searching = q.length >= SEARCH_MIN && hits?.query !== q
+  const searchFailed = q.length >= SEARCH_MIN && hits?.query === q && hits.failed
+  const hasMatches = results.some(result => result.group !== 'Commands')
 
   return (
     <Dialog title="Search" onClose={onClose} header={false} closeButton={false} className="search-window" width={640}>
@@ -124,6 +130,8 @@ export function SearchWindow({
         <kbd>esc</kbd>
       </div>
       <div className="search-results" id="search-results" role="listbox" aria-label="Results">
+        {!q && results.length === 0 && <div className="search-status" role="status">No recent tasks or threads yet.</div>}
+        {q && !searching && !hasMatches && !searchFailed && <div className="search-status" role="status">No matching tasks, threads, or chats.</div>}
         {results.map((result, at) => (
           <div key={result.key}>
             {(at === 0 || results[at - 1]?.group !== result.group) && <div className="search-group">{q ? result.group : 'Recent'}</div>}
@@ -135,7 +143,7 @@ export function SearchWindow({
               onMouseMove={() => setActive(at)}
               onClick={() => choose(result)}
             >
-              {result.group === 'Commands' ? <Plus size={14} aria-hidden /> : result.group === 'In chats' ? <Pencil size={14} aria-hidden /> : null}
+              {result.group === 'Commands' ? <Plus size={14} aria-hidden /> : result.group === 'In chats' ? <MessageSquare size={14} aria-hidden /> : null}
               <span className="search-title">{result.title}</span>
               {result.where && <span className="search-where">{result.where}</span>}
               {result.signal && <span className="search-note"><Signal signal={result.signal} /></span>}
@@ -143,6 +151,7 @@ export function SearchWindow({
           </div>
         ))}
         {searching && <div className="search-status" role="status">Searching chats…</div>}
+        {searchFailed && <div className="search-status" role="status">{hits.found.length > 0 ? 'Couldn’t search some chats.' : 'Couldn’t search chats right now.'}</div>}
       </div>
       <div className="search-foot" aria-hidden>↑↓ move · ↵ open · esc close</div>
     </Dialog>

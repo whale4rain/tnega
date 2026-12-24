@@ -23,7 +23,13 @@ export function QuestionPanel({ workspace, sessionId, running, onResumeQueued }:
     const controller = new AbortController()
     lifecycle.current = controller
     let timer: ReturnType<typeof setTimeout> | undefined
+    const schedule = () => {
+      if (timer !== undefined) clearTimeout(timer)
+      if (controller.signal.aborted || document.visibilityState !== 'visible') return
+      timer = setTimeout(() => void poll(), active.current ? 1000 : 4000)
+    }
     async function poll() {
+      if (controller.signal.aborted || document.visibilityState !== 'visible') return
       try {
         const result = await api.questions(workspace, sessionId, controller.signal)
         if (controller.signal.aborted) return
@@ -35,11 +41,22 @@ export function QuestionPanel({ workspace, sessionId, running, onResumeQueued }:
         if (controller.signal.aborted) return
         if (active.current) setError(errorText(cause))
       }
-      if (!controller.signal.aborted) timer = setTimeout(() => void poll(), active.current ? 1000 : 4000)
+      schedule()
     }
-    void poll()
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        if (timer !== undefined) clearTimeout(timer)
+        void poll()
+      } else if (timer !== undefined) {
+        clearTimeout(timer)
+        timer = undefined
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    if (document.visibilityState === 'visible') void poll()
     return () => {
       controller.abort()
+      document.removeEventListener('visibilitychange', onVisibility)
       if (timer !== undefined) clearTimeout(timer)
     }
   }, [workspace, sessionId])
@@ -49,7 +66,7 @@ export function QuestionPanel({ workspace, sessionId, running, onResumeQueued }:
     if (signal?.aborted) return
     const result = await api.answerQuestions(workspace, sessionId, request.requestId, answers, signal)
     if (signal?.aborted) return
-    if (!result.accepted) throw new Error('这个问题已经结束或已被回答。')
+    if (!result.accepted) throw new Error('This question has ended or was already answered.')
     answered.current.add(request.requestId)
     setRequests(current => current.filter(item => item.requestId !== request.requestId))
     if (result.resumeQueued) onResumeQueued?.()
@@ -58,7 +75,7 @@ export function QuestionPanel({ workspace, sessionId, running, onResumeQueued }:
   if (!requests.length) return null
   return (
     <div className="question-panel">
-      {error && <div className="notice" role="status">问题同步暂时失败：{error}</div>}
+      {error && <div className="notice" role="status">Question sync paused: {error}</div>}
       {requests.map(request => <QuestionCard key={request.requestId} request={request} onAnswer={answers => answer(request, answers)} />)}
     </div>
   )
@@ -95,9 +112,9 @@ export function QuestionCard({ request, onAnswer }: {
     }
   }
   return (
-    <form className="question-card" aria-label="会话问题" onSubmit={event => { event.preventDefault(); void submit() }}>
+    <form className="question-card" aria-label="Session question" onSubmit={event => { event.preventDefault(); void submit() }}>
       <div className="question-layout">
-      <span className="question-mark"><Signal signal="you" /><span className="question-mark-word">需要你的意见</span></span>
+      <span className="question-mark"><Signal signal="you" /></span>
       <div className="question-body">
         {request.questions.map(question => {
           const answer = draft[question.id]
@@ -105,14 +122,14 @@ export function QuestionCard({ request, onAnswer }: {
           if (question.secret !== undefined) {
             return (
               <fieldset key={question.id} className="question-item" disabled={submitting}>
-                <legend>{questionTitle(question)}{question.optional && <span className="muted small">（可跳过）</span>}</legend>
+                <legend>{questionTitle(question)}{question.optional && <span className="muted small"> (optional)</span>}</legend>
                 <SecretField name={question.secret} label={questionTitle(question)} answer={answer} onChange={patch => update(question.id, patch)} />
               </fieldset>
             )
           }
           return (
             <fieldset key={question.id} className="question-item" disabled={submitting}>
-              <legend>{questionTitle(question)}{question.optional && <span className="muted small">（可跳过）</span>}</legend>
+              <legend>{questionTitle(question)}{question.optional && <span className="muted small"> (optional)</span>}</legend>
               {question.options?.length ? (
                 <div className="question-options">
                   {question.options.map(option => (
@@ -133,11 +150,11 @@ export function QuestionCard({ request, onAnswer }: {
                   ))}
                 </div>
               ) : null}
-              {selected.length > 0 && <button type="button" className="button ghost small question-clear" onClick={() => update(question.id, { selected: [] })}>清除选项</button>}
+              {selected.length > 0 && <button type="button" className="button ghost small question-clear" onClick={() => update(question.id, { selected: [] })}>Clear selection</button>}
               <textarea
                 className="question-text"
-                aria-label={`${question.question?.trim() || '你的意见'}：补充或自定义回答`}
-                placeholder="也可以写下你的想法…"
+                aria-label={`${question.question?.trim() || 'Your input'}: additional or custom answer`}
+                placeholder="Add your own answer or note…"
                 rows={2}
                 value={answer?.text ?? ''}
                 onChange={event => update(question.id, { text: event.target.value })}
@@ -149,20 +166,20 @@ export function QuestionCard({ request, onAnswer }: {
       </div>
       {error && <div className="question-error" role="alert">{error}</div>}
       <div className="question-actions">
-        <button type="submit" className={`button ${!hasAnswers && complete ? 'ghost' : 'primary'}`} disabled={!complete || submitting}>{submitting ? '提交中…' : !hasAnswers && complete ? '跳过问题' : '提交回答'}</button>
-        <span className="question-mode">{request.mode === 'blocking' ? '正在等待回答 · 提交后继续会话' : '继续执行中 · 回答会作为补充指示'}</span>
+        <button type="submit" className={`button ${!hasAnswers && complete ? 'ghost' : 'primary'}`} disabled={!complete || submitting}>{submitting ? 'Submitting…' : !hasAnswers && complete ? 'Skip question' : 'Submit answer'}</button>
+        <span className="question-mode">{request.mode === 'blocking' ? 'Waiting for your answer · continues after you submit' : 'Still running · your answer is added as guidance'}</span>
       </div>
     </form>
   )
 }
 
 function questionTitle(question: UserQuestion): string {
-  return question.question?.trim() || (question.secret !== undefined ? `需要 ${question.secret}` : '你的意见')
+  return question.question?.trim() || (question.secret !== undefined ? `Need ${question.secret}` : 'Your input')
 }
 
 /**
  * A hidden field for a secret the agent asked for. The value goes to the
- * host's secret store; the agent only learns the variable name. "记住" saves
+ * host's secret store; the agent only learns the variable name. "Remember" saves
  * it for every session in this workspace instead of this session only.
  */
 function SecretField({ name, label, answer, onChange }: {
@@ -176,26 +193,25 @@ function SecretField({ name, label, answer, onChange }: {
   return (
     <div className="question-secret">
       <span className="input-with-icon">
-        
         <input
           type={shown ? 'text' : 'password'}
-          aria-label={`${label}：${name} 的值`}
-          placeholder="粘贴或输入，内容不会显示给 Agent"
+          aria-label={`${label}: value for ${name}`}
+          placeholder="Paste or type — never shown to the agent"
           autoComplete="off"
           spellCheck={false}
           value={answer?.text ?? ''}
           onChange={event => onChange({ text: event.target.value })}
         />
-        <button type="button" className="text-button tiny" aria-label={shown ? '隐藏内容' : '显示内容'} aria-pressed={shown} onClick={() => setShown(value => !value)}>
-          {shown ? '隐藏' : '显示'}
+        <button type="button" className="text-button tiny" aria-label={shown ? 'Hide value' : 'Show value'} aria-pressed={shown} onClick={() => setShown(value => !value)}>
+          {shown ? 'Hide' : 'Show'}
         </button>
       </span>
       <div className="question-secret-foot">
         <span className="muted small">
-          {remember ? '保存到这个工作区，重启后其他会话也能用。' : '只在这个会话里使用，退出 tnega 后清除。'}
-          {' '}命令里用 <code>${name}</code> 读取。
+          {remember ? 'Saved to this workspace for other sessions too.' : 'Used in this session only and cleared when tnega exits.'}
+          {' '}Read in commands as <code>${name}</code>.
         </span>
-        <button type="button" className="button ghost small question-remember" aria-pressed={remember} aria-label="记住" onClick={() => onChange({ remember: !remember })}>记住</button>
+        <button type="button" className="button ghost small question-remember" aria-pressed={remember} aria-label="Remember" onClick={() => onChange({ remember: !remember })}>Remember</button>
       </div>
     </div>
   )

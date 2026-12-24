@@ -1,5 +1,5 @@
 import { Check, ChevronDown, ChevronRight, FileText, MoreHorizontal, PanelLeft, Plus, Search, SlidersHorizontal } from 'lucide-react'
-import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { memo, useEffect, useRef, useState, type MouseEvent } from 'react'
 import { sessionLink } from '@tnega/client/session-link'
 import { copyToClipboard, folderName, useScrollFade } from '../lib/hooks'
 import { useMediaQuery } from '../lib/panels'
@@ -13,6 +13,8 @@ import { allWork, chatAsks, sessionKind, sessionSignal, SIGNAL_WORD, threadItem,
 import { Menu, SHEET_QUERY } from './Menu'
 import { Signal } from './Signal'
 import { UpdateButton } from './UpdateButton'
+
+const MOD = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'
 
 /** The kinds of work, as the switch at the top names them (docs/design/app.md, "Sidebar"). */
 export const KINDS: ReadonlyArray<{ value: AgentType; label: string; section: string }> = [
@@ -63,32 +65,7 @@ function readOpenProjects(): Record<string, boolean> {
  * Rows are one line (a title and one signal); a second grey line appears only when the row needs
  * you. Their menus show on hover or focus. The lists of every folder come from the app.
  */
-export function Sidebar({
-  lists,
-  workspace,
-  kind,
-  onKindChange,
-  view,
-  onHome,
-  onArtifacts,
-  onNewTask,
-  onSearch,
-  onSelectSession,
-  onSelectProject,
-  onNewProject,
-  onForkSession,
-  onDeleteSession,
-  onDeleteSessions,
-  onArchiveProject,
-  onDeleteProject,
-  onRefresh,
-  onOpenSettings,
-  onCollapse,
-  updates,
-  open = true,
-  sources = [],
-  onOpenServers,
-}: {
+export interface SidebarProps {
   /** Every folder's sessions and projects (lib/work-lists.ts). */
   lists: readonly WorkspaceLists[]
   /** The workspace in use, whose lists may still be loading. */
@@ -127,7 +104,34 @@ export function Sidebar({
   sources?: readonly ServerSource[]
   /** Where to sign in to a linked server: Settings → Servers. */
   onOpenServers?: () => void
-}) {
+}
+
+export const Sidebar = memo(function Sidebar({
+  lists,
+  workspace,
+  kind,
+  onKindChange,
+  view,
+  onHome,
+  onArtifacts,
+  onNewTask,
+  onSearch,
+  onSelectSession,
+  onSelectProject,
+  onNewProject,
+  onForkSession,
+  onDeleteSession,
+  onDeleteSessions,
+  onArchiveProject,
+  onDeleteProject,
+  onRefresh,
+  onOpenSettings,
+  onCollapse,
+  updates,
+  open = true,
+  sources = [],
+  onOpenServers,
+}: SidebarProps) {
   const [openProjects, setOpenProjects] = useState(readOpenProjects)
   const workspaces = lists.map(entry => entry.path)
   const listsFor = (path: string): WorkspaceLists => lists.find(entry => entry.path === path) ?? { path, sessions: [], projects: [], loading: false }
@@ -234,10 +238,10 @@ export function Sidebar({
   return (
     <aside ref={panel} className={`sidebar${open ? '' : ' is-closed'}`} aria-label="Sidebar" aria-hidden={!open || undefined} inert={!open}>
       <div className="sidebar-top side-top">
-        <button type="button" className="icon-button" onClick={onCollapse} aria-label="Hide sidebar" title="Hide sidebar (Ctrl+B)">
+        <button type="button" className="icon-button" onClick={onCollapse} aria-label="Hide sidebar" title={`Hide sidebar (${MOD}B)`}>
           <PanelLeft size={16} strokeWidth={1.75} aria-hidden />
         </button>
-        <button type="button" className="icon-button" onClick={onSearch} aria-label="Search" title="Search (Ctrl+K)">
+        <button type="button" className="icon-button" onClick={onSearch} aria-label="Search" title={`Search (${MOD}K)`}>
           <Search size={16} strokeWidth={1.75} aria-hidden />
         </button>
       </div>
@@ -257,7 +261,7 @@ export function Sidebar({
         ))}
       </div>
 
-      <button type="button" className="side-new" onClick={onNewTask} aria-label="New task" title="New task (Ctrl+Shift+O)">
+      <button type="button" className="side-new" onClick={onNewTask} aria-label="New task" title={`New task (${MOD}Shift+O)`}>
         <Plus size={14} strokeWidth={1.75} aria-hidden />
         <span>New task</span>
       </button>
@@ -365,7 +369,7 @@ export function Sidebar({
       </div>
     </aside>
   )
-}
+})
 
 /**
  * A project as a group: its name with a chevron, then (open) its Chat and its threads on a rail.

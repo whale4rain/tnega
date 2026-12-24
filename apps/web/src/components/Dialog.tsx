@@ -89,8 +89,11 @@ export function Dialog({
     document.body.style.overflow = 'hidden'
     const onKey = (event: KeyboardEvent) => {
       if (!self || open[open.length - 1]?.panel !== self) return
-      if (event.key === 'Escape') closeRef.current()
-      else if (event.key === 'Tab') trapTab(event, self)
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        closeRef.current()
+      } else if (event.key === 'Tab') trapTab(event, self)
     }
     document.addEventListener('keydown', onKey)
     return () => {

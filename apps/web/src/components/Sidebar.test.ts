@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ProjectRecord, ProjectThreadEntry } from '../lib/project-types'
 import type { AgentType, SessionSummary } from '../lib/types'
 import type { WorkspaceLists } from '../lib/work-lists'
-import { Sidebar } from './Sidebar'
+import { Sidebar, type SidebarProps } from './Sidebar'
 
 beforeEach(() => localStorage.clear())
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
@@ -19,7 +19,7 @@ const project = (id: string, updatedAt: number, threadList: ProjectThreadEntry[]
 
 const now = Date.now()
 
-function renderSidebar(overrides: Partial<Parameters<typeof Sidebar>[0]> = {}) {
+function renderSidebar(overrides: Partial<SidebarProps> = {}) {
   const lists: WorkspaceLists[] = [
     {
       path: '/a',
@@ -36,7 +36,7 @@ function renderSidebar(overrides: Partial<Parameters<typeof Sidebar>[0]> = {}) {
     },
     { path: '/b', loading: false, sessions: [session('far', '/b', now - 500)], projects: [] },
   ]
-  const props: Parameters<typeof Sidebar>[0] = {
+  const props: SidebarProps = {
     lists,
     workspace: '/a',
     kind: 'coding',
@@ -132,4 +132,14 @@ it('hides archived projects behind a word', () => {
   expect(titles(projects)).toEqual(['Project new'])
   fireEvent.click(view.getByRole('button', { name: '1 archived' }))
   expect(titles(projects)).toEqual(['Project new', 'Project old (archived)'])
+})
+
+it('shows count 1 on a folded project group with a single active thread', () => {
+  const lists: WorkspaceLists[] = [{
+    path: '/a', loading: false, sessions: [],
+    projects: [project('solo', now, [thread('t1', 'working', now, { working: true })])],
+  }]
+  const { view } = renderSidebar({ lists })
+  const folded = view.getByRole('button', { name: 'Project solo, 1 working', expanded: false })
+  expect(folded.querySelector('.signal-working .signal-count')?.textContent).toBe('1')
 })

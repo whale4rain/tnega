@@ -35,3 +35,23 @@ it('finds tasks and threads by title, then what was said, and opens the one you 
   expect(onClose).toHaveBeenCalled()
   expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ title: 'Safari tab crash', threadId: 't', project: { id: 'p', name: 'Site' } }))
 })
+
+it('shows calm empty states and surfaces search failures', async () => {
+  const empty = render(createElement(SearchWindow, {
+    lists: [{ path: '/a', loading: false, sessions: [], projects: [] }],
+    onClose: vi.fn(), onOpen: vi.fn(), onNewTask: vi.fn(),
+  }))
+  expect(empty.getByText('No recent tasks or threads yet.')).toBeTruthy()
+  empty.unmount()
+
+  vi.spyOn(api, 'searchSessions').mockResolvedValueOnce({ hits: [] })
+  const none = render(createElement(SearchWindow, { lists, onClose: vi.fn(), onOpen: vi.fn(), onNewTask: vi.fn() }))
+  fireEvent.change(none.getByRole('combobox', { name: 'Search tasks, threads and chats' }), { target: { value: 'zzzz' } })
+  await waitFor(() => expect(none.getByText('No matching tasks, threads, or chats.')).toBeTruthy())
+  none.unmount()
+
+  vi.spyOn(api, 'searchSessions').mockRejectedValueOnce(new Error('offline'))
+  const err = render(createElement(SearchWindow, { lists, onClose: vi.fn(), onOpen: vi.fn(), onNewTask: vi.fn() }))
+  fireEvent.change(err.getByRole('combobox', { name: 'Search tasks, threads and chats' }), { target: { value: 'zzzz' } })
+  await waitFor(() => expect(err.getByText('Couldn’t search chats right now.')).toBeTruthy())
+})

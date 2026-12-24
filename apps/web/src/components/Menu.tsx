@@ -51,7 +51,7 @@ function Popover({ open, popover, side, align, className, role, label, onKeyDown
   side: 'top' | 'bottom'
   align: 'start' | 'end'
   className?: string
-  role: 'menu' | 'listbox'
+  role: 'menu' | 'listbox' | 'group'
   label: string
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void
   onClose: () => void
@@ -380,6 +380,7 @@ export function SectionChoice({
   const button = useRef<HTMLButtonElement>(null)
   useDismiss(open, root, () => setOpen(false), popover)
   const onKeyDown = useMenuKeys(open, popover, button, () => setOpen(false))
+  const hasSegments = sections.some(section => section.layout === 'segments')
   return (
     <div className="menu-root" ref={root}>
       <button
@@ -388,7 +389,7 @@ export function SectionChoice({
         className={`${plain ? 'word-choice' : 'chip'}${tone === 'danger' ? ' chip-danger' : ''}`}
         aria-label={`${label}: ${summary}`}
         title={label}
-        aria-haspopup="listbox"
+        aria-haspopup={hasSegments ? undefined : 'listbox'}
         aria-expanded={open}
         disabled={disabled}
         onClick={() => setOpen(v => !v)}
@@ -396,7 +397,7 @@ export function SectionChoice({
         <span>{summary}</span>
         <ChevronDown size={12} className="chip-caret" />
       </button>
-      <Popover open={open} popover={popover} side={side} align={align} className="menu-wide menu-scroll" role="listbox" label={label} onKeyDown={onKeyDown} onClose={() => setOpen(false)}>
+      <Popover open={open} popover={popover} side={side} align={align} className="menu-wide menu-scroll" role={hasSegments ? 'group' : 'listbox'} label={label} onKeyDown={onKeyDown} onClose={() => setOpen(false)}>
           {sections.map((section, index) => (
             <div key={section.key} className="menu-section" role="group" aria-label={section.label || undefined}>
               {index > 0 && <div className="menu-separator" role="separator" />}
@@ -416,6 +417,28 @@ export function SectionChoice({
                       }}
                     >
                       <span className="menu-item-label">{item.label}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : hasSegments ? (
+                <div role="listbox" aria-label={section.label || label}>
+                  {section.items.map(item => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      role="option"
+                      aria-selected={item.selected}
+                      className={`menu-item menu-option${item.tone === 'danger' ? ' danger' : ''}`}
+                      onClick={() => {
+                        setOpen(false)
+                        item.select()
+                      }}
+                    >
+                      <span className="menu-option-text">
+                        <span className="menu-item-label">{item.label}</span>
+                        {item.description && <span className="menu-option-desc">{item.description}</span>}
+                      </span>
+                      <ChosenMark chosen={item.selected} />
                     </button>
                   ))}
                 </div>

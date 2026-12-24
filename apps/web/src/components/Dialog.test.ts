@@ -37,3 +37,17 @@ it('closes only the top dialog on Escape', () => {
   fireEvent.keyDown(document, { key: 'Escape' })
   expect(outer).toHaveBeenCalledOnce()
 })
+
+it('stops Escape propagation so underlying window listeners do not also dismiss', () => {
+  const onClose = vi.fn()
+  const onWindowKey = vi.fn()
+  window.addEventListener('keydown', onWindowKey)
+  try {
+    render(createElement(Dialog, { title: 'Confirm', onClose, children: createElement('button', { type: 'button' }, 'OK') }))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(onWindowKey).not.toHaveBeenCalled()
+  } finally {
+    window.removeEventListener('keydown', onWindowKey)
+  }
+})
