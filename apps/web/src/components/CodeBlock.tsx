@@ -1,12 +1,16 @@
-import type { ReactNode } from 'react'
+import { memo, useMemo, type ReactNode } from 'react'
 import { useCopy } from '../lib/hooks'
 
 /**
  * A code block is one sunken shape (Umbrella conversation.md): no border and no header bar. The language
  * is a quiet label at the top right; a round copy button appears left of it on hover or keyboard focus.
  */
-export function CodeBlock({ code, language }: { code: string; language?: string | undefined }) {
+export const CodeBlock = memo(function CodeBlock({ code, language }: { code: string; language?: string | undefined }) {
   const [copied, copy] = useCopy()
+  const content = useMemo(
+    () => (language === 'javascript' || language === 'js' ? highlightJavaScript(code) : code),
+    [code, language],
+  )
   return (
     <div className="code-block">
       <div className="code-block-tools">
@@ -15,10 +19,10 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
         </button>
         <span className="code-block-lang">{language || 'text'}</span>
       </div>
-      <pre><code>{language === 'javascript' || language === 'js' ? highlightJavaScript(code) : code}</code></pre>
+      <pre><code>{content}</code></pre>
     </div>
   )
-}
+})
 
 function highlightJavaScript(code: string): ReactNode[] {
   const tokens = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|\b(const|let|var|await|async|return|throw|try|catch|finally|if|else|for|of|while|function|new|true|false|null|undefined)\b|\b(0x[\da-fA-F]+|\d+(?:\.\d+)?)\b/g

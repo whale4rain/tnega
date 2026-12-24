@@ -159,6 +159,7 @@ export function useScrollPinning(): {
   const following = useRef(true)
   const lastUserInput = useRef(Number.NEGATIVE_INFINITY)
   const [showJump, setShowJump] = useState(false)
+  const hasResizeObserver = typeof ResizeObserver !== 'undefined'
 
   const markUserInput = useCallback(() => {
     lastUserInput.current = performance.now()
@@ -199,26 +200,56 @@ export function useScrollPinning(): {
     setShowJump(!following.current)
   }, [])
 
+  // Fallback for environments without ResizeObserver (e.g. minimal jsdom).
   useEffect(() => {
+    if (hasResizeObserver) return
     const element = scroller.current
     if (!element || !following.current) return
     if (!canMoveViewport(performance.now(), lastUserInput.current)) return
     element.scrollTop = element.scrollHeight
   })
 
-  // Content also grows without a render: a code block or diagram finishing, an image loading,
-  // an off-screen turn rendering for the first time, the composer growing. Follow those too.
+  // Content grows on renders, diagrams finishing, images loading, off-screen turns rendering, or
+  // the composer growing. Coalesce all growth notifications into one animation frame so unrelated
+  // renders never force a synchronous layout read or write.
   useEffect(() => {
     const element = scroller.current
-    if (!element || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => {
+    if (!element || !hasResizeObserver) return
+    let frame = 0
+    const follow = () => {
+      frame = 0
       if (!following.current || !canMoveViewport(performance.now(), lastUserInput.current)) return
-      element.scrollTop = element.scrollHeight
+      if (element.scrollHeight - element.clientHeight - element.scrollTop > 1) {
+        element.scrollTop = element.scrollHeight
+      }
+    }
+    const schedule = () => {
+      if (frame !== 0 || !following.current) return
+      frame = requestAnimationFrame(follow)
+    }
+    const resizeObserver = new ResizeObserver(schedule)
+    resizeObserver.observe(element)
+    for (const child of element.children) resizeObserver.observe(child)
+    const mutationObserver = new MutationObserver(mutations => {
+      let changed = false
+      for (const mutation of mutations) {
+        for (const node of mutation.addedNodes) {
+          if (node instanceof Element) {
+            resizeObserver.observe(node)
+            changed = true
+          }
+        }
+        if (mutation.removedNodes.length > 0) changed = true
+      }
+      if (changed) schedule()
     })
-    observer.observe(element)
-    for (const child of element.children) observer.observe(child)
-    return () => observer.disconnect()
-  }, [])
+    mutationObserver.observe(element, { childList: true })
+    return () => {
+      if (frame !== 0) cancelAnimationFrame(frame)
+      resizeObserver.disconnect()
+      mutationObserver.disconnect()
+    }
+  }, [hasResizeObserver])
 
   const jump = useCallback(() => {
     const element = scroller.current
@@ -243,8 +274,8 @@ export function useScrollPinning(): {
 /**
  * Fade the edge of a scroll container that is scrolled away from its end, so long
  * content does not end on a hard line. `.scroll-fade` in app.css draws the mask;
- * this only tracks which edges fade. Like the follow effect above it runs after
- * every render, because any render may have changed how much there is to scroll.
+ * this only tracks which edges fade via scroll, resize, and ResizeObserver
+ * instead of forcing layout reads after every render.
  */
 export function useScrollFade(ref: React.RefObject<HTMLElement | null>, edges: ScrollEdges = 'both'): void {
   const update = useCallback(() => {
@@ -253,18 +284,48 @@ export function useScrollFade(ref: React.RefObject<HTMLElement | null>, edges: S
   }, [ref, edges])
 
   useEffect(() => {
-    update()
     const element = ref.current
     if (!element) return
-    element.addEventListener('scroll', update, { passive: true })
-    window.addEventListener('resize', update)
-    return () => {
-      element.removeEventListener('scroll', update)
-      window.removeEventListener('resize', update)
+    let frame = 0
+    const schedule = () => {
+      if (frame !== 0) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        update()
+      })
     }
-  }, [update])
-
-  useEffect(update)
+    update()
+    element.addEventListener('scroll', schedule, { passive: true })
+    window.addEventListener('resize', schedule)
+    let resizeObserver: ResizeObserver | undefined
+    let mutationObserver: MutationObserver | undefined
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(schedule)
+      resizeObserver.observe(element)
+      for (const child of element.children) resizeObserver.observe(child)
+      mutationObserver = new MutationObserver(mutations => {
+        let added = false
+        for (const mutation of mutations) {
+          for (const node of mutation.addedNodes) {
+            if (node instanceof Element) {
+              resizeObserver?.observe(node)
+              added = true
+            }
+          }
+          if (mutation.removedNodes.length > 0) added = true
+        }
+        if (added) schedule()
+      })
+      mutationObserver.observe(element, { childList: true })
+    }
+    return () => {
+      if (frame !== 0) cancelAnimationFrame(frame)
+      element.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', schedule)
+      resizeObserver?.disconnect()
+      mutationObserver?.disconnect()
+    }
+  }, [ref, update])
 }
 
 /**

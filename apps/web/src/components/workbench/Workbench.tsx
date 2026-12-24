@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, lazy, memo, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMediaQuery } from '../../lib/panels'
 import { useSwipeClose } from '../../lib/swipe'
 import { SHEET_QUERY } from '../Menu'
@@ -8,18 +8,44 @@ import { fileName } from '../../lib/office'
 import { revealInRail } from '../../lib/rail'
 import { BOARD_KEY, closeDoc, isProjectKey, isTool, openDoc, openTool, projectTabKey, select, type DocTab, type ProjectTabId, type ToolId, type WorkbenchState } from '../../lib/workbench'
 import { PreviewView } from '../preview/FilePreview'
-import { SideChatView, type SideSession } from './SideChatView'
-import { BrowserView } from './BrowserView'
-import { ChangesView } from './ChangesView'
-import { ContextView } from './ContextView'
-import { FilesView } from './FilesView'
-import { PullRequestView } from '../github/PullRequestView'
-import { ArtifactPanel } from '../artifacts/ArtifactPanel'
 import { useOverview } from '../../lib/run-overview'
-import { MemoryView } from '../memory/MemoryView'
 import { OverviewView } from './OverviewView'
-import { SubagentView } from './SubagentView'
-import { TerminalView } from './TerminalView'
+import type { SideSession } from './SideChatView'
+
+const loadSideChatView = () => import('./SideChatView')
+const loadBrowserView = () => import('./BrowserView')
+const loadChangesView = () => import('./ChangesView')
+const loadContextView = () => import('./ContextView')
+const loadFilesView = () => import('./FilesView')
+const loadPullRequestView = () => import('../github/PullRequestView')
+const loadArtifactPanel = () => import('../artifacts/ArtifactPanel')
+const loadMemoryView = () => import('../memory/MemoryView')
+const loadSubagentView = () => import('./SubagentView')
+const loadTerminalView = () => import('./TerminalView')
+
+const SideChatView = lazy(() => loadSideChatView().then(m => ({ default: m.SideChatView })))
+const BrowserView = lazy(() => loadBrowserView().then(m => ({ default: m.BrowserView })))
+const ChangesView = lazy(() => loadChangesView().then(m => ({ default: m.ChangesView })))
+const ContextView = lazy(() => loadContextView().then(m => ({ default: m.ContextView })))
+const FilesView = lazy(() => loadFilesView().then(m => ({ default: m.FilesView })))
+const PullRequestView = lazy(() => loadPullRequestView().then(m => ({ default: m.PullRequestView })))
+const ArtifactPanel = lazy(() => loadArtifactPanel().then(m => ({ default: m.ArtifactPanel })))
+const MemoryView = lazy(() => loadMemoryView().then(m => ({ default: m.MemoryView })))
+const SubagentView = lazy(() => loadSubagentView().then(m => ({ default: m.SubagentView })))
+const TerminalView = lazy(() => loadTerminalView().then(m => ({ default: m.TerminalView })))
+
+const PREFETCH_TOOL: Partial<Record<ToolId, () => Promise<unknown>>> = {
+  files: loadFilesView,
+  changes: loadChangesView,
+  pull: loadPullRequestView,
+  terminal: loadTerminalView,
+  browser: loadBrowserView,
+  memory: loadMemoryView,
+  context: loadContextView,
+}
+
+const MOD = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'
+const PANEL_LOADING = <div className="panel-loading" aria-busy="true" />
 
 const PROJECT_META: Record<ProjectTabId, { label: string; hint: string }> = {
   board: { label: 'Overview', hint: 'Every thread at a glance' },
@@ -43,7 +69,7 @@ const TOOL_META: Record<ToolId, { label: string; hint: string }> = {
   files: { label: 'Files', hint: 'Browse and edit workspace files' },
   changes: { label: 'Changes', hint: 'What changed since the last commit' },
   pull: { label: 'Pull request', hint: 'This task’s pull request: checks, review and merge' },
-  terminal: { label: 'Terminal', hint: 'Your shell in this workspace (Ctrl+`)' },
+  terminal: { label: 'Terminal', hint: `Your shell in this workspace (${MOD}\`)` },
   browser: { label: 'Browser', hint: 'The agent’s browser' },
   memory: { label: 'Memory', hint: 'What tnega remembers here and about you' },
   context: { label: 'Context', hint: 'What this session’s context is made of' },
@@ -60,7 +86,7 @@ const TOOL_META: Record<ToolId, { label: string; hint: string }> = {
  * of reloading. The browser unmounts when hidden or folded, which also takes the
  * desktop app's native page view off screen.
  */
-export function Workbench({
+export const Workbench = memo(function Workbench({
   open = true,
   workspace,
   state,
@@ -68,6 +94,7 @@ export function Workbench({
   onClose,
   width,
   onResize,
+  onResizePreview,
   browser,
   onChangeCount,
   project,
@@ -84,6 +111,8 @@ export function Workbench({
   onClose: () => void
   width: number | undefined
   onResize: (width: number) => void
+  /** Live drag width preview, written straight to CSS without re-rendering React state. */
+  onResizePreview?: ((width: number) => void) | undefined
   browser: boolean
   /** Kept for callers; panel tabs show no counts (docs/design/app.md, "Side panel"). */
   changeCount?: number | undefined
@@ -121,7 +150,9 @@ export function Workbench({
   // no tab of its own: the meter at the foot of Overview opens it.
   const tools = (['overview', 'changes', 'pull', 'files', 'terminal', 'browser', 'memory'] as const).filter(tool => (tool !== 'browser' || browser) && (tool !== 'overview' || !project) && (tool !== 'terminal' || terminal) && (tool !== 'pull' || pullUrl !== undefined))
   const keep = (tool: ToolId, view: ReactNode) => (visited.has(tool) || active === tool) && (
-    <div className="wb-pane" hidden={active !== tool} key={tool}>{view}</div>
+    <div className="wb-pane" hidden={active !== tool} key={tool}>
+      <Suspense fallback={PANEL_LOADING}>{view}</Suspense>
+    </div>
   )
   const doc = state.docs.find(item => item.key === active)
   // The rail scrolls without a scrollbar, so bring the selected tab into view. Only the rail scrolls:
@@ -140,7 +171,7 @@ export function Workbench({
   useSwipeClose(panel, { direction: 'down', zone: 64, enabled: open && sheet, onClose })
   return (
     <aside ref={panel} className={`workbench${open ? '' : ' is-closed'}`} aria-label="Workbench" aria-hidden={!open || undefined} inert={!open}>
-      <ResizeHandle onResize={onResize} />
+      <ResizeHandle onResize={onResize} onResizePreview={onResizePreview} />
       {/* Desktop only (CSS): the title-bar row beside the native window controls. The view on the left
           portals its header actions here, so they sit next to – ☐ ✕ and the tabs get the row below.
           The actions are pinned to the window, not the panel, so they stay put while it slides. */}
@@ -169,12 +200,14 @@ export function Workbench({
         {project && <span className="wb-rail-divider" aria-hidden />}
         {tools.map(tool => {
           const meta = TOOL_META[tool]
+          const prefetch = PREFETCH_TOOL[tool]
           return (
             <Fragment key={tool}>
               <ToolTab
                 label={meta.label}
                 hint={meta.hint}
                 active={active === tool || (tool === 'overview' && active === 'context')}
+                onPrefetch={prefetch ? () => { void prefetch() } : undefined}
                 onSelect={() => onChange(current => select(current, tool))}
               />
               {tool === 'changes' && libraryDocs.map(item => <DocTabButton key={item.key} doc={item} active={active === item.key} onSelect={() => onChange(current => select(current, item.key))} onClose={() => onChange(current => closeDoc(current, item.key, 'changes'))} />)}
@@ -185,7 +218,7 @@ export function Workbench({
         {otherDocs.map(item => <DocTabButton key={item.key} doc={item} active={active === item.key} onSelect={() => onChange(current => select(current, item.key))} onClose={() => onChange(current => closeDoc(current, item.key))} />)}
         <span className="wb-rail-fill" />
       </div>
-        <button type="button" className="icon-button small" aria-label="Close workbench" title="Close (Ctrl+J)" onClick={onClose}>
+        <button type="button" className="icon-button small" aria-label="Close workbench" title={`Close (${MOD}J)`} onClick={onClose}>
           <X size={14} />
         </button>
       </div>
@@ -207,45 +240,54 @@ export function Workbench({
         {keep('changes', <ChangesView workspace={workspace} visible={open && active === 'changes'} focus={state.focus} onCount={onChangeCount} onOpenInFiles={path => onChange(current => openTool(current, 'files', path))} onPreview={path => onChange(current => openDoc(current, { kind: 'preview', path }))} />)}
         {terminal && keep('terminal', <TerminalView workspace={workspace} visible={open && active === 'terminal'} />)}
         {keep('memory', <MemoryView workspace={workspace} visible={open && active === 'memory'} />)}
-        {open && active === 'browser' && browser && <div className="wb-pane"><BrowserView width={width} /></div>}
+        {open && active === 'browser' && browser && (
+          <div className="wb-pane"><Suspense fallback={PANEL_LOADING}><BrowserView width={width} /></Suspense></div>
+        )}
         {active === 'context' && !project && (
           <div className="wb-pane">
             <button type="button" className="text-button wb-back" onClick={() => onChange(current => select(current, 'overview'))}>Back to Overview</button>
-            <ContextView workspace={workspace} sessionId={sessionId} visible={open} />
+            <Suspense fallback={PANEL_LOADING}><ContextView workspace={workspace} sessionId={sessionId} visible={open} /></Suspense>
           </div>
         )}
         {/* Mounted while its tab exists, so the chat survives switching tabs; closing the tab ends it. */}
         {sideChat?.kind === 'sidechat' && (
           <div className="wb-pane" hidden={active !== sideChat.key}>
-            <SideChatView workspace={workspace} ask={sideChat.ask} current={session} visible={open && active === sideChat.key} />
+            <Suspense fallback={PANEL_LOADING}>
+              <SideChatView workspace={workspace} ask={sideChat.ask} current={session} visible={open && active === sideChat.key} />
+            </Suspense>
           </div>
         )}
         {libraryDocs.map(item => item.kind === 'library' && (
           <div className="wb-pane" key={item.key} hidden={active !== item.key}>
-            <ArtifactPanel workspace={workspace} id={item.id} visible={open && active === item.key} {...(onOpenArtifactFull ? { onOpenFull: () => onOpenArtifactFull(item.id) } : {})} />
+            <Suspense fallback={PANEL_LOADING}>
+              <ArtifactPanel workspace={workspace} id={item.id} visible={open && active === item.key} {...(onOpenArtifactFull ? { onOpenFull: () => onOpenArtifactFull(item.id) } : {})} />
+            </Suspense>
           </div>
         ))}
         {doc?.kind === 'preview' && <div className="wb-pane" key={doc.key}><PreviewView workspace={workspace} path={doc.path} /></div>}
         {doc?.kind === 'subagent' && (
           <div className="wb-pane" key={doc.key}>
-            <SubagentView workspace={workspace} id={doc.id} label={doc.label} onOpenSubagent={(id, label) => onChange(current => openDoc(current, { kind: 'subagent', id, label }))} />
+            <Suspense fallback={PANEL_LOADING}>
+              <SubagentView workspace={workspace} id={doc.id} label={doc.label} onOpenSubagent={(id, label) => onChange(current => openDoc(current, { kind: 'subagent', id, label }))} />
+            </Suspense>
           </div>
         )}
       </div>
       </div>
     </aside>
   )
-}
+})
 
 /**
  * A panel tab is its word, underlined while open (docs/design/app.md, "Side panel"): no icon, no
  * pill and no count, so tabs never look like buttons. Something waiting on you adds a rust dot.
  */
-function ToolTab({ label, hint, active, attention, onSelect }: {
+function ToolTab({ label, hint, active, attention, onPrefetch, onSelect }: {
   label: string
   hint: string
   active: boolean
   attention?: boolean | undefined
+  onPrefetch?: (() => void) | undefined
   onSelect: () => void
 }) {
   return (
@@ -256,6 +298,8 @@ function ToolTab({ label, hint, active, attention, onSelect }: {
       aria-selected={active}
       className={`wb-tab${active ? ' active' : ''}${attention ? ' needs-you' : ''}`}
       title={attention ? `${hint}: something waits on you` : hint}
+      onPointerEnter={onPrefetch}
+      onFocus={onPrefetch}
       onClick={onSelect}
     >
       <span className="wb-tab-label">{label}</span>
@@ -279,8 +323,15 @@ function DocTabButton({ doc, active, onSelect, onClose }: { doc: DocTab; active:
   )
 }
 
-function ResizeHandle({ onResize }: { onResize: (width: number) => void }) {
+function ResizeHandle({ onResize, onResizePreview }: { onResize: (width: number) => void; onResizePreview?: ((width: number) => void) | undefined }) {
   const [dragging, setDragging] = useState(false)
+  const pendingWidth = useRef<number | undefined>(undefined)
+  const commit = () => {
+    setDragging(false)
+    const width = pendingWidth.current
+    pendingWidth.current = undefined
+    if (width !== undefined) onResize(width)
+  }
   return (
     <div
       className={`wb-resize${dragging ? ' is-dragging' : ''}`}
@@ -296,15 +347,18 @@ function ResizeHandle({ onResize }: { onResize: (width: number) => void }) {
         if (!dragging) return
         const max = window.innerWidth * WORKBENCH_MAX_SHARE
         // Below 640 px half the window is narrower than the minimum; the minimum wins there.
-        onResize(Math.round(Math.max(WORKBENCH_MIN_WIDTH, Math.min(max, window.innerWidth - event.clientX))))
+        const next = Math.round(Math.max(WORKBENCH_MIN_WIDTH, Math.min(max, window.innerWidth - event.clientX)))
+        pendingWidth.current = next
+        if (onResizePreview) onResizePreview(next)
+        else onResize(next)
       }}
       onPointerUp={event => {
         event.currentTarget.releasePointerCapture(event.pointerId)
-        setDragging(false)
+        commit()
       }}
       // The window can lose the pointer mid-drag (focus change, a native dialog): never leave the line stuck on.
-      onLostPointerCapture={() => setDragging(false)}
-      onPointerCancel={() => setDragging(false)}
+      onLostPointerCapture={commit}
+      onPointerCancel={commit}
     />
   )
 }

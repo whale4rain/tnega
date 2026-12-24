@@ -1,32 +1,58 @@
 import { Check, ChevronDown, ChevronRight, X } from 'lucide-react'
-import { memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useCopy } from '../lib/hooks'
 import type { ProcessView } from '../lib/process-view'
 import type { Block, Entry, SubagentView, ToolView } from '../lib/timeline'
 import { formatDuration, formatTokens, presentLive, presentOutcome, presentRun, stringify } from '../lib/timeline'
 import { officeFiles } from '../lib/office'
-import { settleMarkdown, useSmoothText } from '../lib/streaming'
+import { settleMarkdown, splitSettledMarkdown, useSmoothText } from '../lib/streaming'
 import { codeModeOutput, needsAttention, presentTool, readableOutput, summarizeSteps } from '../lib/tools'
 import { ImageStrip } from './ImageStrip'
 import { splitPickedContext } from '../lib/browser-live'
 import { fileName, splitAttachedFiles } from '../lib/attached-files'
 import { LinkContext } from '../lib/links'
-import { CodeBlock, Markdown } from './Markdown'
+import { CodeBlock, Markdown, StreamingMarkdown } from './Markdown'
 import { OfficeFiles } from './OfficeFiles'
 import { ReplyOutputs } from './ReplyOutputs'
 import { isReplyTool, parseAction, replyItems, type A2uiAction } from '../lib/reply'
 import { useFileMenu } from './FileMenu'
 
-/** The time now, every second while `active`: for the clocks of a live turn and its steps. */
+const clockListeners = new Set<() => void>()
+let clockTimer: ReturnType<typeof setInterval> | undefined
+let clockNow = Date.now()
+const noopUnsubscribe = () => {}
+const subscribeIdle = () => noopUnsubscribe
+const readStatic = () => 0
+
+function subscribeClock(listener: () => void): () => void {
+  if (clockListeners.size === 0) {
+    clockNow = Date.now()
+    clockTimer = setInterval(() => {
+      clockNow = Date.now()
+      for (const notify of clockListeners) notify()
+    }, 1000)
+  }
+  clockListeners.add(listener)
+  return () => {
+    clockListeners.delete(listener)
+    if (clockListeners.size === 0 && clockTimer !== undefined) {
+      clearInterval(clockTimer)
+      clockTimer = undefined
+    }
+  }
+}
+
+function readClock(): number {
+  return clockNow
+}
+
+/** One shared 1s clock for every live turn and running step currently on screen. */
 function useNow(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!active) return
-    setNow(Date.now())
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [active])
-  return now
+  return useSyncExternalStore(
+    active ? subscribeClock : subscribeIdle,
+    active ? readClock : readStatic,
+    readStatic,
+  )
 }
 
 /** "9s", "2m 05s", "4m", "1h 10m": how long a turn or a step took, as the boards write it. */
@@ -374,14 +400,17 @@ const AgentTurn = memo(function AgentTurn({
   answer?: string | undefined
 }) {
   // Sent files and forms are part of the answer, not steps: they show under it.
-  const replies = replyItems(entry.blocks)
-  const shown = replies.length ? { ...entry, blocks: entry.blocks.filter(block => !(block.kind === 'tool' && isReplyTool(block.tool))) } : entry
-  const presentation = present(shown, live, outcomeFirst, processView)
-  const segments = segment(presentation.visible)
+  const replies = useMemo(() => replyItems(entry.blocks), [entry.blocks])
+  const shown = useMemo(
+    () => (replies.length ? { ...entry, blocks: entry.blocks.filter(block => !(block.kind === 'tool' && isReplyTool(block.tool))) } : entry),
+    [entry, replies.length],
+  )
+  const presentation = useMemo(() => present(shown, live, outcomeFirst, processView), [shown, live, outcomeFirst, processView])
+  const segments = useMemo(() => segment(presentation.visible), [presentation.visible])
   const [processOpen, setProcessOpen] = useState(false)
   const [stepsShut, setStepsShut] = useState(false)
   const [copied, copy] = useCopy()
-  const text = entry.blocks.filter(b => b.kind === 'text').map(b => b.text).join('\n\n')
+  const text = useMemo(() => entry.blocks.filter(b => b.kind === 'text').map(b => b.text).join('\n\n'), [entry.blocks])
   const last = entry.blocks.at(-1)
   // A running step or reply text already shows activity; otherwise say the model is working. Text
   // that just finished counts too: a "Working" line flashing under the answer in the moment before the
@@ -391,7 +420,7 @@ const AgentTurn = memo(function AgentTurn({
     && !(last?.kind === 'tool' && last.tool.status === 'running')
     && !(last?.kind === 'subagent' && (last.agent.status === 'running' || last.agent.status === 'starting'))
   // Produced files stay visible even when the tools that wrote them fold into the process.
-  const files = live ? [] : officeFiles(entry.blocks)
+  const files = useMemo(() => (live ? [] : officeFiles(entry.blocks)), [live, entry.blocks])
 
   const renderSegment = (seg: Segment) => {
     switch (seg.kind) {
@@ -600,9 +629,11 @@ function Thought({ text, streaming, durationMs }: { text: string; streaming: boo
  */
 function StreamingText({ text }: { text: string }) {
   const shown = useSmoothText(text, true)
+  const { settled, active } = useMemo(() => splitSettledMarkdown(shown), [shown])
+  const activeSettled = useMemo(() => settleMarkdown(active), [active])
   return (
     <div className="streaming">
-      <Markdown text={settleMarkdown(shown)} />
+      <StreamingMarkdown settled={settled} active={activeSettled} />
     </div>
   )
 }

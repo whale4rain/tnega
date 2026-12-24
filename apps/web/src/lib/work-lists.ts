@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api'
 import { projectApi } from './project-api'
 import type { ProjectRecord } from './project-types'
@@ -86,8 +86,8 @@ export function useWorkLists({
     }
   }, [])
 
-  const lists = workspaces.map(path => path === workspace && live
+  const lists = useMemo(() => workspaces.map(path => path === workspace && live
     ? { path, sessions, projects, loading: false }
-    : { path, ...(others[path] ?? { sessions: [], projects: [], loading: path === workspace }) })
+    : { path, ...(others[path] ?? { sessions: [], projects: [], loading: path === workspace }) }), [workspaces, workspace, live, sessions, projects, others])
   return { lists, refresh }
 }

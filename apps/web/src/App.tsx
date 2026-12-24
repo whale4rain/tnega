@@ -1,18 +1,14 @@
 import { PullRequestList } from './components/github/PullRequestList'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Conversation } from './components/Conversation'
 import type { RunSettings } from './components/Composer'
-import { NewProjectDialog } from './components/project/NewProjectDialog'
-import { ProjectView } from './components/project/ProjectView'
 import { FolderPicker, HomeLists } from './components/Home'
-import { SearchWindow } from './components/SearchWindow'
-import { SettingsDialog, type SettingsSection } from './components/SettingsDialog'
 import { Sidebar, type PickedSession, type SidebarView } from './components/Sidebar'
 import { useWorkLists } from './lib/work-lists'
 import { allWork, sessionKind, type WorkItem } from './lib/work-items'
-import { ArtifactFull, changeContext, type ChangeRequest } from './components/artifacts/ArtifactFull'
-import { ArtifactsPage } from './components/artifacts/ArtifactsPage'
-import { Workbench, WORKBENCH_MIN_WIDTH, type WorkbenchProject } from './components/workbench/Workbench'
+import type { SettingsSection } from './components/SettingsDialog'
+import type { ChangeRequest } from './components/artifacts/ArtifactFull'
+import type { WorkbenchProject } from './components/workbench/Workbench'
 import { enterProject, openDoc, openSideChat, openTool, persisted, restore, toggle, type WorkbenchState } from './lib/workbench'
 import { useChangeCount } from './lib/hooks'
 import { desktopBrowser } from './lib/desktop-browser'
@@ -20,7 +16,6 @@ import { browserAvailable, insertIntoComposer, navigateBrowser } from './lib/bro
 import { fileOpenKind, fileUrl } from './lib/file-open'
 import { FileActionsContext, type FileActions } from './components/FileMenu'
 import { SHEET_QUERY } from './components/Menu'
-import { WorkspaceDialog } from './components/WorkspaceDialog'
 import { api, serverApi } from './lib/api'
 import { HostContext, useHost, type Host } from './lib/host'
 import { isRemoteWorkspace, loadServerHost, loadSources, parseWorkspace, sourceOf, type ServerSource } from './lib/servers'
@@ -36,6 +31,23 @@ import { projectApi } from './lib/project-api'
 import type { ProjectRecord } from './lib/project-types'
 import type { AgentType, ApprovalMode, ConfigSnapshot, Permission, SessionSummary } from './lib/types'
 import { confirmDialog, noticeDialog } from './lib/dialogs'
+
+const NewProjectDialog = lazy(() => import('./components/project/NewProjectDialog').then(m => ({ default: m.NewProjectDialog })))
+const ProjectView = lazy(() => import('./components/project/ProjectView').then(m => ({ default: m.ProjectView })))
+const SearchWindow = lazy(() => import('./components/SearchWindow').then(m => ({ default: m.SearchWindow })))
+const SettingsDialog = lazy(() => import('./components/SettingsDialog').then(m => ({ default: m.SettingsDialog })))
+const ArtifactFull = lazy(() => import('./components/artifacts/ArtifactFull').then(m => ({ default: m.ArtifactFull })))
+const ArtifactsPage = lazy(() => import('./components/artifacts/ArtifactsPage').then(m => ({ default: m.ArtifactsPage })))
+const Workbench = lazy(() => import('./components/workbench/Workbench').then(m => ({ default: m.Workbench })))
+const WorkspaceDialog = lazy(() => import('./components/WorkspaceDialog').then(m => ({ default: m.WorkspaceDialog })))
+
+/** Keep aligned with WORKBENCH_MIN_WIDTH in Workbench.tsx without statically importing that chunk. */
+const WORKBENCH_MIN_WIDTH = 320
+const LAZY_FALLBACK = <div className="lazy-fallback" aria-busy="true" />
+
+function formatChangeContext(request: Omit<ChangeRequest, 'text' | 'sessionId'>): string {
+  return `About the artifact “${request.title}” (artifact_id ${request.artifactId}, now v${request.version}). Publish the change as its next version with publish_artifact.`
+}
 
 type Mode = 'sessions' | 'projects'
 
@@ -135,7 +147,26 @@ export function App() {
   useEffect(() => {
     if (workbenchWidth) appRoot.current?.style.setProperty('--workbench-width', `${workbenchWidth}px`)
   }, [workbenchWidth, framed])
+  const resizeDraft = useRef<number | undefined>(undefined)
+  const resizeFrame = useRef<number | undefined>(undefined)
+  useEffect(() => () => {
+    if (resizeFrame.current !== undefined) cancelAnimationFrame(resizeFrame.current)
+  }, [])
+  const previewWorkbenchWidth = useCallback((width: number) => {
+    resizeDraft.current = width
+    if (resizeFrame.current !== undefined) return
+    resizeFrame.current = requestAnimationFrame(() => {
+      resizeFrame.current = undefined
+      if (resizeDraft.current !== undefined) appRoot.current?.style.setProperty('--workbench-width', `${resizeDraft.current}px`)
+    })
+  }, [])
   const resizeWorkbench = useCallback((width: number) => {
+    if (resizeFrame.current !== undefined) {
+      cancelAnimationFrame(resizeFrame.current)
+      resizeFrame.current = undefined
+    }
+    resizeDraft.current = undefined
+    appRoot.current?.style.setProperty('--workbench-width', `${width}px`)
     setWorkbenchWidth(width)
     localStorage.setItem('tnega.workbenchWidth', String(width))
   }, [])
@@ -196,8 +227,8 @@ export function App() {
   const [approvalPreference, setApprovalMode] = useStoredState<ApprovalMode | 'default'>('tnega.approvalMode', 'default', ['manual', 'auto', 'default'])
   const approvalMode = approvalPreference === 'default' ? config?.config.approvalReview?.defaultMode ?? 'manual' : approvalPreference
   const [draftExtras, setDraftExtras] = useState<Pick<RunSettings, 'model' | 'reasoningEffort'>>({ reasoningEffort: 'default' })
-  const draftSettings: RunSettings = { agentType, permission, approvalMode, ...draftExtras }
-  const updateDraft = (patch: Partial<RunSettings>) => {
+  const draftSettings = useMemo<RunSettings>(() => ({ agentType, permission, approvalMode, ...draftExtras }), [agentType, permission, approvalMode, draftExtras])
+  const updateDraft = useCallback((patch: Partial<RunSettings>) => {
     if (patch.agentType) setAgentType(patch.agentType)
     if (patch.permission) setPermission(patch.permission)
     if (patch.approvalMode) setApprovalMode(patch.approvalMode)
@@ -205,7 +236,7 @@ export function App() {
     if (patch.reasoningEffort) extras.reasoningEffort = patch.reasoningEffort
     if ('model' in patch) extras.model = patch.model
     if (Object.keys(extras).length) setDraftExtras(current => ({ ...current, ...extras }))
-  }
+  }, [setAgentType, setPermission, setApprovalMode])
 
   // --- bootstrapping -------------------------------------------------------
 
@@ -463,13 +494,13 @@ export function App() {
 
   // --- actions ---------------------------------------------------------------
 
-  const chooseWorkspace = (path: string) => {
+  const chooseWorkspace = useCallback((path: string) => {
     if (path === workspace) return
     setWorkspace(path)
     select(undefined)
-  }
+  }, [workspace, setWorkspace, select])
 
-  const removeWorkspace = async (path: string) => {
+  const removeWorkspace = useCallback(async (path: string) => {
     try {
       const result = await api.removeWorkspace(path)
       setWorkspaces(result.workspaces)
@@ -480,7 +511,7 @@ export function App() {
     } catch (reason) {
       void noticeDialog('Something went wrong', errorText(reason))
     }
-  }
+  }, [workspace, defaultWorkspace, setWorkspace, select])
 
   /** Sidebar items can live in any workspace; acting on one makes it current. */
   const enterWorkspace = (path: string) => {
@@ -495,18 +526,18 @@ export function App() {
     setHash('#artifacts')
     if (window.innerWidth <= 860) setSidebarOpen(false)
   }
-  const openArtifactFull = (id: string, from?: 'all') => {
+  const openArtifactFull = useCallback((id: string, from?: 'all') => {
     setMode('sessions')
     setArtifactRoute({ kind: 'one', id, ...(from ? { from } : {}) })
     setHash(`#artifacts/${id}`)
     // It fills the main area, so the side panel folds away to give it the room.
     setWorkbench(current => ({ ...current, open: false }))
-  }
+  }, [setMode, setWorkbench])
   /** In the chat an artifact opens as a side-panel tab; on a phone it fills the screen. */
-  const openArtifact = (id: string, label: string) => {
+  const openArtifact = useCallback((id: string, label: string) => {
     if (startsFolded()) openArtifactFull(id)
     else setWorkbench(current => openDoc(current, { kind: 'library', id, label }))
-  }
+  }, [openArtifactFull, setWorkbench])
   const closeArtifact = () => {
     if (artifactRoute?.kind === 'one' && artifactRoute.from === 'all') openArtifacts()
     else select(selectedId)
@@ -514,7 +545,7 @@ export function App() {
   /** "Ask for a change": back to the task that made it, with the request in its composer. */
   const askForChange = (request: ChangeRequest) => {
     select(request.sessionId && sessions.some(session => session.id === request.sessionId) ? request.sessionId : selectedId)
-    const context = { label: `About ${request.title}`, text: changeContext(request) }
+    const context = { label: `About ${request.title}`, text: formatChangeContext(request) }
     // The task's composer mounts with this render; the words go in once it is there.
     setTimeout(() => insertIntoComposer({ ...(request.text ? { text: request.text } : {}), context }), 0)
   }
@@ -606,6 +637,56 @@ export function App() {
     }
   }
 
+  const handleSessionCreated = useCallback((session: SessionSummary) => {
+    setSessions(list => [session, ...list.filter(s => s.id !== session.id)])
+    select(session.id)
+  }, [select])
+  const handleSessionDeleted = useCallback((id: string) => {
+    setSessions(list => list.filter(s => s.id !== id))
+    select(undefined)
+  }, [select])
+  const handleOpenSettings = useCallback(() => setDialog('settings'), [])
+  const handleOpenSubagent = useCallback((id: string, label: string) => setWorkbench(current => openDoc(current, { kind: 'subagent', id, label })), [setWorkbench])
+  const handleOpenFile = useCallback((path: string) => setWorkbench(current => openDoc(current, { kind: 'preview', path })), [setWorkbench])
+  const handleOpenChange = useCallback((path: string) => setWorkbench(current => openTool(current, 'changes', path)), [setWorkbench])
+  const handleOpenPullRequest = useCallback(() => setWorkbench(current => openTool(current, 'pull')), [setWorkbench])
+  const handleToggleWorkbench = useCallback(() => setWorkbench(toggle), [setWorkbench])
+  const handleTemporaryChat = useCallback(() => setWorkbench(current => openSideChat(current)), [setWorkbench])
+  const handleAside = useCallback((question: string, session?: { id: string; title: string }) => {
+    setWorkbench(current => openSideChat(current, { question, ...(session ? { session } : {}) }))
+  }, [setWorkbench])
+  const handleToggleSidebar = useCallback(() => setSidebarOpen(open => !open), [])
+  const handleAddWorkspace = useCallback(() => setDialog('workspace'), [])
+  const handleRemoveWorkspace = useCallback((path: string) => { void removeWorkspace(path) }, [removeWorkspace])
+  const handleOpenArtifactFull = useCallback((id: string) => openArtifactFull(id), [openArtifactFull])
+  const workbenchProject = useMemo<WorkbenchProject | undefined>(
+    () => (activeProject ? { tabs: projectTabs, slot: setProjectSlot } : undefined),
+    [activeProject, projectTabs],
+  )
+  const homeNode = useMemo(() => (
+    <>
+      <div className="home-where">
+        <FolderPicker
+          workspace={workspace}
+          workspaces={workspaces ?? NO_WORKSPACES}
+          defaultWorkspace={defaultWorkspace}
+          sources={sources}
+          onChoose={chooseWorkspace}
+          onAdd={handleAddWorkspace}
+          onRemove={handleRemoveWorkspace}
+        />
+      </div>
+      <PullRequestList workspace={workspace} />
+      <HomeLists items={workItems} onOpen={openItem} />
+    </>
+  ), [workspace, workspaces, defaultWorkspace, sources, chooseWorkspace, handleAddWorkspace, handleRemoveWorkspace, workItems, openItem])
+  const workspaceLabel = useMemo(() => {
+    if (workspace === defaultWorkspace) return ''
+    const base = folderName(parseWorkspace(workspace).path)
+    const src = sourceOf(sources, workspace)
+    return src ? `${base} · ${src.server.label}` : base
+  }, [workspace, defaultWorkspace, sources])
+
   // --- render -----------------------------------------------------------------
 
   if (fatal && !workspaces) {
@@ -624,7 +705,7 @@ export function App() {
 
   if (!workspaces) {
     return (
-      <div className="splash">
+      <div className="splash" role="status" aria-label="Loading">
         <span className="brand-mark large pulse" aria-hidden />
       </div>
     )
@@ -667,112 +748,90 @@ export function App() {
       <HostContext.Provider value={viewHost}>
       {workspace && inProject && (projectRoute.id
         ? (
-          <ProjectView
-            key={projectRoute.id}
-            workspace={workspace}
-            projectId={projectRoute.id}
-            threadId={projectRoute.threadId}
-            config={viewConfig}
-            onConfigChanged={setViewConfig}
-            onOpenThread={threadId => openProject(projectRoute.id, threadId)}
-            onDeleted={() => {
-              setProjects(list => list.filter(p => p.id !== projectRoute.id))
-              select(undefined)
-            }}
-            onChanged={refreshProjects}
-            sidebarOpen={sidebarOpen}
-            onToggleSidebar={() => setSidebarOpen(open => !open)}
-            workbench={workbench}
-            onWorkbench={setWorkbench}
-            panelSlot={projectSlot}
-            onPanelTabs={setProjectTabs}
-            titleSlot={titleSlot}
-          />
+          <Suspense fallback={LAZY_FALLBACK}>
+            <ProjectView
+              key={projectRoute.id}
+              workspace={workspace}
+              projectId={projectRoute.id}
+              threadId={projectRoute.threadId}
+              config={viewConfig}
+              onConfigChanged={setViewConfig}
+              onOpenThread={threadId => openProject(projectRoute.id, threadId)}
+              onDeleted={() => {
+                setProjects(list => list.filter(p => p.id !== projectRoute.id))
+                select(undefined)
+              }}
+              onChanged={refreshProjects}
+              sidebarOpen={sidebarOpen}
+              onToggleSidebar={handleToggleSidebar}
+              workbench={workbench}
+              onWorkbench={setWorkbench}
+              panelSlot={projectSlot}
+              onPanelTabs={setProjectTabs}
+              titleSlot={titleSlot}
+            />
+          </Suspense>
         )
         : null)}
 
       {inProject && workspace ? null : workspace && artifactRoute?.kind === 'all'
         ? (
-          <ArtifactsPage
-            workspaces={workspaces ?? NO_WORKSPACES}
-            folderName={path => folderName(parseWorkspace(path).path)}
-            taskTitle={(path, id) => (path === workspace ? sessionTitle(id) : undefined)}
-            sidebarOpen={sidebarOpen}
-            onToggleSidebar={() => setSidebarOpen(open => !open)}
-            onOpen={(path, id) => { enterWorkspace(path); openArtifactFull(id, 'all') }}
-          />
+          <Suspense fallback={LAZY_FALLBACK}>
+            <ArtifactsPage
+              workspaces={workspaces ?? NO_WORKSPACES}
+              folderName={path => folderName(parseWorkspace(path).path)}
+              taskTitle={(path, id) => (path === workspace ? sessionTitle(id) : undefined)}
+              sidebarOpen={sidebarOpen}
+              onToggleSidebar={handleToggleSidebar}
+              onOpen={(path, id) => { enterWorkspace(path); openArtifactFull(id, 'all') }}
+            />
+          </Suspense>
         )
         : workspace && artifactRoute?.kind === 'one'
         ? (
-          <ArtifactFull
-            key={`${workspace}\n${artifactRoute.id}`}
-            workspace={workspace}
-            id={artifactRoute.id}
-            taskTitle={sessionTitle}
-            sidebarOpen={sidebarOpen}
-            onToggleSidebar={() => setSidebarOpen(open => !open)}
-            onBack={closeArtifact}
-            onOpenTask={id => select(id)}
-            onAsk={askForChange}
-          />
+          <Suspense fallback={LAZY_FALLBACK}>
+            <ArtifactFull
+              key={`${workspace}\n${artifactRoute.id}`}
+              workspace={workspace}
+              id={artifactRoute.id}
+              taskTitle={sessionTitle}
+              sidebarOpen={sidebarOpen}
+              onToggleSidebar={handleToggleSidebar}
+              onBack={closeArtifact}
+              onOpenTask={id => select(id)}
+              onAsk={askForChange}
+            />
+          </Suspense>
         )
         : workspace
         ? (
           <Conversation
             onConfigSaved={setViewConfig}
             workspace={workspace}
-            workspaceLabel={workspace === defaultWorkspace
-              ? ''
-              : (() => {
-                  const base = folderName(parseWorkspace(workspace).path)
-                  const source = sourceOf(sources, workspace)
-                  return source ? `${base} · ${source.server.label}` : base
-                })()}
+            workspaceLabel={workspaceLabel}
             sessionId={selectedId}
             config={viewConfig}
             draftSettings={draftSettings}
             onDraftSettingsChange={updateDraft}
-            onSessionCreated={session => {
-              setSessions(list => [session, ...list.filter(s => s.id !== session.id)])
-              select(session.id)
-            }}
+            onSessionCreated={handleSessionCreated}
             onSessionsChanged={refreshSessions}
-            onSessionDeleted={id => {
-              setSessions(list => list.filter(s => s.id !== id))
-              select(undefined)
-            }}
-            home={
-              <>
-                <div className="home-where">
-                  <FolderPicker
-                    workspace={workspace}
-                    workspaces={workspaces}
-                    defaultWorkspace={defaultWorkspace}
-                    sources={sources}
-                    onChoose={chooseWorkspace}
-                    onAdd={() => setDialog('workspace')}
-                    onRemove={path => void removeWorkspace(path)}
-                  />
-                </div>
-                <PullRequestList workspace={workspace} />
-                <HomeLists items={workItems} onOpen={openItem} />
-              </>
-            }
-            onOpenSettings={() => setDialog('settings')}
-            onOpenSubagent={(id, label) => setWorkbench(current => openDoc(current, { kind: 'subagent', id, label }))}
-            onOpenFile={path => setWorkbench(current => openDoc(current, { kind: 'preview', path }))}
+            onSessionDeleted={handleSessionDeleted}
+            home={homeNode}
+            onOpenSettings={handleOpenSettings}
+            onOpenSubagent={handleOpenSubagent}
+            onOpenFile={handleOpenFile}
             onOpenArtifact={openArtifact}
             onOpenPath={openPath}
-            onOpenChange={path => setWorkbench(current => openTool(current, 'changes', path))}
-            onOpenPullRequest={() => setWorkbench(current => openTool(current, 'pull'))}
+            onOpenChange={handleOpenChange}
+            onOpenPullRequest={handleOpenPullRequest}
             {...(browserReady && !onServer ? { onBrowserActivity: showBrowser } : {})}
-            onToggleWorkbench={() => setWorkbench(toggle)}
-            onTemporaryChat={() => setWorkbench(current => openSideChat(current))}
-            onAside={(question, session) => setWorkbench(current => openSideChat(current, { question, ...(session ? { session } : {}) }))}
+            onToggleWorkbench={handleToggleWorkbench}
+            onTemporaryChat={handleTemporaryChat}
+            onAside={handleAside}
             workbenchOpen={workbench.open}
             changeCount={changeCount}
             sidebarOpen={sidebarOpen}
-            onToggleSidebar={() => setSidebarOpen(open => !open)}
+            onToggleSidebar={handleToggleSidebar}
             titleSlot={titleSlot}
           />
         )
@@ -781,73 +840,86 @@ export function App() {
             <WelcomeUmbrella />
             <h1>Welcome to tnega</h1>
             <p>Pick a folder for the agent to work in. You can switch between workspaces at any time.</p>
-            <button type="button" className="button primary large" onClick={() => setDialog('workspace')}>
+            <button type="button" className="button primary large" onClick={handleAddWorkspace}>
               Open a folder
             </button>
           </main>
         )}
 
       {workbenchShown && workspace && (
-        <Workbench
-          key={workspace}
-          open={workbenchOpen}
-          workspace={workspace}
-          state={workbench}
-          onChange={setWorkbench}
-          onClose={() => setWorkbench(toggle)}
-          width={workbenchWidth}
-          onResize={resizeWorkbench}
-          browser={browserReady && !onServer}
-          changeCount={changeCount}
-          onChangeCount={setChangeCount}
-          project={activeProject ? { tabs: projectTabs, slot: setProjectSlot } : undefined}
-          titleSlot={setTitleBar}
-          sessionId={mode === 'sessions' ? selectedId : undefined}
-          session={openSession}
-          onOpenArtifactFull={id => openArtifactFull(id)}
-        />
+        <Suspense fallback={null}>
+          <Workbench
+            key={workspace}
+            open={workbenchOpen}
+            workspace={workspace}
+            state={workbench}
+            onChange={setWorkbench}
+            onClose={handleToggleWorkbench}
+            width={workbenchWidth}
+            onResize={resizeWorkbench}
+            onResizePreview={previewWorkbenchWidth}
+            browser={browserReady && !onServer}
+            changeCount={changeCount}
+            onChangeCount={setChangeCount}
+            project={workbenchProject}
+            titleSlot={setTitleBar}
+            sessionId={mode === 'sessions' ? selectedId : undefined}
+            session={openSession}
+            onOpenArtifactFull={handleOpenArtifactFull}
+          />
+        </Suspense>
       )}
 
       {newProject && workspace && (
-        <NewProjectDialog
-          workspace={workspace}
-          workspaces={workspaces}
-          defaultWorkspace={defaultWorkspace}
-          onClose={() => setNewProject(false)}
-          onCreated={(project, path) => {
-            if (path === workspace) setProjects(list => [project, ...list])
-            else setWorkspace(path)
-            openProject(project.id)
-          }}
-        />
+        <Suspense fallback={null}>
+          <NewProjectDialog
+            workspace={workspace}
+            workspaces={workspaces}
+            defaultWorkspace={defaultWorkspace}
+            onClose={() => setNewProject(false)}
+            onCreated={(project, path) => {
+              if (path === workspace) setProjects(list => [project, ...list])
+              else setWorkspace(path)
+              openProject(project.id)
+            }}
+          />
+        </Suspense>
       )}
       </HostContext.Provider>
       <UpdatingOverlay updates={updates} />
       {searching && (
-        <SearchWindow
-          lists={work.lists}
-          onClose={() => setSearching(false)}
-          onOpen={openItem}
-          onNewTask={text => {
-            select(undefined)
-            // The new task's composer mounts with this render; the words go in once it is there.
-            setTimeout(() => insertIntoComposer({ text }), 0)
-          }}
-        />
+        <Suspense fallback={null}>
+          <SearchWindow
+            lists={work.lists}
+            onClose={() => setSearching(false)}
+            onOpen={openItem}
+            onNewTask={text => {
+              select(undefined)
+              // The new task's composer mounts with this render; the words go in once it is there.
+              setTimeout(() => insertIntoComposer({ text }), 0)
+            }}
+          />
+        </Suspense>
       )}
-      {dialog === 'settings' &&<SettingsDialog config={config} workspace={workspace} sessionId={mode === 'sessions' ? selectedId : undefined} updates={updates} theme={theme} onThemeChange={setTheme} display={display} onDisplayChange={setDisplay} onClose={() => { setDialog(undefined); setSettingsSection(undefined) }} onSaved={setConfig} initialSection={settingsSection} onServersChanged={reloadSources} {...(source && onServer ? { serverName: source.server.label } : {})} onOpenSession={session => {
-        setDialog(undefined)
-        if (session.kind === 'thread' && session.projectId) openProject(session.projectId, session.threadId)
-        else select(session.id)
-      }} />}
+      {dialog === 'settings' && (
+        <Suspense fallback={null}>
+          <SettingsDialog config={config} workspace={workspace} sessionId={mode === 'sessions' ? selectedId : undefined} updates={updates} theme={theme} onThemeChange={setTheme} display={display} onDisplayChange={setDisplay} onClose={() => { setDialog(undefined); setSettingsSection(undefined) }} onSaved={setConfig} initialSection={settingsSection} onServersChanged={reloadSources} {...(source && onServer ? { serverName: source.server.label } : {})} onOpenSession={session => {
+            setDialog(undefined)
+            if (session.kind === 'thread' && session.projectId) openProject(session.projectId, session.threadId)
+            else select(session.id)
+          }} />
+        </Suspense>
+      )}
       {dialog === 'workspace' && (
-        <WorkspaceDialog
-          onClose={() => setDialog(undefined)}
-          onAdded={(path, all) => {
-            setWorkspaces(all)
-            chooseWorkspace(path)
-          }}
-        />
+        <Suspense fallback={null}>
+          <WorkspaceDialog
+            onClose={() => setDialog(undefined)}
+            onAdded={(path, all) => {
+              setWorkspaces(all)
+              chooseWorkspace(path)
+            }}
+          />
+        </Suspense>
       )}
     </div>
     </FileActionsContext.Provider>

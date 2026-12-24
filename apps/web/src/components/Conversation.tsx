@@ -1,7 +1,7 @@
 import { PullRequestCard } from './github/PullRequestCard'
 import { completionObserver, notifyDesktopWaiting } from '../lib/desktop-completion'
 import { Check, ChevronDown, MoreHorizontal, PanelRight, X } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, attachRun, serverApi, streamRun } from '../lib/api'
 import { parseWorkspace } from '../lib/servers'
 import { sessionLink } from '@tnega/client/session-link'
@@ -51,6 +51,8 @@ const HISTORY_PAGE = 50
 /** Least time between two renders of a streaming run, in ms. */
 const STREAM_FLUSH_MS = 80
 
+const MOD = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'
+
 export interface Approval {
   id: string
   tool: string
@@ -63,7 +65,7 @@ export interface Approval {
   reason?: string
 }
 
-export function Conversation({
+export const Conversation = memo(function Conversation({
   workspace,
   sessionId,
   config,
@@ -950,7 +952,32 @@ export function Conversation({
   const timelineAgent = useMemo<TimelineAgent>(() => ({ id: agentId, role: 'coordinator' }), [agentId])
   const waiting = approvals.length > 0
   // The side panel's Overview reads what this session did from here (lib/run-overview.ts).
-  const overview = useMemo(() => (sessionId ? overviewOf(`${workspace}\n${sessionId}`, entries, live, plan) : undefined), [workspace, sessionId, entries, live, plan])
+  // While streaming with the side panel closed, skip re-walking the transcript on pure text deltas.
+  const overviewKey = sessionId ? `${workspace}\n${sessionId}` : undefined
+  const lastEntry = entries.at(-1)
+  const lastBlock = lastEntry?.kind === 'agent' ? lastEntry.blocks.at(-1) : undefined
+  const lastBlockState = lastBlock?.kind === 'tool'
+    ? lastBlock.tool.status
+    : lastBlock?.kind === 'subagent'
+    ? lastBlock.agent.status
+    : lastBlock?.kind === 'notice'
+    ? lastBlock.tone
+    : ''
+  const liveOverviewStamp = !workbenchOpen && live && lastEntry?.kind === 'agent'
+    ? `${overviewKey ?? ''}|${entries.length}:${lastEntry.blocks.length}:${lastBlock?.kind ?? ''}:${lastBlockState}`
+    : undefined
+  const overviewCache = useRef<{ stamp: string; plan: PlanPayload | undefined; value: ReturnType<typeof overviewOf> } | undefined>(undefined)
+  const overview = useMemo(() => {
+    if (!overviewKey) return undefined
+    if (liveOverviewStamp !== undefined && overviewCache.current?.stamp === liveOverviewStamp && overviewCache.current.plan === plan) {
+      return overviewCache.current.value
+    }
+    const next = overviewOf(overviewKey, entries, live, plan)
+    overviewCache.current = liveOverviewStamp !== undefined
+      ? { stamp: liveOverviewStamp, plan, value: next }
+      : undefined
+    return next
+  }, [overviewKey, entries, live, plan, liveOverviewStamp])
   useEffect(() => { publishOverview(overview) }, [overview])
   const contextRatio = context && context.limit > 0 ? context.ratio : undefined
   const sky = useMemo<TimelineSky>(() => ({
@@ -982,7 +1009,7 @@ export function Conversation({
     <main className={empty ? 'conversation is-welcome' : 'conversation'}>
       <header className="conv-header">
         {/* Always rendered: it folds away while the sidebar is open, so the title glides instead of jumping. */}
-        <button type="button" className="text-button header-sidebar-toggle" onClick={onToggleSidebar} aria-label="Show sidebar" title="Show sidebar (Ctrl+B)"
+        <button type="button" className="text-button header-sidebar-toggle" onClick={onToggleSidebar} aria-label="Show sidebar" title={`Show sidebar (${MOD}B)`}
           aria-hidden={sidebarOpen || undefined} tabIndex={sidebarOpen ? -1 : undefined}>
           Sidebar
         </button>
@@ -1038,7 +1065,7 @@ export function Conversation({
           {sessionId && <BackgroundJobs key={`${workspace}:${sessionId}`} workspace={workspace} sessionId={sessionId} onOpenBrowser={onBrowserActivity} />}
           {/* The side panel opens from one quiet icon; once open, its own tabs and ✕ take over (app.md, "Side panel"). */}
           {onToggleWorkbench && !workbenchOpen && (
-            <button type="button" className="icon-button small header-panel" aria-label="Show side panel" title="Show side panel (Ctrl+J)" onClick={onToggleWorkbench}>
+            <button type="button" className="icon-button small header-panel" aria-label="Show side panel" title={`Show side panel (${MOD}J)`} onClick={onToggleWorkbench}>
               <PanelRight size={16} />
             </button>
           )}
@@ -1146,7 +1173,7 @@ export function Conversation({
             onSubmit={onComposerSubmit}
             onSteerSubmit={onComposerSteer}
             onStop={onComposerStop}
-            placeholder={live ? 'Queue a message for after this run… (Ctrl+Enter steers now)' : sessionId ? 'Reply… (/ for commands, @ for files)' : PLACEHOLDERS[settings.agentType]}
+            placeholder={live ? `Queue a message for after this run… (${MOD}Enter steers now)` : sessionId ? 'Reply… (/ for commands, @ for files)' : PLACEHOLDERS[settings.agentType]}
             autoFocusKey={sessionId ?? 'draft'}
             resetKey={`${workspace}:${sessionId ?? 'draft'}`}
             workspace={workspace}
@@ -1159,7 +1186,7 @@ export function Conversation({
       </div>
     </main>
   )
-}
+})
 
 const NO_MODELS: ConfigSnapshot['models'] = []
 

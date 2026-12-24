@@ -1,5 +1,40 @@
 import { describe, expect, it } from 'vitest'
-import { nextRevealLength, settleMarkdown } from './streaming'
+import { nextRevealLength, settleMarkdown, splitSettledMarkdown } from './streaming'
+
+describe('splitSettledMarkdown', () => {
+  it('keeps single-block text active', () => {
+    expect(splitSettledMarkdown('Still writing the first paragraph')).toEqual({
+      settled: '',
+      active: 'Still writing the first paragraph',
+    })
+  })
+
+  it('splits off completed leading paragraphs once a new plain block begins', () => {
+    expect(splitSettledMarkdown('First paragraph.\n\nSecond paragraph.\n\nThird still writ')).toEqual({
+      settled: 'First paragraph.\n\nSecond paragraph.',
+      active: 'Third still writ',
+    })
+  })
+
+  it('never splits inside an open code fence', () => {
+    const open = 'Intro.\n\n```ts\nline1\n\nline2'
+    expect(splitSettledMarkdown(open)).toEqual({ settled: '', active: open })
+  })
+
+  it('splits after a closed code fence when another paragraph follows', () => {
+    expect(splitSettledMarkdown('Intro.\n\n```ts\nconst a = 1\n```\n\nTrailing **bo')).toEqual({
+      settled: 'Intro.\n\n```ts\nconst a = 1\n```',
+      active: 'Trailing **bo',
+    })
+  })
+
+  it('avoids splitting when reference link definitions or list continuations exist', () => {
+    const refs = 'See [docs][1].\n\nNext paragraph.\n\n[1]: https://example.com'
+    expect(splitSettledMarkdown(refs)).toEqual({ settled: '', active: refs })
+    const list = '- one\n\n- two'
+    expect(splitSettledMarkdown(list)).toEqual({ settled: '', active: list })
+  })
+})
 
 describe('settleMarkdown', () => {
   it('drops an unclosed bold marker at the start of a heading line', () => {

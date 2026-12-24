@@ -118,6 +118,8 @@ function FileReferences({ children }: { children: ReactNode }) {
   const render = (child: ReactNode): ReactNode => {
     if (Array.isArray(child)) return child.map(render)
     if (typeof child !== 'string') return child
+    // Every match contains `/`, `\` or `:`, so skip regex work for ordinary prose.
+    if (!child.includes('/') && !child.includes('\\') && !child.includes(':')) return child
     // Stop at punctuation (including Chinese punctuation); leave sentence dots outside.
     const tokens = /(?:[a-z]:[\\/]|\/|\.{1,2}\/)?[\w@.-]+(?:[\\/][\w@.-]+)+(?:[:]\d+(?::\d+)?)?|[\w@.-]+\.[a-z][a-z0-9]{0,7}:\d+(?::\d+)?/gi
     const parts: ReactNode[] = []
@@ -216,11 +218,30 @@ const PLUGINS = [remarkGfm]
 const PLUGINS_WITH_BREAKS = [remarkGfm, remarkLineBreaks]
 const REHYPE = [rehypeNumericColumns]
 
+const MarkdownFragment = memo(function MarkdownFragment({ text, breaks = false }: { text: string; breaks?: boolean }) {
+  return (
+    <ReactMarkdown remarkPlugins={breaks ? PLUGINS_WITH_BREAKS : PLUGINS} rehypePlugins={REHYPE} components={components} urlTransform={urlTransform}>{text}</ReactMarkdown>
+  )
+})
+
 /** `breaks` keeps single newlines as line breaks; use it for what the user wrote. */
 export const Markdown = memo(function Markdown({ text, breaks = false }: { text: string; breaks?: boolean }) {
   return (
     <div className="prose">
-      <ReactMarkdown remarkPlugins={breaks ? PLUGINS_WITH_BREAKS : PLUGINS} rehypePlugins={REHYPE} components={components} urlTransform={urlTransform}>{text}</ReactMarkdown>
+      <MarkdownFragment text={text} breaks={breaks} />
+    </div>
+  )
+})
+
+/**
+ * Renders streaming Markdown in one `.prose` container so CSS spacing and the trailing caret stay
+ * intact while the settled leading portion skips re-parsing on every animation frame.
+ */
+export const StreamingMarkdown = memo(function StreamingMarkdown({ settled, active }: { settled: string; active: string }) {
+  return (
+    <div className="prose">
+      {settled && <MarkdownFragment text={settled} />}
+      {active && <MarkdownFragment text={active} />}
     </div>
   )
 })
