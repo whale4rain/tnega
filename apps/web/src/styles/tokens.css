@@ -139,8 +139,8 @@
   --snow: #ffffff;
   --snow-flake: rgba(124, 128, 136, 0.42);
   --snow-shade: rgba(40, 44, 52, 0.32);
-  /* The project Sky (app.md, "Sky"): clouds are paper shaded with a little ink. By day the paper is
-     the surface; at night it is the text colour, so clouds stay light on the dark sky. */
+  /* The project Sky (app.md, "Sky"): clouds are derived from the palette. Dark overrides below
+     set luminance steps explicitly so done/idle clouds stay dimmer than working clouds. */
   --sky-paper: var(--surface);
   --sky-ink: var(--text);
   /* Switch (controls.md): grey track off, ink on; the knob stays visible on both. Derived per palette. */
@@ -233,11 +233,11 @@
  * surface. Measured with docs/design/tnega-design.md#contrast.
  */
 [data-theme="dark"] {
-  --snow: #f3f4f6;
-  --snow-flake: rgba(243, 244, 246, 0.78);
-  --snow-shade: rgba(0, 0, 0, 0.35);
-  --sky-paper: var(--text);
-  --sky-ink: var(--surface);
+  --snow: rgba(226, 230, 236, 0.24);
+  --snow-flake: rgba(226, 230, 236, 0.34);
+  --snow-shade: rgba(226, 232, 240, 0.26);
+  --sky-paper: var(--surface);
+  --sky-ink: var(--text);
   color-scheme: dark;
   --switch-off: color-mix(in srgb, var(--text) 26%, var(--surface));
   --switch-knob-off: var(--text-2);
@@ -853,8 +853,6 @@
   --bead-work-rim: color-mix(in srgb, var(--text) 68%, #000000);
   --bead-light: #ffffff;
   --bead-shadow: color-mix(in srgb, var(--text) 12%, transparent);
-  /* "Your turn" (app.md, Status words): the palette's warm signal colour. */
-  --status-you: var(--warn);
   --series-system: var(--syntax-comment);
   --series-tools: var(--syntax-number);
   --series-user: var(--syntax-string);
@@ -886,7 +884,8 @@
 }
 
 /* In the dark the working bead is pale (light ink on a dark page): its rim falls back towards the
-   page, and the shadow is black. */
+   page, and the shadow is black. Sky clouds derive from --text over --surface so active clouds stay
+   clearly brighter than done/idle/queued clouds, while the coordinator remains the clearest cloud. */
 [data-theme="dark"],
 [data-theme="dark"][data-palette],
 [data-theme="dark"] [data-palette] {
@@ -895,6 +894,15 @@
   --bead-work-rim: color-mix(in srgb, var(--text) 45%, var(--bg));
   --bead-you-rim: color-mix(in srgb, var(--attention) 62%, var(--bg));
   --bead-shadow: rgba(0, 0, 0, 0.5);
+  --sky-cloud-top: color-mix(in srgb, var(--text) 72%, var(--surface));
+  --sky-cloud-bottom: color-mix(in srgb, var(--text) 56%, var(--surface));
+  --sky-done-top: color-mix(in srgb, var(--text) 40%, var(--surface));
+  --sky-done-bottom: color-mix(in srgb, var(--text) 28%, var(--surface));
+  --sky-failed-top: color-mix(in srgb, var(--text) 32%, var(--surface));
+  --sky-failed-bottom: color-mix(in srgb, var(--text) 18%, var(--surface));
+  --sky-needs-top: color-mix(in srgb, var(--attention) 82%, var(--text));
+  --sky-needs-bottom: color-mix(in srgb, var(--attention) 64%, var(--surface));
+  --sky-lip: color-mix(in srgb, var(--text) 24%, transparent);
 }
 
 /* Paper, the default: the tones drawn on board 37 (InkBead), and their dark pair. */

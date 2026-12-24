@@ -42,6 +42,37 @@
   font-weight: 500;
 }
 
+/* Closable tabs own their own padding on .wb-tab-main so spacing matches non-closable tabs. */
+.app .wb-tab.doc {
+  padding: 0;
+}
+
+.app .wb-tab.doc .wb-tab-main {
+  padding: 0 8px;
+}
+
+@media (hover: hover) and (min-width: 861px) {
+  .app .wb-tab.doc:not(.active):not(:hover):not(:focus-within) .wb-tab-close {
+    width: 0;
+    margin: 0;
+    opacity: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .app .wb-tab.doc.active,
+  .app .wb-tab.doc:hover,
+  .app .wb-tab.doc:focus-within {
+    padding-right: 4px;
+  }
+
+  .app .wb-tab.doc.active .wb-tab-main,
+  .app .wb-tab.doc:hover .wb-tab-main,
+  .app .wb-tab.doc:focus-within .wb-tab-main {
+    padding-right: 2px;
+  }
+}
+
 .app .wb-rail {
   gap: 4px;
   height: var(--titlebar-h);
@@ -480,7 +511,7 @@ button.overview-row:focus-visible {
   content: "";
   width: 28px;
   height: 28px;
-  background: var(--text-3);
+  background: linear-gradient(var(--brand-cloud-top) 22%, var(--brand-cloud-bottom) 78%);
   -webkit-mask: var(--brand-cloud) center / contain no-repeat;
   mask: var(--brand-cloud) center / contain no-repeat;
   animation: lazy-cloud 2.2s ease-in-out infinite;
@@ -503,17 +534,18 @@ button.overview-row:focus-visible {
 
 @keyframes lazy-cloud {
   0%, 100% {
-    opacity: 0.3;
+    opacity: 0.32;
     transform: translateY(0);
   }
   50% {
-    opacity: 0.7;
+    opacity: 0.68;
     transform: translateY(-2px);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .app .wb-tab {
+  .app .wb-tab,
+  .app .wb-tab-close {
     transition: none;
   }
   .app .wb-tab:active {

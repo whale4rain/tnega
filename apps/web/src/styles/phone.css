@@ -527,6 +527,7 @@ label,
   /* The close of every Workbench tab, not only the active one. */
   .wb-tab-close,
   .wb-subtab-close {
+    width: 20px;
     opacity: 1;
   }
 
@@ -598,6 +599,11 @@ label,
     width: 44px;
     height: 44px;
     margin-right: -10px;
+  }
+
+  .app .wb-header .wb-add {
+    min-width: 44px;
+    min-height: 44px;
   }
 
   /* Folded notes in a thread open with a tap anywhere on their line. */

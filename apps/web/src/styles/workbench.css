@@ -116,6 +116,8 @@
 /* Overflowing tabs scroll with the wheel or trackpad and the active one scrolls into view; no scrollbar,
    which would add height to the row and push the tabs off the title-bar line. */
 .wb-rail {
+  --rail-fade-left: 0px;
+  --rail-fade-right: 0px;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -126,6 +128,38 @@
   overflow-y: hidden;
   scrollbar-width: none;
   overscroll-behavior-x: contain;
+}
+
+/* Horizontal edge fades when tabs overflow the rail (set by Workbench.tsx). */
+.wb-rail[data-scroll-left="true"] {
+  --rail-fade-left: 24px;
+}
+
+.wb-rail[data-scroll-right="true"] {
+  --rail-fade-right: 24px;
+}
+
+.wb-rail[data-scroll-left="true"],
+.wb-rail[data-scroll-right="true"] {
+  --rail-fade-mask: linear-gradient(to right,
+    transparent,
+    #0000000d calc(var(--rail-fade-left) * 0.15),
+    #00000026 calc(var(--rail-fade-left) * 0.3),
+    #0000004d calc(var(--rail-fade-left) * 0.45),
+    #00000080 calc(var(--rail-fade-left) * 0.6),
+    #000000b3 calc(var(--rail-fade-left) * 0.75),
+    #000000d9 calc(var(--rail-fade-left) * 0.87),
+    #000 var(--rail-fade-left),
+    #000 calc(100% - var(--rail-fade-right)),
+    #000000d9 calc(100% - var(--rail-fade-right) * 0.87),
+    #000000b3 calc(100% - var(--rail-fade-right) * 0.75),
+    #00000080 calc(100% - var(--rail-fade-right) * 0.6),
+    #0000004d calc(100% - var(--rail-fade-right) * 0.45),
+    #00000026 calc(100% - var(--rail-fade-right) * 0.3),
+    #0000000d calc(100% - var(--rail-fade-right) * 0.15),
+    transparent);
+  -webkit-mask-image: var(--rail-fade-mask);
+  mask-image: var(--rail-fade-mask);
 }
 
 .wb-rail::-webkit-scrollbar {
@@ -191,12 +225,13 @@
 .wb-subtab-close {
   display: grid;
   place-items: center;
+  flex: none;
   width: 20px;
   height: 20px;
   border-radius: var(--radius-full);
   color: var(--text-3);
   opacity: 0;
-  transition: opacity var(--duration-fast), background var(--duration-fast);
+  transition: width var(--duration-fast) var(--ease-out), opacity var(--duration-fast), background var(--duration-fast);
 }
 
 .wb-tab:hover .wb-tab-close,

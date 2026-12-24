@@ -4397,7 +4397,8 @@ input[type="radio"]:focus-visible {
 }
 
 .decision-option.recommended {
-  box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-xs);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-sm);
 }
 
 
