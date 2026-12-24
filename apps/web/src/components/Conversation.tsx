@@ -719,14 +719,12 @@ export const Conversation = memo(function Conversation({
     let id = sessionId
     const slash = parseCommand(text)
     const isServerSlash = Boolean(slash && !images.length && settings.agentType === 'coding' && allCommands.some(command => command.source === 'server' && command.name === slash.name))
-    const isOptimisticDraft = !id && !isServerSlash
-    let token = 0
-    let optimisticBase: Entry[] = []
-    if (isOptimisticDraft) {
-      // Paint the optimistic message bubble and live Thinking line on the first frame
+    if (!id && !isServerSlash) {
+      // Paint the optimistic message bubble and live Thinking line on frame 1 and return
+      // true immediately so PromptBox clears the draft and switches to Stop right away
       // while session creation and settings patching run in the background.
-      token = ++draftRunId.current
-      optimisticBase = beginRun([], text, Date.now(), images)
+      const token = ++draftRunId.current
+      const optimisticBase = beginRun([], text, Date.now(), images)
       entriesFor.current = undefined
       streamingFor.current = undefined
       shown.current = { workspace, sessionId: undefined }
@@ -734,10 +732,44 @@ export const Conversation = memo(function Conversation({
       setRunning(true)
       setError(undefined)
       setEntries(optimisticBase)
+      void (async () => {
+        try {
+          const created = (await api.createSession(workspace, { agentType: settings.agentType })).session
+          const patch = {
+            approvalMode: settings.approvalMode ?? 'manual',
+            ...(settings.permission !== 'read-only' ? { permission: settings.permission } : {}),
+            ...(settings.model ? { model: settings.model } : {}),
+            ...(settings.reasoningEffort !== 'default' ? { reasoningEffort: settings.reasoningEffort } : {}),
+          }
+          const session = Object.keys(patch).length ? (await api.patchSession(workspace, created.id, patch)).summary : created
+          if (draftRunId.current !== token || shown.current.workspace !== workspace || shown.current.sessionId !== undefined) {
+            return
+          }
+          const createdId = session.id
+          streamingFor.current = createdId
+          entriesFor.current = createdId
+          shown.current = { workspace, sessionId: createdId }
+          setStartingDraft(false)
+          setSummary(session)
+          onSessionCreated(session)
+          void run(createdId, text, optimisticBase, false, images, true)
+        } catch (reason) {
+          if (draftRunId.current === token && shown.current.workspace === workspace && shown.current.sessionId === undefined) {
+            setStartingDraft(false)
+            setRunning(false)
+            setEntries([])
+            entriesFor.current = undefined
+            streamingFor.current = undefined
+            setError(errorText(reason))
+            if (text || images.length) insertIntoComposer({ ...(text ? { text } : {}), ...(images.length ? { images } : {}) })
+          }
+        }
+      })()
+      return true
     }
     try {
       if (!id) {
-        if (!isOptimisticDraft) setBusy('Starting session…')
+        setBusy('Starting session…')
         const created = (await api.createSession(workspace, { agentType: settings.agentType })).session
         const patch = {
           approvalMode: settings.approvalMode ?? 'manual',
@@ -746,14 +778,10 @@ export const Conversation = memo(function Conversation({
           ...(settings.reasoningEffort !== 'default' ? { reasoningEffort: settings.reasoningEffort } : {}),
         }
         const session = Object.keys(patch).length ? (await api.patchSession(workspace, created.id, patch)).summary : created
-        if (isOptimisticDraft && (draftRunId.current !== token || shown.current.workspace !== workspace || shown.current.sessionId !== undefined)) {
-          return false
-        }
         id = session.id
         streamingFor.current = id
         entriesFor.current = id
         shown.current = { workspace, sessionId: id }
-        if (isOptimisticDraft) setStartingDraft(false)
         setSummary(session)
         onSessionCreated(session)
       }
@@ -765,24 +793,13 @@ export const Conversation = memo(function Conversation({
         return true
       }
     } catch (reason) {
-      if (isOptimisticDraft) {
-        if (draftRunId.current === token && shown.current.workspace === workspace && shown.current.sessionId === undefined) {
-          setStartingDraft(false)
-          setRunning(false)
-          setEntries([])
-          entriesFor.current = undefined
-          streamingFor.current = undefined
-          setError(errorText(reason))
-        }
-      } else {
-        setError(errorText(reason))
-        streamingFor.current = undefined
-      }
+      setError(errorText(reason))
+      streamingFor.current = undefined
       return false
     } finally {
-      if (!isOptimisticDraft) setBusy(undefined)
+      setBusy(undefined)
     }
-    void run(id, text, isOptimisticDraft ? optimisticBase : (sessionId ? entries : []), false, images, isOptimisticDraft)
+    void run(id, text, sessionId ? entries : [], false, images)
     return true
   }
 

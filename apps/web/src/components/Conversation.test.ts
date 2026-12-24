@@ -10,15 +10,16 @@ vi.mock('../lib/api', async importOriginal => ({
   ...await importOriginal<typeof import('../lib/api')>(),
   streamRun: vi.fn(),
 }))
+let lastSubmitResult: Promise<boolean> | undefined
 vi.mock('./Composer', () => ({
   Composer: ({ onSubmit, running, onStop }: { onSubmit: (text: string) => Promise<boolean>; running: boolean; onStop?: () => void }) =>
     createElement('div', null,
-      createElement('button', { type: 'button', onClick: () => void onSubmit('Hello from Home') }, 'Mock send'),
+      createElement('button', { type: 'button', onClick: () => { lastSubmitResult = onSubmit('Hello from Home') } }, 'Mock send'),
       running && onStop ? createElement('button', { type: 'button', onClick: onStop }, 'Mock stop') : null,
     ),
   SessionControls: () => null,
 }))
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.mocked(streamRun).mockReset() })
+afterEach(() => { lastSubmitResult = undefined; cleanup(); vi.restoreAllMocks(); vi.mocked(streamRun).mockReset() })
 
 it('loads the human transcript and collapses completed runs even when model surface is populated', async () => {
   const events: SessionEvent[] = [
@@ -104,12 +105,15 @@ it('paints the optimistic user message and thinking state immediately on Home be
   expect(view.getByText('Temporary chat')).toBeTruthy()
   fireEvent.click(view.getByRole('button', { name: 'Mock send' }))
 
-  // Immediately visible before api.createSession resolves.
+  // Immediately visible before api.createSession resolves, and send resolves true
+  // right away so PromptBox clears the draft and shows Stop instead of stale text.
   expect(view.container.querySelector('.conversation.is-welcome')).toBeNull()
   expect(view.getByText('Hello from Home')).toBeTruthy()
   expect(view.getByText('Working')).toBeTruthy()
+  expect(view.getByRole('button', { name: 'Mock stop' })).toBeTruthy()
   expect(view.queryByText('Temporary chat')).toBeNull()
   expect(onSessionCreated).not.toHaveBeenCalled()
+  expect(await lastSubmitResult).toBe(true)
 
   resolveCreate({ session: created })
   await waitFor(() => expect(onSessionCreated).toHaveBeenCalledWith(created))
