@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { SpeechRequestError, speak, streamVoiceTurn, transcribe } from '../lib/api'
 import { encodeWav, Listener, pcmToFloat, Player, takeClauses } from '@tnega/voice-client'
 import { SPEECH_NOTES } from './VoiceInput'
+import { Bead } from './Signal'
 
 /** What voice mode is doing; shown as the meter and captions, never as a status word. */
 export type VoicePhase = 'starting' | 'listening' | 'hearing' | 'thinking' | 'speaking'
@@ -213,7 +214,7 @@ export function VoiceMode({ workspace, session, running, onHandOff, onEnd }: {
     <div className="voice-band" role="region" aria-label="Voice mode">
       <div className="voice-band-signal" aria-hidden>
         {working
-          ? <span className="signal signal-working"><span className="signal-dot" /></span>
+          ? <span className="signal signal-working"><Bead /></span>
           : <span className={`voice-orb${phase === 'speaking' ? ' is-speaking' : ''}${muted ? ' is-muted' : ''}`}>
               {bars.map((scale, index) => <span key={index} style={{ transform: `scaleY(${phase === 'speaking' ? 0.6 : muted ? 0.15 : scale})` }} />)}
             </span>}

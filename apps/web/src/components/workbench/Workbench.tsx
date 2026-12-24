@@ -21,6 +21,7 @@ import { MemoryView } from '../memory/MemoryView'
 import { OverviewView } from './OverviewView'
 import { SubagentView } from './SubagentView'
 import { TerminalView } from './TerminalView'
+import { Bead } from '../Signal'
 
 const PROJECT_META: Record<ProjectTabId, { label: string; hint: string }> = {
   board: { label: 'Overview', hint: 'Every thread at a glance' },
@@ -311,7 +312,7 @@ function ToolTab({ label, hint, active, attention, onSelect }: {
       onClick={onSelect}
     >
       <span className="wb-tab-label">{label}</span>
-      {attention && <span className="signal signal-you" aria-hidden><span className="signal-dot" /></span>}
+      {attention && <span className="signal signal-you" aria-hidden><Bead /></span>}
     </button>
   )
 }
