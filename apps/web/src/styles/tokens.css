@@ -132,6 +132,10 @@
   --snow: #ffffff;
   --snow-flake: rgba(124, 128, 136, 0.42);
   --snow-shade: rgba(40, 44, 52, 0.32);
+  /* The project Sky (app.md, "Sky"): clouds are paper shaded with a little ink. By day the paper is
+     the surface; at night it is the text colour, so clouds stay light on the dark sky. */
+  --sky-paper: var(--surface);
+  --sky-ink: var(--text);
   /* Switch (controls.md): grey track off, ink on; the knob stays visible on both. Derived per palette. */
   --switch-off: color-mix(in srgb, var(--text) 24%, var(--surface));
   --switch-knob-off: var(--surface-raised);
@@ -225,6 +229,8 @@
   --snow: #f3f4f6;
   --snow-flake: rgba(243, 244, 246, 0.78);
   --snow-shade: rgba(0, 0, 0, 0.35);
+  --sky-paper: var(--text);
+  --sky-ink: var(--surface);
   color-scheme: dark;
   --switch-off: color-mix(in srgb, var(--text) 26%, var(--surface));
   --switch-knob-off: var(--text-2);
@@ -856,6 +862,20 @@
   --meter-tools: color-mix(in srgb, var(--attention) 45%, var(--text-2));
   --meter-files: color-mix(in srgb, var(--attention) 30%, var(--border-strong));
   --meter-chat: color-mix(in srgb, var(--success) 45%, var(--border-strong));
+  /* The project Sky (app.md, "Sky"): every colour derived from the palette, so every palette and
+     both themes follow. Rust (--attention) only where a thread needs you. */
+  --sky-cloud-top: color-mix(in srgb, var(--sky-ink) 11%, var(--sky-paper));
+  --sky-cloud-bottom: color-mix(in srgb, var(--sky-ink) 19%, var(--sky-paper));
+  --sky-done-top: color-mix(in srgb, var(--sky-ink) 6%, var(--sky-paper));
+  --sky-done-bottom: color-mix(in srgb, var(--sky-ink) 11%, var(--sky-paper));
+  --sky-failed-top: color-mix(in srgb, var(--sky-ink) 48%, var(--sky-paper));
+  --sky-failed-bottom: color-mix(in srgb, var(--sky-ink) 56%, var(--sky-paper));
+  --sky-needs-top: color-mix(in srgb, var(--attention) 30%, var(--sky-paper));
+  --sky-needs-bottom: color-mix(in srgb, var(--attention) 44%, var(--sky-paper));
+  --sky-lip: color-mix(in srgb, var(--sky-paper) 45%, transparent);
+  --sky-rain: color-mix(in srgb, var(--text) 38%, var(--bg));
+  --sky-message: var(--text);
+  --sky-star: var(--text);
 }
 
 /* In the dark the working bead is pale (light ink on a dark page): its rim falls back towards the

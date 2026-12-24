@@ -7,7 +7,7 @@ import { PANEL_SHORTCUTS, shortcutLabel, type PanelShortcutTarget } from '../../
 import { useHost } from '../../lib/host'
 import { fileName } from '../../lib/office'
 import { revealInRail } from '../../lib/rail'
-import { BOARD_KEY, closeDoc, closeTool, isProjectKey, isTool, LAUNCHER, openDoc, openSideChat, openTool, projectTabKey, select, type DocTab, type ProjectTabId, type ToolId, type WorkbenchState } from '../../lib/workbench'
+import { SKY_KEY, closeDoc, closeTool, isProjectKey, isTool, LAUNCHER, openDoc, openSideChat, openTool, projectTabKey, select, type DocTab, type ProjectTabId, type ToolId, type WorkbenchState } from '../../lib/workbench'
 import { PreviewView } from '../preview/FilePreview'
 import { SideChatView, type SideSession } from './SideChatView'
 import { BrowserView } from './BrowserView'
@@ -24,6 +24,7 @@ import { TerminalView } from './TerminalView'
 import { Bead } from '../Signal'
 
 const PROJECT_META: Record<ProjectTabId, { label: string; hint: string }> = {
+  sky: { label: 'Sky', hint: 'The project as a sky: each thread a cloud, its weather what it does' },
   board: { label: 'Overview', hint: 'Every thread at a glance' },
   library: { label: 'Library', hint: 'Files you added and outputs threads made' },
   routines: { label: 'Routines', hint: 'Recurring work on a schedule' },
@@ -129,7 +130,7 @@ export function Workbench({
   const isOffered = (tool: ToolId): boolean => offered.some(item => item === tool)
   // The open tool tabs, in the order they were opened.
   const tools = state.tools.filter(isOffered)
-  const fallback = project ? BOARD_KEY : tools[0] ?? state.docs.find(item => !isProjectKey(item.key))?.key ?? LAUNCHER
+  const fallback = project ? SKY_KEY : tools[0] ?? state.docs.find(item => !isProjectKey(item.key))?.key ?? LAUNCHER
   const active = !project && isProjectKey(state.active) ? fallback
     : state.active === 'context' ? (!project && tools.includes('overview') ? 'context' : fallback)
     : isTool(state.active) && !tools.includes(state.active) ? fallback
@@ -209,7 +210,7 @@ export function Workbench({
             />
           )
         })}
-        {projectDocs.map(item => <DocTabButton key={item.key} doc={item} active={active === item.key} onSelect={() => onChange(current => select(current, item.key))} onClose={() => onChange(current => closeDoc(current, item.key, BOARD_KEY))} />)}
+        {projectDocs.map(item => <DocTabButton key={item.key} doc={item} active={active === item.key} onSelect={() => onChange(current => select(current, item.key))} onClose={() => onChange(current => closeDoc(current, item.key, SKY_KEY))} />)}
         {project && (tools.length > 0 || otherDocs.length > 0 || libraryDocs.length > 0) && <span className="wb-rail-divider" aria-hidden />}
         {tools.map(tool => {
           const meta = TOOL_META[tool]
@@ -220,15 +221,15 @@ export function Workbench({
                 title={meta.hint}
                 active={active === tool || (tool === 'overview' && active === 'context')}
                 onSelect={() => onChange(current => select(current, tool))}
-                onClose={() => onChange(current => closeTool(current, tool, project ? BOARD_KEY : undefined))}
+                onClose={() => onChange(current => closeTool(current, tool, project ? SKY_KEY : undefined))}
               />
               {tool === 'changes' && libraryDocs.map(item => <DocTabButton key={item.key} doc={item} active={active === item.key} onSelect={() => onChange(current => select(current, item.key))} onClose={() => onChange(current => closeDoc(current, item.key, 'changes'))} />)}
             </Fragment>
           )
         })}
         {/* With Changes closed, an artifact's tab follows the tools. */}
-        {!tools.includes('changes') && libraryDocs.map(item => <DocTabButton key={item.key} doc={item} active={active === item.key} onSelect={() => onChange(current => select(current, item.key))} onClose={() => onChange(current => closeDoc(current, item.key, project ? BOARD_KEY : undefined))} />)}
-        {otherDocs.map(item => <DocTabButton key={item.key} doc={item} active={active === item.key} onSelect={() => onChange(current => select(current, item.key))} onClose={() => onChange(current => closeDoc(current, item.key, project ? BOARD_KEY : undefined))} />)}
+        {!tools.includes('changes') && libraryDocs.map(item => <DocTabButton key={item.key} doc={item} active={active === item.key} onSelect={() => onChange(current => select(current, item.key))} onClose={() => onChange(current => closeDoc(current, item.key, project ? SKY_KEY : undefined))} />)}
+        {otherDocs.map(item => <DocTabButton key={item.key} doc={item} active={active === item.key} onSelect={() => onChange(current => select(current, item.key))} onClose={() => onChange(current => closeDoc(current, item.key, project ? SKY_KEY : undefined))} />)}
       </div>
         <Menu
           label="Open a tab"

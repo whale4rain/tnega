@@ -28,7 +28,7 @@ import { LinkContext, type LinkHandlers } from '../../lib/links'
 import { navigateBrowser } from '../../lib/browser-live'
 import { fileOpenKind } from '../../lib/file-open'
 import { FileActionsContext } from '../FileMenu'
-import { BOARD_KEY, closeDoc, openDoc, openSideChat, openTool, select, toggle, type WorkbenchState } from '../../lib/workbench'
+import { BOARD_KEY, SKY_KEY, closeDoc, openDoc, openSideChat, openTool, select, toggle, type WorkbenchState } from '../../lib/workbench'
 import type { WorkbenchProject } from '../workbench/Workbench'
 import { PromptBox } from '../Composer'
 import { ApprovalCard } from '../Conversation'
@@ -39,6 +39,7 @@ import { Menu, SHEET_QUERY } from '../Menu'
 import { useMediaQuery } from '../../lib/panels'
 import { ArtifactCards, ArtifactContext, ArtifactDialog } from './Artifacts'
 import { BoardPanel } from './Board'
+import { SkyPanel } from './Sky'
 import { LibraryPanel, SettingsPanel } from './ProjectPanels'
 import { RoutinesPanel } from './Routines'
 import { ExchangePanel } from './ExchangePanel'
@@ -88,6 +89,7 @@ export function ProjectView({
   onWorkbench,
   panelSlot,
   onPanelTabs,
+  onOpenSkies,
   titleSlot,
 }: {
   workspace: string
@@ -104,6 +106,8 @@ export function ProjectView({
   onWorkbench: (update: (state: WorkbenchState) => WorkbenchState) => void
   panelSlot: HTMLDivElement | null
   onPanelTabs: (tabs: WorkbenchProject['tabs']) => void
+  /** Show every project's sky at once (the Sky tab's "All skies"). */
+  onOpenSkies?: (() => void) | undefined
   /** The desktop title-bar row over the open Workbench: the header actions move there. */
   titleSlot?: HTMLElement | null | undefined
 }) {
@@ -270,6 +274,7 @@ export function ProjectView({
   const routineCount = state?.routines.filter(routine => routine.data.enabled).length ?? 0
   useEffect(() => {
     onPanelTabs([
+      { tab: 'sky', attention: needs > 0 || asks > 0 },
       { tab: 'board', badge: needs || live, attention: needs > 0 || asks > 0 },
       { tab: 'library' },
       { tab: 'routines', badge: routineCount },
@@ -412,7 +417,9 @@ export function ProjectView({
   const working = activeCount(state)
   const active = workbench.active
   const activeDoc = workbench.docs.find(doc => doc.key === active)
-  const panel = !panelSlot ? null : active === BOARD_KEY
+  const panel = !panelSlot ? null : active === SKY_KEY
+    ? <SkyPanel state={state} visible={workbench.open} onOpenThread={openThread} onAnswer={(id, choice) => void answerDecision(id, choice)} onOpenArtifact={openArtifact} onOpenFull={onOpenSkies} />
+    : active === BOARD_KEY
     ? <BoardPanel workspace={workspace} state={state} seen={seen} onOpenThread={openThread} />
     : active === 'project:library'
       ? <LibraryPanel workspace={workspace} state={state} onOpenSource={openSource} />
@@ -555,6 +562,8 @@ export function ProjectView({
             {digest && (digest.done.length > 0 || digest.failed.length > 0) && (
               <AwayDigestNotice digest={digest} onOpenThread={openThread} onClose={closeDigest} />
             )}
+            {/* What waits on you is part of the composer: tinted bands on top of the same shell (app.md, "Project"). */}
+            <div className={`composer-stack${state.decisions.length || state.approvals.length ? ' has-approval' : ''}`}>
             {state.decisions.map(decision => (
               <DecisionCard
                 key={decision.id}
@@ -587,6 +596,7 @@ export function ProjectView({
               allowWhileRunning
               autoFocusKey={replyTarget?.id ?? projectId}
             />
+            </div>
           </div>
         </div>
         </>}

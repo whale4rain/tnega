@@ -26,7 +26,7 @@ function readSetting(): SnowSetting {
 }
 
 /** Whether snow should fall now: the Snow setting, the season and reduced motion. */
-function useSnowing(): boolean {
+export function useSnowing(): boolean {
   const [setting, setSetting] = useState<SnowSetting>(readSetting)
   const [reduced, setReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   useEffect(() => {
