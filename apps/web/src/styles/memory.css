@@ -83,6 +83,7 @@
   font: inherit;
   text-align: start;
   cursor: pointer;
+  transition: background var(--duration-fast);
 }
 
 .mem-core:hover { background: var(--surface-active); }
@@ -116,7 +117,7 @@
   text-align: start;
 }
 
-.mem-row { cursor: pointer; }
+.mem-row { cursor: pointer; transition: background var(--duration-fast); }
 .mem-row:hover { background: var(--surface-hover); }
 
 .mem-lines { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }

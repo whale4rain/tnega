@@ -1846,11 +1846,16 @@ input[type="radio"]:focus-visible {
   height: var(--field-h);
   margin-bottom: 16px;
   padding: 0 14px;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-md);
-  background: transparent;
+  background: var(--surface-sunken);
   color: var(--text);
   font-size: var(--text-md);
+  transition: background var(--duration-fast);
+}
+
+.projects-search:hover:not(:focus) {
+  background: color-mix(in srgb, var(--surface-sunken) 100%, var(--text) 3%);
 }
 
 .projects-search:focus {
@@ -2024,8 +2029,8 @@ input[type="radio"]:focus-visible {
 }
 .bg-task-main:hover { background: var(--surface-hover); }
 .bg-task-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.bg-task-label { overflow: hidden; color: var(--text); font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
-.bg-task-meta { display: flex; align-items: center; gap: 6px; color: var(--text-3); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.bg-task-label { overflow: hidden; color: var(--text); font-size: var(--text-sm); white-space: nowrap; text-overflow: ellipsis; }
+.bg-task-meta { display: flex; align-items: center; gap: 6px; color: var(--text-3); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .bg-task-dot { width: 6px; height: 6px; flex: none; border-radius: var(--radius-full); background: var(--text-3); }
 .bg-task.status-running .bg-task-dot { background: var(--accent); animation: bg-task-pulse 1.6s ease-in-out infinite; }
 .bg-task.status-completed .bg-task-dot { background: var(--success); }
@@ -2041,10 +2046,10 @@ input[type="radio"]:focus-visible {
 .bg-task-output {
   max-height: 220px; margin: 0 6px 6px; padding: 8px 10px; overflow: auto;
   border-radius: var(--radius-xs); background: var(--code-bg); color: var(--text-2);
-  font: 11.5px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere;
+  font: var(--text-xs)/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .bg-tasks-finished { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
-.bg-tasks-fold { display: flex; align-items: center; gap: 4px; padding: 4px 6px; border: 0; background: none; color: var(--text-3); font: inherit; font-size: 12px; cursor: pointer; }
+.bg-tasks-fold { display: flex; align-items: center; gap: 4px; padding: 4px 6px; border: 0; background: none; color: var(--text-3); font: inherit; font-size: var(--text-xs); cursor: pointer; }
 .bg-tasks-fold .chevron { transition: transform 0.15s ease; }
 .bg-tasks-fold.open .chevron { transform: rotate(90deg); }
 @keyframes bg-task-pulse { 50% { opacity: 0.35; } }
@@ -2111,11 +2116,11 @@ input[type="radio"]:focus-visible {
   align-items: center;
   gap: 4px;
   height: 18px;
-  padding: 0 7px;
-  border-radius: var(--radius-full);
-  background: var(--surface-active);
-  color: var(--text-2);
-  font-weight: 500;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-hover);
+  color: var(--text-3);
+  font-weight: 400;
   white-space: nowrap;
 }
 
@@ -2213,7 +2218,7 @@ input[type="radio"]:focus-visible {
   padding: 10px 12px;
   border-radius: var(--radius-md);
   background: var(--glass-surface);
-  border: 1px solid var(--border);
+  border: 0;
   box-shadow: var(--shadow-lg);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
@@ -2727,7 +2732,7 @@ input[type="radio"]:focus-visible {
   display: grid;
   place-items: center;
   padding: 48px;
-  background: color-mix(in srgb, #000 72%, transparent);
+  background: var(--media-scrim);
   animation: fade-up 180ms var(--ease-out);
 }
 
@@ -2742,7 +2747,7 @@ input[type="radio"]:focus-visible {
   position: absolute;
   top: 16px;
   right: 16px;
-  color: #fff;
+  color: var(--media-ink);
 }
 
 .row-actions {
@@ -3583,14 +3588,14 @@ input[type="radio"]:focus-visible {
   background: var(--accent-soft);
   color: var(--accent-text);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 
 .slash-args {
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 /* ==========================================================================
@@ -4152,8 +4157,8 @@ input[type="radio"]:focus-visible {
 }
 
 .composer-footer kbd {
-  font-size: 10px;
-  line-height: 14px;
+  font-size: var(--text-xs);
+  line-height: 1.25;
   padding: 0 4px;
 }
 
@@ -4173,7 +4178,7 @@ input[type="radio"]:focus-visible {
   padding: 5px;
   border-radius: var(--radius-lg);
   background: var(--glass-surface);
-  border: 1px solid var(--border);
+  border: 0;
   box-shadow: var(--shadow-lg);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
@@ -4196,7 +4201,7 @@ input[type="radio"]:focus-visible {
   border-bottom: 1px solid var(--border);
   /* Opaque, unlike the glass it sits in: rows scroll under this bar. */
   background: var(--surface-raised);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--text-2);
 }
@@ -4234,7 +4239,7 @@ input[type="radio"]:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--accent-text);
 }
@@ -4350,19 +4355,18 @@ input[type="radio"]:focus-visible {
   gap: 2px;
   width: 100%;
   padding: 10px 12px;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-md);
-  background: var(--surface);
+  background: var(--surface-sunken);
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
+  transition: background var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
 }
 
 .decision-option:hover:not(:disabled) {
-  background: var(--surface-hover);
-  border-color: var(--border-strong);
+  background: var(--surface-active);
 }
 
 .decision-option:focus-visible {
@@ -4376,7 +4380,8 @@ input[type="radio"]:focus-visible {
 }
 
 .decision-option.recommended {
-  border-color: var(--border-strong);
+  background: var(--surface-active);
+  box-shadow: var(--shadow-xs);
 }
 
 .decision-option-head {
@@ -5149,8 +5154,7 @@ input[type="radio"]:focus-visible {
 
 /* Fields have no outline (Umbrella §3.8): sunken, radius 14, 40 tall. Selects are pills with a chevron. */
 .field input,
-.field select,
-.input-with-icon {
+.field select {
   height: var(--field-h);
   width: 100%;
   padding: 0 14px;
@@ -5208,8 +5212,16 @@ input[type="radio"]:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
+  height: var(--field-h);
+  width: 100%;
+  padding: 0 5px 0 14px;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-sunken);
   color: var(--text-3);
-  padding-right: 5px;
+  font-size: var(--text-md);
+  outline: 0;
+  transition: background-color var(--duration-fast), outline-color var(--duration-fast);
 }
 
 .input-with-icon input {
@@ -5327,6 +5339,7 @@ input[type="radio"]:focus-visible {
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
   }
 }
 .question-panel { display: grid; gap: 10px; max-height: min(48vh, 420px); overflow-y: auto; }
@@ -5362,7 +5375,7 @@ input[type="radio"]:focus-visible {
 .question-error { margin-top: 8px; color: var(--danger); font-size: var(--text-sm); }
 /* A secret answer: a hidden one-line field, its variable name and the Remember toggle. */
 .question-secret { display: grid; gap: 6px; }
-.question-secret .input-with-icon input { height: var(--field-h); border-radius: var(--radius-lg); background: var(--surface-sunken); font-family: var(--font-mono); font-size: var(--text-sm); }
+.question-secret .input-with-icon input { font-family: var(--font-mono); font-size: var(--text-sm); }
 .question-secret-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .question-secret-foot .muted { flex: 1; min-width: 0; }
 .question-remember[aria-pressed="true"] { color: var(--accent-text); background: var(--accent-soft); }
@@ -5469,7 +5482,7 @@ input[type="radio"]:focus-visible {
 }
 
 .office-file-meta {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--text-3);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5677,25 +5690,38 @@ input[type="radio"]:focus-visible {
 .xlsx-grid-wrap {
   overflow: auto;
   max-height: calc(100vh - 150px);
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
 }
 
 .xlsx-grid {
   border-collapse: collapse;
   table-layout: fixed;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 
 .xlsx-grid th,
 .xlsx-grid td {
-  border: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
   padding: 3px 6px;
   height: 22px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.xlsx-grid th:last-child,
+.xlsx-grid td:last-child {
+  border-right: 0;
+}
+
+.xlsx-grid tr:last-child th,
+.xlsx-grid tr:last-child td {
+  border-bottom: 0;
 }
 
 .xlsx-grid th {
@@ -5726,20 +5752,21 @@ input[type="radio"]:focus-visible {
 }
 
 .xlsx-tabs button {
-  border: 1px solid var(--border);
-  border-top: none;
+  border: 0;
   border-radius: 0 0 var(--radius-xs) var(--radius-xs);
   background: var(--surface-sunken);
   color: var(--text-2);
   padding: 4px 12px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   cursor: pointer;
+  transition: background var(--duration-fast), color var(--duration-fast);
 }
 
 .xlsx-tabs button.active {
   background: var(--surface);
   color: inherit;
   font-weight: 600;
+  box-shadow: var(--shadow-xs);
 }
 
 /* docx-preview draws white pages; give them a neutral backdrop in both themes. */
@@ -5750,7 +5777,7 @@ input[type="radio"]:focus-visible {
 }
 
 .docx-preview .docx-wrapper > section.docx {
-  box-shadow: 0 1px 4px rgb(0 0 0 / 0.18);
+  box-shadow: var(--media-shadow);
   margin-bottom: 16px;
 }
 
@@ -5764,9 +5791,10 @@ input[type="radio"]:focus-visible {
 .pptx-canvas {
   width: 100%;
   height: auto;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-sm);
-  background: #fff;
+  background: var(--paper-surface);
+  box-shadow: var(--shadow-xs);
 }
 
 .pptx-nav {
@@ -5784,10 +5812,11 @@ input[type="radio"]:focus-visible {
 .chart-figure {
   margin: 0;
   padding: 12px;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-sm);
-  background: #fff;
-  color: #1f1f1f;
+  background: var(--paper-surface);
+  color: var(--paper-ink);
+  box-shadow: var(--shadow-xs);
 }
 
 .chart-canvas {
@@ -5822,7 +5851,7 @@ input[type="radio"]:focus-visible {
 }
 
 /* Windows / Linux: native window controls occupy the top-right 32px overlay. */
-.desktop-chrome:not(.window-controls-left) .sidebar-top {
+.desktop-chrome:not(.window-controls-left) :is(.sidebar-top, .sidebar .side-top) {
   height: var(--header-h);
 }
 
@@ -5855,11 +5884,12 @@ input[type="radio"]:focus-visible {
 /* A sidebar fold carries the header to or from the macOS traffic lights mid-slide; that clearance
    eases in and out with the panel instead of snapping the title sideways. (The right-hand clearance
    follows the fold on its own, through --window-controls-gap.) */
-.desktop-chrome .app.panels-moving :is(.sidebar-top, .conv-header, .wb-header) {
+.desktop-chrome .app.panels-moving :is(.sidebar-top, .sidebar .side-top, .conv-header, .wb-header) {
   transition: padding-left var(--duration-panel) var(--ease-out);
 }
 
 .desktop-chrome .sidebar-top,
+.desktop-chrome .sidebar .side-top,
 .desktop-chrome .conv-header,
 .desktop-chrome .wb-titlebar,
 .desktop-chrome .wb-header,
@@ -5892,6 +5922,7 @@ input[type="radio"]:focus-visible {
 }
 
 .desktop-chrome .sidebar-top button,
+.desktop-chrome .sidebar .side-top button,
 .desktop-chrome .conv-header-actions,
 .desktop-chrome .wb-titlebar button,
 .desktop-chrome .conv-title,
@@ -5925,7 +5956,7 @@ input[type="radio"]:focus-visible {
   border: none;
   background: none;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   border-radius: var(--radius-xs);
@@ -6907,6 +6938,7 @@ input[type="checkbox"].switch::after {
 
 .voice-note {
   min-width: 0;
+  max-width: min(220px, 38vw);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

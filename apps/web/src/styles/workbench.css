@@ -29,8 +29,7 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  /* The frame (app.md): the third column, flush beside the chat with a hairline between them. */
-  border-left: 1px solid var(--border);
+  /* The frame (app.md): the third column, flush beside the chat with no border. */
   background: var(--bg);
   container: workbench / inline-size;
 }
@@ -389,11 +388,7 @@
   overflow: hidden;
 }
 
-/* The terminal is exact content on a near-identical tone: it keeps a hairline (umbrella/work.md).
-   Files and Changes are one white card with the list as a column on the panel tone inside it. */
-.wb-card.terminal-card {
-  border: 1px solid var(--border);
-}
+/* Terminal keeps its own tone inside the card; frame.css owns the outer work-surface edge. */
 
 .wb-card.wb-scroll {
   display: block;

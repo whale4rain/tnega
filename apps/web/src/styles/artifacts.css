@@ -648,6 +648,11 @@
   list-style: none;
 }
 
+.art-grid > li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 220px;
+}
+
 .art-tile {
   display: flex;
   flex-direction: column;
@@ -666,6 +671,11 @@
 
 .art-tile:hover {
   background: var(--surface-active);
+}
+
+.art-tile:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
 }
 
 .art-tile .art-thumb {

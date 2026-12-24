@@ -62,6 +62,7 @@ label,
     --field-h: 44px;
     --menu-item-h: 44px;
     --nav-row-h: 44px;
+    --side-row-h: 44px;
     --control-lg: 40px;
     --control: 40px;
     --control-sm: 36px;
@@ -364,10 +365,8 @@ label,
     display: none;
   }
 
-  /* Sidebar rows for a thumb. */
-  .session-button,
-  .side-row,
-  .side-new {
+  /* Sidebar rows for a thumb (rows inherit --side-row-h: 44px). */
+  .session-button {
     min-height: 44px;
   }
 
@@ -435,7 +434,7 @@ label,
 
   .files-tree-pane .file-tree-row,
   .wb-list .change-row {
-    min-height: 40px;
+    min-height: 44px;
   }
 
   /* Background tasks earn a place in the header only while there are some. */
@@ -519,11 +518,11 @@ label,
     --nav-pill-h: 40px;
   }
 
-  /* Copy, edit, retry, fork under a turn: 40 tall, wide enough for words. */
+  /* Copy, edit, retry, fork under a turn: 44 tall, wide enough for words. */
   .turn-action {
     width: auto;
-    min-width: 40px;
-    height: 40px;
+    min-width: 44px;
+    height: 44px;
     justify-content: center;
     white-space: nowrap;
   }
@@ -537,30 +536,35 @@ label,
   }
 
   .main-message .turn-actions .icon-button.tiny {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
   }
 
-  /* The close on a Workbench tab: 32 to hit, still a small cross. */
+  /* The close on a Workbench tab: 44px touch target without changing the rail visually. */
+  .app .wb-header,
+  .app .wb-rail {
+    height: 44px;
+  }
+
   .wb-tab-close,
   .wb-subtab-close {
-    width: 32px;
-    height: 32px;
-    margin-right: -6px;
+    width: 44px;
+    height: 44px;
+    margin-right: -10px;
   }
 
   /* Folded notes in a thread open with a tap anywhere on their line. */
   .thread-brief-head,
   .relay-note-head {
-    min-height: 40px;
+    min-height: 44px;
   }
 }
 
 @media (max-width: 860px) {
-  /* Small segmented choices (diff layout, ranges): tall enough to hit. */
+  /* Small segmented choices (diff layout, ranges): 44px touch target. */
   .segmented.small button {
-    min-width: 36px;
-    height: 36px;
+    min-width: 44px;
+    height: 44px;
   }
 }
 

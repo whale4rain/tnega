@@ -326,9 +326,10 @@
   display: block;
   width: 100%;
   height: min(70vh, 720px);
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-xl);
   background: var(--surface);
+  box-shadow: var(--shadow-xs);
 }
 
 /* --- thread view: outcomes first ---------------------------------------- */
@@ -440,14 +441,10 @@
 .tab-badge {
   display: inline-grid;
   place-items: center;
-  min-width: 17px;
-  height: 17px;
-  padding: 0 4px;
-  border-radius: var(--radius-full);
-  background: var(--accent);
-  color: var(--text-inverse);
-  font-size: 10.5px;
-  font-weight: 700;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .side-scroll {
@@ -716,12 +713,12 @@
 }
 
 .tag {
-  padding: 0 7px;
-  border-radius: var(--radius-full);
-  background: var(--accent-soft);
-  color: var(--accent-text);
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--text-2);
   font-size: var(--text-xs);
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .memory-meta {
@@ -1009,14 +1006,14 @@
 .reply-chip-you {
   display: inline-grid;
   place-items: center;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   flex: none;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   background: var(--text);
   color: var(--bg);
-  font-size: 9px;
-  font-weight: 700;
+  font-size: var(--text-xs);
+  font-weight: 600;
 }
 
 .reply-chip-label {
@@ -1881,10 +1878,10 @@ button.board-chip.active {
   opacity: 1;
 }
 
-/* It floats over the message, so it is a popover: hairline plus the popover shadow. */
+/* It floats over the message, so it is a popover: soft layered shadow, no outline. */
 .reaction-picker > .icon-button {
   background: var(--surface-raised);
-  border: 1px solid var(--border);
+  border: 0;
   box-shadow: var(--shadow-md);
   color: var(--text-3);
 }
@@ -1902,7 +1899,7 @@ button.board-chip.active {
   gap: 2px;
   padding: 4px;
   border-radius: var(--radius-xl);
-  border: 1px solid var(--border);
+  border: 0;
   background: var(--glass-surface);
   box-shadow: var(--shadow-md);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));

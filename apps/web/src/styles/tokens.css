@@ -122,6 +122,13 @@
   --glass-blur: 12px;
   --glass-saturate: 1.4;
   --glass-surface: color-mix(in srgb, var(--surface-raised) calc(var(--glass-alpha) * 100%), transparent);
+
+  /* Theme-independent media & paper preview tokens (light slides/charts stay crisp in dark mode). */
+  --media-scrim: rgba(0, 0, 0, 0.72);
+  --media-ink: #ffffff;
+  --media-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  --paper-surface: #ffffff;
+  --paper-ink: #1f1f1f;
 }
 
 :root,
@@ -814,8 +821,6 @@
 :root,
 [data-theme],
 [data-palette] {
-  /* "Your turn" (app.md, Status words): the palette's warm signal colour. */
-  --status-you: var(--warn);
   --series-system: var(--syntax-comment);
   --series-tools: var(--syntax-number);
   --series-user: var(--syntax-string);
@@ -824,11 +829,11 @@
   --series-results: var(--syntax-property);
   --series-output: var(--syntax-type);
   --series-other: var(--border-strong);
-  /* The side panel's context meter (app.md, "Side panel"): ink, then three earth tones from the
-     palette's own signal colours, so every palette and both themes follow. */
+  /* The side panel's context meter (app.md, "Side panel"): ink, then three neutral/earth tones
+     derived without --attention so rust stays strictly reserved for "needs you". */
   --meter-system: var(--text);
-  --meter-tools: color-mix(in srgb, var(--attention) 45%, var(--text-2));
-  --meter-files: color-mix(in srgb, var(--attention) 30%, var(--border-strong));
+  --meter-tools: var(--text-2);
+  --meter-files: color-mix(in srgb, var(--warn) 42%, var(--border-strong));
   --meter-chat: color-mix(in srgb, var(--success) 45%, var(--border-strong));
 }
 

@@ -512,8 +512,7 @@
 
 .review-diff {
   min-width: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
+  overflow: auto;
   padding: 0 0 12px;
 }
 
@@ -527,7 +526,8 @@
 
 .review-table {
   width: 100%;
-  table-layout: fixed;
+  min-width: 100%;
+  table-layout: auto;
   border-collapse: collapse;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
@@ -536,8 +536,7 @@
 .review-row td {
   padding: 1px 6px;
   vertical-align: top;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  white-space: pre;
 }
 
 .review-row.is-add { background: var(--success-soft); }
@@ -582,6 +581,7 @@
 }
 
 .review-note {
+  max-width: 640px;
   padding: 10px 12px;
   border-radius: var(--radius-md);
   background: var(--surface-sunken);

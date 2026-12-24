@@ -165,7 +165,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
+  width: calc(100% + 12px);
   min-height: var(--side-row-h);
   padding: 4px 6px;
   margin: 0 -6px;
@@ -173,11 +173,17 @@
   color: var(--text);
   font-size: var(--text-sm);
   text-align: left;
-  box-sizing: content-box;
+  box-sizing: border-box;
+  transition: background var(--duration-fast), color var(--duration-fast);
 }
 
 button.overview-row:hover {
   background: var(--surface-hover);
+}
+
+button.overview-row:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
 }
 
 .overview-row.two {
@@ -366,4 +372,47 @@ button.overview-row:hover {
 .conv-crumb-sep {
   margin-inline: 6px;
   color: var(--text-3);
+}
+
+/* --- Shared Suspense fallbacks (quiet, non-jumping, compositor-only pulse) --------------------- */
+
+.lazy-fallback {
+  display: grid;
+  place-items: center;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 240px;
+  background: var(--bg);
+}
+
+.panel-loading {
+  display: grid;
+  place-items: center;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 160px;
+  background: var(--surface);
+}
+
+.lazy-fallback::before,
+.panel-loading::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--text-3);
+  animation: lazy-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes lazy-pulse {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 0.65; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lazy-fallback::before,
+  .panel-loading::before {
+    animation: none;
+    opacity: 0.45;
+  }
 }

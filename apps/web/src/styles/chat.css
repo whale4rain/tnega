@@ -334,13 +334,14 @@ button.files-card-open:hover {
   color: var(--text);
   font-size: var(--text-sm);
   text-align: left;
+  transition: background var(--duration-fast), box-shadow var(--duration-fast);
 }
 
 .approval-answer:hover {
   background: color-mix(in srgb, var(--surface-raised) 50%, transparent);
 }
 
-/* The chosen answer is a lifted row; focus moves it, so no ring is drawn on top. */
+/* The chosen answer is a lifted row; keyboard focus always shows a crisp inset ring. */
 .approval-answer.is-active {
   background: var(--surface-raised);
   box-shadow: var(--shadow-xs);
@@ -348,7 +349,8 @@ button.files-card-open:hover {
 }
 
 .approval-answer:focus-visible {
-  outline: none;
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
 }
 
 .approval-key {
@@ -513,5 +515,6 @@ button.files-card-open:hover {
 }
 
 .voice-captions .voice-note {
+  max-width: none;
   white-space: normal;
 }
