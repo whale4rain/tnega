@@ -216,9 +216,9 @@ export function SkyPanel({ state, visible = true, onOpenThread, onAnswer, onOpen
   return (
     <div className="wb-view sky-view" aria-label="Sky">
       <div className="wb-card wb-flow wb-scroll sky-scroll">
-        <header className="board-head">
-          <h2 className="board-title">{state.project.name}</h2>
-          <span className="board-going">{skySummary(sky)}</span>
+        <header className="sky-head">
+          <h2 className="sky-title">{state.project.name}</h2>
+          <span className="sky-summary">{skySummary(sky)}</span>
           {onOpenFull && <button type="button" className="text-button sky-all" title="Watch every project's sky at once" onClick={onOpenFull}>All skies</button>}
         </header>
         <SkyList sky={sky} onOpenThread={onOpenThread} onAnswer={onAnswer} label={`Project sky: ${skySummary(sky)}`} />
