@@ -63,10 +63,10 @@ label,
     --menu-item-h: 44px;
     --nav-row-h: 44px;
     --side-row-h: 44px;
-    --control-lg: 40px;
-    --control: 40px;
-    --control-sm: 36px;
-    --composer-button: 40px;
+    --control-lg: 44px;
+    --control: 44px;
+    --control-sm: 40px;
+    --composer-button: 44px;
     --composer-h: 52px;
     --panel-gap: 8px;
   }
@@ -135,9 +135,10 @@ label,
     display: none;
   }
 
-  /* The header's word buttons sit close so the title keeps room to read. */
+  /* The header's word buttons sit close so the title keeps room to read, still 44 tall for a thumb. */
   .conv-header .text-button {
-    padding: 0 5px;
+    min-height: var(--control-lg);
+    padding: 0 6px;
     font-size: var(--text-sm);
   }
 
@@ -206,16 +207,62 @@ label,
     border-radius: 22px;
   }
 
-  .composer-bar .word-choice {
-    padding: 0 8px;
+  /* When the composer carries a model picker, wrap the bar cleanly into two thumb-sized rows
+     so Dictate, Voice mode and Send stay true 44px circles and the model name has room to read. */
+  .composer-bar:has(> .composer-leading) {
+    flex-wrap: wrap;
+    row-gap: 4px;
   }
 
-  /* A long model name gives way before anything else does. */
-  .composer-bar .word-choice[aria-label^="Model:"] > span {
-    max-width: 30vw;
+  .composer-bar:has(> .composer-leading) > .composer-leading {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .composer-bar:has(> .composer-leading) > .composer-trail {
+    flex: 1 0 100%;
+    justify-content: flex-end;
+  }
+
+  .composer-bar:has(> .composer-leading) > .composer-trail > .menu-root:first-child {
+    margin-right: auto;
+  }
+
+  .composer-bar .word-choice {
+    padding: 0 10px;
+  }
+
+  .composer-bar .word-choice[aria-label^="Model:"] {
+    max-width: 100%;
+  }
+
+  /* Home & Pull requests controls: at least 44px tall for a thumb. */
+  .home-chip {
+    min-height: 44px;
+    padding: 0 10px;
+  }
+
+  .pull-list-head {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .pull-filter {
+    min-height: 44px;
+    padding: 0 10px;
+  }
+
+  .pull-row-lines {
+    min-height: 44px;
+    justify-content: center;
   }
 
   /* Keep Cancel and Done reachable inside the phone composer bar. */
+  .composer-trail:has(> .voice-strip) {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
   .voice-strip {
     gap: var(--space-1);
     padding-left: 8px;

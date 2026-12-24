@@ -3958,6 +3958,7 @@ input[type="radio"]:focus-visible {
 .composer-attach {
   display: grid;
   place-items: center;
+  flex: none;
   width: var(--composer-button);
   height: var(--composer-button);
   border-radius: var(--radius-full);
