@@ -12,6 +12,7 @@ import { useWorkLists } from './lib/work-lists'
 import { allWork, sessionKind, type WorkItem } from './lib/work-items'
 import { ArtifactFull, changeContext, type ChangeRequest } from './components/artifacts/ArtifactFull'
 import { ArtifactsPage } from './components/artifacts/ArtifactsPage'
+import { SkiesPage } from './components/project/SkiesPage'
 import { Workbench, WORKBENCH_MIN_WIDTH, type WorkbenchProject } from './components/workbench/Workbench'
 import { enterProject, openDoc, openSideChat, openTool, persisted, restore, SIDE_CHAT_KEY, toggle, type WorkbenchState } from './lib/workbench'
 import { panelShortcut } from './lib/panel-shortcuts'
@@ -49,7 +50,12 @@ interface ProjectRoute {
 
 function sessionFromHash(): string | undefined {
   const id = location.hash.replace(/^#\/?/, '')
-  return /^[\w-]{6,}$/.test(id) && id !== 'artifacts' ? id : undefined
+  return /^[\w-]{6,}$/.test(id) && id !== 'artifacts' && id !== 'skies' ? id : undefined
+}
+
+/** Every project's sky at once (`#skies`, docs/design/app.md, "Sky"). */
+function skiesFromHash(): boolean {
+  return /^#\/?skies$/.test(location.hash)
 }
 
 /** The Artifacts page (`#artifacts`) or one artifact filling the main area (`#artifacts/<id>`). */
@@ -102,6 +108,7 @@ export function App() {
   const [projectsFor, setProjectsFor] = useState<string | undefined>()
   const [selectedId, setSelectedId] = useState<string | undefined>(sessionFromHash)
   const [artifactRoute, setArtifactRoute] = useState<ArtifactRoute | undefined>(artifactFromHash)
+  const [skiesOpen, setSkiesOpen] = useState(skiesFromHash)
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 860)
   // The search window (Ctrl+K, or the search button atop the sidebar).
   const [searching, setSearching] = useState(false)
@@ -404,6 +411,7 @@ export function App() {
   const select = useCallback((id: string | undefined) => {
     setMode('sessions')
     setArtifactRoute(undefined)
+    setSkiesOpen(false)
     setSelectedId(id)
     // Transcripts belong to the session being left; the workspace tools stay.
     setWorkbench(current => ({ ...current, docs: current.docs.filter(doc => doc.kind !== 'subagent'), ...(current.active.startsWith('subagent:') ? { active: 'files' } : {}) }))
@@ -414,6 +422,7 @@ export function App() {
   const openProject = useCallback((id: string | undefined, threadId?: string) => {
     setMode('projects')
     setArtifactRoute(undefined)
+    setSkiesOpen(false)
     setProjectRoute({ ...(id ? { id } : {}), ...(threadId ? { threadId } : {}) })
     setHash(id ? `#p/${id}${threadId ? `/${threadId}` : ''}` : '')
     if (window.innerWidth <= 860) setSidebarOpen(false)
@@ -430,7 +439,11 @@ export function App() {
     const onHash = () => {
       const project = projectFromHash()
       const artifacts = artifactFromHash()
-      if (artifacts) {
+      setSkiesOpen(skiesFromHash())
+      if (skiesFromHash()) {
+        setMode('sessions')
+        setArtifactRoute(undefined)
+      } else if (artifacts) {
         setMode('sessions')
         setArtifactRoute(artifacts)
       } else if (project) {
@@ -497,15 +510,25 @@ export function App() {
 
   const openArtifacts = () => {
     setMode('sessions')
+    setSkiesOpen(false)
     setArtifactRoute({ kind: 'all' })
     setHash('#artifacts')
     if (window.innerWidth <= 860) setSidebarOpen(false)
   }
   const openArtifactFull = (id: string, from?: 'all') => {
     setMode('sessions')
+    setSkiesOpen(false)
     setArtifactRoute({ kind: 'one', id, ...(from ? { from } : {}) })
     setHash(`#artifacts/${id}`)
     // It fills the main area, so the side panel folds away to give it the room.
+    setWorkbench(current => ({ ...current, open: false }))
+  }
+  /** The Sky tab's "All skies": every project's sky fills the main area. */
+  const openSkies = () => {
+    setMode('sessions')
+    setArtifactRoute(undefined)
+    setSkiesOpen(true)
+    setHash('#skies')
     setWorkbench(current => ({ ...current, open: false }))
   }
   /** In the chat an artifact opens as a side-panel tab; on a phone it fills the screen. */
@@ -692,12 +715,26 @@ export function App() {
             onWorkbench={setWorkbench}
             panelSlot={projectSlot}
             onPanelTabs={setProjectTabs}
+            onOpenSkies={openSkies}
             titleSlot={titleSlot}
           />
         )
         : null)}
 
-      {inProject && workspace ? null : workspace && artifactRoute?.kind === 'all'
+      {inProject && workspace ? null : workspace && skiesOpen
+        ? (
+          <SkiesPage
+            workspace={workspace}
+            projects={projects}
+            sidebarOpen={sidebarOpen}
+            onToggleSidebar={() => setSidebarOpen(open => !open)}
+            onOpenProject={(id, threadId) => {
+              openProject(id, threadId)
+              setWorkbench(current => ({ ...current, open: true }))
+            }}
+          />
+        )
+        : workspace && artifactRoute?.kind === 'all'
         ? (
           <ArtifactsPage
             workspaces={workspaces ?? NO_WORKSPACES}

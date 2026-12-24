@@ -143,6 +143,8 @@ try {
         await page.getByRole('button', { name: 'Expand', exact: true }).click()
         await page.getByRole('button', { name: 'Open in side panel', exact: true }).waitFor()
       }],
+      ['sky', '#p/sky', async page => page.locator('.sky-scene').first().waitFor(), undefined, 'sky'],
+      ['skies', '#skies', async page => page.locator('.skies-tile').nth(3).waitFor(), undefined, 'sky'],
       ['thread', '#p/project/writer', async page => page.getByText('Done. The headings are shorter.').first().waitFor()],
       ['projects', '', async page => page.getByRole('heading', { name: 'Projects' }).waitFor(), 'projects'],
       // Snow needs motion, and time to settle on the bubbles and the composer.
@@ -167,13 +169,13 @@ try {
     for (const [name, hash, ready, mode, motion] of shots) {
       if (only && !only.includes(name)) continue
       const context = await browser.newContext({ viewport: { width: Number(process.env.SHOTS_WIDTH ?? 1724), height: Number(process.env.SHOTS_HEIGHT ?? 978) }, deviceScaleFactor: scale, reducedMotion: motion ? 'no-preference' : 'reduce' })
-      await installFixtures(context)
+      await installFixtures(context, { skies: motion === 'sky' })
       await context.addInitScript(({ workspace, theme, origin, mode, motion }) => {
         if (location.origin !== origin) return
         localStorage.setItem('tnega.workspace', workspace)
         localStorage.setItem('tnega.theme', theme)
         if (mode) localStorage.setItem('tnega.mode', mode)
-        localStorage.setItem('tnega.snow', motion === 'snow' ? 'on' : 'off')
+        localStorage.setItem('tnega.snow', motion === 'snow' || (motion === 'sky' && theme === 'dark') ? 'on' : 'off')
       }, { workspace, theme, origin, mode, motion })
       const page = await context.newPage()
       const errors = []
