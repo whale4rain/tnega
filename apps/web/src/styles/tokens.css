@@ -830,6 +830,16 @@
 :root,
 [data-theme],
 [data-palette] {
+  /* Status beads (app.md, "Signals"): highlight, body and rim of a water bead, from the palette's
+     rust and ink so every palette follows. Paper sets the drawn tones itself, below. */
+  --bead-you-hi: color-mix(in srgb, var(--attention) 62%, #ffffff);
+  --bead-you-mid: var(--attention);
+  --bead-you-rim: color-mix(in srgb, var(--attention) 68%, #000000);
+  --bead-work-hi: color-mix(in srgb, var(--text) 62%, var(--bg));
+  --bead-work-mid: var(--text);
+  --bead-work-rim: color-mix(in srgb, var(--text) 68%, #000000);
+  --bead-light: #ffffff;
+  --bead-shadow: color-mix(in srgb, var(--text) 12%, transparent);
   /* "Your turn" (app.md, Status words): the palette's warm signal colour. */
   --status-you: var(--warn);
   --series-system: var(--syntax-comment);
@@ -846,6 +856,39 @@
   --meter-tools: color-mix(in srgb, var(--attention) 45%, var(--text-2));
   --meter-files: color-mix(in srgb, var(--attention) 30%, var(--border-strong));
   --meter-chat: color-mix(in srgb, var(--success) 45%, var(--border-strong));
+}
+
+/* In the dark the working bead is pale (light ink on a dark page): its rim falls back towards the
+   page, and the shadow is black. */
+[data-theme="dark"],
+[data-theme="dark"][data-palette],
+[data-theme="dark"] [data-palette] {
+  --bead-work-hi: color-mix(in srgb, var(--text) 70%, #ffffff);
+  --bead-work-mid: color-mix(in srgb, var(--text) 78%, var(--bg));
+  --bead-work-rim: color-mix(in srgb, var(--text) 45%, var(--bg));
+  --bead-you-rim: color-mix(in srgb, var(--attention) 62%, var(--bg));
+  --bead-shadow: rgba(0, 0, 0, 0.5);
+}
+
+/* Paper, the default: the tones drawn on board 37 (InkBead), and their dark pair. */
+[data-palette="paper"][data-theme="light"] {
+  --bead-you-hi: #e08a5e;
+  --bead-you-mid: #a9390c;
+  --bead-you-rim: #7a2606;
+  --bead-work-hi: #77746d;
+  --bead-work-mid: #2a2926;
+  --bead-work-rim: #111110;
+  --bead-shadow: rgba(27, 27, 25, 0.12);
+}
+
+[data-palette="paper"][data-theme="dark"] {
+  --bead-you-hi: #f2b48c;
+  --bead-you-mid: #d9763f;
+  --bead-you-rim: #8f3e14;
+  --bead-work-hi: #f7f4ee;
+  --bead-work-mid: #bdb8ae;
+  --bead-work-rim: #6f6b63;
+  --bead-shadow: rgba(0, 0, 0, 0.5);
 }
 
 /*

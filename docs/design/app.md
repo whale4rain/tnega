@@ -65,12 +65,21 @@ A part never shows more than one signal and one grey line until asked.
 
 Status is a signal, not a word (`Signal.tsx`, `lib/work-items.ts`):
 
-- rust dot: needs you;
-- pulsing grey dot: working (still under `prefers-reduced-motion`);
+- rust bead: needs you (a failure too);
+- ink bead: working. A tiny bead rolls in from the top right and merges, and the bead wobbles
+  (2.2 s loop, each row at its own phase; still under `prefers-reduced-motion`);
 - otherwise the time since it last changed, in `--text-3` ("now", "5m", "3h", "Tue", "Oct 3").
 
+The mark is a **water bead** like rain on glass (Ocean Rain, 12-24; board 37 InkBead): a smooth,
+slightly uneven oval with a radial gradient (light centre, colour, darker rim), a white light catch
+at the top left, a faint glint at the bottom right, a soft offset shadow and two or three tiny beads
+beside it. It is `Bead` in `Signal.tsx`; 12 px in rows, 11 px in the title bar (`--bead-size`).
+Tones are only the `--bead-*` tokens: Paper uses the drawn tones; other palettes derive them from
+`--attention` and `--text`. In the dark, the working bead is pale (light ink on a dark page) and the
+shadow is black. Never draw a flat round dot for status.
+
 The word ("Needs you", "Working", "Done") is for screen readers and tooltips only. A folded group
-keeps one signal: a rust dot if anything in it needs you, else a grey dot and how many work.
+keeps one signal: a rust bead if anything in it needs you, else an ink bead and how many work.
 
 ## Sidebar
 
@@ -123,7 +132,7 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
 - **Changed files** are one filled tile (no outline): "Edited 3 files" over their names in grey, the line counts at
   the right; it opens the change.
 - **An approval** is part of the composer, never in the panel: a tinted band on top of the same
-  raised shell, with the chosen answer as a lifted white row. It holds a rust dot and
+  raised shell, with the chosen answer as a lifted white row. It holds a rust bead and
   the question ("Run this command?"), why in grey at the right, the command in a sunken mono
   box, then numbered answers. 1 Yes (this call only), 2 Yes, and … from now on (only when the
   call offers a scope for the session), 3 No, tell tnega what to do instead (hands the composer
@@ -145,10 +154,10 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
   Changes, Ctrl+Shift+F Files, Ctrl+` Terminal, Ctrl+; Side chat (⌘ on a Mac). Ctrl+J shows or
   hides the panel.
 - **Tabs are underlined words** the height of the title bar. No counts. A tab that needs you gets
-  the rust dot after its word, nothing else. Tabs never look like buttons.
+  the rust bead after its word, nothing else. Tabs never look like buttons.
 - **Overview is first in the list** and reads top to bottom: Plan ("N of M", the current step in bold),
   Made (files changed with +/−, which opens Changes; outputs open a preview), Helpers (one line,
-  a signal dot), Running in background, Problems (last five). Empty sections are left out.
+  a signal bead), Running in background, Problems (last five). Empty sections are left out.
 - **The context meter** is pinned at the bottom of Overview: "Context · N% of 128k", one bar
   coloured by kind (System, Tool output, Files and memory, Chat, from `--meter-*`), and a
   "Compacts here" mark. Clicking it opens the full context view, which has no tab of its own
@@ -213,8 +222,8 @@ Settings, Appearance, Snow: In season (default, 15 December to 6 January), Alway
   kept. A refusal (no key, no microphone) is one grey line beside the microphone.
 - **Voice mode** is the waveform button beside the microphone. It opens a quiet sunken band on top
   of the same composer shell (like an approval, but never rust): the live level or the speaking
-  bars at the left, what you said in grey, what tnega says in ink, then Mute and End. A pulsing grey
-  dot replaces the bars while tnega thinks or its agent works. Escape ends it. Real work the talker
+  bars at the left, what you said in grey, what tnega says in ink, then Mute and End. A working ink
+  bead replaces the bars while tnega thinks or its agent works. Escape ends it. Real work the talker
   hands off appears in the chat as your own message.
 - **There is no Mode.** Auto / Plan / Goal and their backend are gone; the kind of work
   (Code / Docs / Chat) is chosen in the sidebar. Model, Thinking and permissions can change while a
@@ -246,13 +255,13 @@ A pull request lives in the task that opened it (boards 21-24). The seam is `pac
   state word, `head → base` in mono, files and +/-. **Checks**: one row each (check or x mark, name,
   time); a failing row has Log and "Ask tnega to fix". **Review**: open comments as filled tiles
   with "Ask tnega to address", Reply and Resolve; resolved ones are one grey line.
-- **Merge box** pinned at the panel foot, a filled tile: rust dot + "Not ready to merge" + grey
+- **Merge box** pinned at the panel foot, a filled tile: rust bead + "Not ready to merge" + grey
   reasons, or "Ready to merge". Squash and merge (disabled until ready), "Merge when ready" (turns
   on GitHub's auto-merge and asks tnega to fix checks and comments), Close PR.
 - **Chat card**: one per task, under the transcript: `PR #N · title`, a grey line (checks, open
-  comments), a rust dot when it needs you. It opens the tab.
+  comments), a rust bead when it needs you. It opens the tab.
 - **Home**: "Pull requests · N" above the work lists, with Needs you / Mine / To review / All as a
-  radio group; each row has a rust dot when it needs you and at most one action (Ask tnega to fix,
+  radio group; each row has a rust bead when it needs you and at most one action (Ask tnega to fix,
   Review, Merge, or a grey "Merge when ready" while it waits). Hidden without a key.
 - **Review mode**: someone else's open pull request opens as a review. Files on the left with a
   viewed mark each and "tnega's read" under them; the diff on the right with tnega's draft notes
