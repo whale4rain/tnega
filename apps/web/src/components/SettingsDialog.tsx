@@ -609,6 +609,9 @@ export function SettingsDialog({
               <SettingsCard title="Glass" description="Blurs what is behind a surface: on menus and dialogs only, everywhere, or a solid app.">
                 <ChoiceField id="glass" label="Glass" hideLabel value={display.glass} disabled={!onDisplayChange} onChange={value => onDisplayChange?.('glass', value)} options={[['floating', 'Floating only'], ['full', 'Everywhere'], ['off', 'Off']]} />
               </SettingsCard>
+              <SettingsCard title="Snow" description="Light snow falls over the chat and settles on it. In season means mid-December to early January. It stays off when your system asks for reduced motion.">
+                <ChoiceField id="snow" label="Snow" hideLabel value={display.snow} disabled={!onDisplayChange} onChange={value => onDisplayChange?.('snow', value)} options={[['season', 'In season'], ['on', 'Always'], ['off', 'Off']]} />
+              </SettingsCard>
             </>)}
 
             {panel('about', <>

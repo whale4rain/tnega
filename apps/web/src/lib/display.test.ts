@@ -8,8 +8,8 @@ afterEach(() => { cleanup(); localStorage.clear() })
 
 it('writes each preference as a root attribute that tokens.css reads', () => {
   const root = document.createElement('html')
-  applyDisplay(root, { palette: 'forest', density: 'comfortable', textSize: 'large', readingWidth: 'full', glass: 'full' })
-  expect(root.dataset).toMatchObject({ palette: 'forest', density: 'comfortable', textSize: 'large', reading: 'full', glass: 'full' })
+  applyDisplay(root, { palette: 'forest', density: 'comfortable', textSize: 'large', readingWidth: 'full', glass: 'full', snow: 'off' })
+  expect(root.dataset).toMatchObject({ palette: 'forest', density: 'comfortable', textSize: 'large', reading: 'full', glass: 'full', snow: 'off' })
   expect(root.getAttribute('data-text-size')).toBe('large')
 })
 

@@ -154,6 +154,31 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
   composer below messages the thread. On a phone there is no panel beside the chat, so a thread
   opens in the column directly.
 
+## Ask about a selection
+
+Select words in an answer or in your own message and an ink word button, "Ask tnega", appears at
+them (`SelectionAsk.tsx`). It opens a small raised box: the question, a send menu (chevron) and the
+send circle. The words stay marked while you type.
+
+- **Add to message** puts the quote in the composer as a context chip and the question as text,
+  to send with whatever else you write.
+- **Send now** does the same and sends at once (it needs a question).
+- **Default** picks which of the two Enter and the send circle do; Ctrl+Enter (⌘+Enter) does the
+  other. The choice is kept on this device.
+
+Escape closes the menu, then the box. Nothing else in the chat moves.
+
+## Snow
+
+Light snow falls over the chat's work surface and settles on the top edges of the filled things in
+it: your bubbles, code blocks, cards and the composer (`Snowfall.tsx`, `lib/snow.ts`). The drifts
+stay thin (at most 7 px, thinner over rounded corners) and melt slowly, and they move with what
+they sit on. Flakes are `--snow-flake`, settled snow `--snow` with a `--snow-shade` top. One canvas
+that never takes a click; it stops while the window is hidden.
+
+Settings, Appearance, Snow: In season (default, 15 December to 6 January), Always, Off. Never under
+`prefers-reduced-motion`.
+
 ## Composer
 
 - **One shell, two rows.** The text gets the whole top row. The bar below holds `+` and the
