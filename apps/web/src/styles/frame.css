@@ -194,10 +194,15 @@
   font: inherit;
   font-size: var(--text-sm);
   cursor: pointer;
+  transition: background var(--duration-fast), transform 60ms var(--ease-out);
 }
 
 .side-new:hover {
   background: color-mix(in srgb, var(--surface-active) 100%, var(--text) 5%);
+}
+
+.side-new:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .side-nav {
@@ -265,10 +270,15 @@
   font-size: var(--text-sm);
   text-align: left;
   cursor: pointer;
+  transition: background var(--duration-fast), color var(--duration-fast), transform 60ms var(--ease-out);
 }
 
 .side-row:hover {
   background: var(--surface-hover);
+}
+
+.side-row:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .side-row.on {
@@ -470,11 +480,29 @@
   font: inherit;
   font-size: var(--text-sm);
   cursor: pointer;
+  transition: background var(--duration-fast), color var(--duration-fast), transform 60ms var(--ease-out);
 }
 
 .home-chip:hover {
   background: var(--surface-hover);
   color: var(--text);
+}
+
+.home-chip:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side-new,
+  .side-row,
+  .home-chip {
+    transition: none;
+  }
+  .side-new:active:not(:disabled),
+  .side-row:active:not(:disabled),
+  .home-chip:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 .home-lists {

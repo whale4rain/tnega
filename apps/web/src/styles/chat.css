@@ -148,8 +148,223 @@
   animation: signal-pulse 1.4s ease-in-out infinite;
 }
 
+/* --- Living wait experience: kinetic sliced cloud, phrases, elapsed & rail sheen ------------- */
+
+.thinking-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.living-cloud-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  transition: opacity var(--duration-fast) var(--ease-out), transform 60ms var(--ease-out);
+}
+
+.living-cloud-button:hover {
+  opacity: 0.82;
+  transform: scale(1.06);
+}
+
+.living-cloud-button:active {
+  transform: scale(0.94);
+}
+
+.living-cloud-button:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.living-cloud {
+  display: block;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--text-2);
+  overflow: visible;
+  transform-origin: center;
+}
+
+.living-cloud-top {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cloud-float 2.6s ease-in-out infinite;
+}
+
+.living-cloud-base {
+  animation: cloud-breath 2.6s ease-in-out infinite;
+}
+
+.living-cloud.is-puffed {
+  animation: cloud-puff 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes cloud-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-1.4px); }
+}
+
+@keyframes cloud-breath {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.9; }
+}
+
+@keyframes cloud-puff {
+  0% { transform: scale(1) translateY(0); }
+  35% { transform: scale(1.18) translateY(-2px); }
+  72% { transform: scale(0.95) translateY(0); }
+  100% { transform: scale(1) translateY(0); }
+}
+
+.thinking-phrase {
+  animation: phrase-arrive 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.thinking-phrase.shimmer {
+  animation:
+    phrase-arrive 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    shimmer 2s linear infinite;
+}
+
+@keyframes phrase-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.thinking-elapsed,
+.thought-elapsed {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.working-current {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 36ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-weight: 400;
+}
+
+.tool-long-hint {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+/* Active step rail: a delicate 1px ink sheen glides inside the rail bounds without clipping focus rings. */
+.tool-group.is-live > .tool-group-list {
+  position: relative;
+}
+
+.tool-group.is-live > .tool-group-list::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -1px;
+  width: 1px;
+  height: 42%;
+  background: linear-gradient(to bottom, transparent, var(--text-2), transparent);
+  animation: rail-flow 2.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.agent-turn .tool-group.is-live > .tool-group-list :focus-visible {
+  outline-offset: -2px;
+}
+
+@keyframes rail-flow {
+  0% {
+    transform: translateY(0);
+    opacity: 0;
+  }
+  18% { opacity: 0.9; }
+  82% { opacity: 0.9; }
+  100% {
+    transform: translateY(138%);
+    opacity: 0;
+  }
+}
+
+/* Editorial streaming Thought mask: soft fades prevent clipped top/bottom lines. */
+.thought-body.is-live {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 18px, #000 calc(100% - 14px), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 18px, #000 calc(100% - 14px), transparent);
+}
+
+/* Composed answer arrival when a live turn settles. */
+.turn-settled .agent-body > :not(.process) {
+  animation: answer-arrive 180ms ease-out;
+}
+
+@keyframes answer-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Streaming table stability: isolate layout recalcs and keep numeric columns steady. */
+.table-scroll {
+  contain: layout;
+}
+
+.prose th,
+.prose td {
+  font-variant-numeric: tabular-nums;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .step-dot::before { animation: none; }
+  .step-dot::before,
+  .living-cloud-top,
+  .living-cloud-base,
+  .living-cloud.is-puffed,
+  .thinking-phrase,
+  .thinking-phrase.shimmer,
+  .turn-settled .agent-body > :not(.process) {
+    animation: none;
+  }
+  .thinking-phrase.shimmer {
+    background: none;
+    color: var(--text-2);
+  }
+  .living-cloud-button {
+    transition: none;
+  }
+  .living-cloud-button:hover,
+  .living-cloud-button:active {
+    transform: none;
+  }
+  .tool-group.is-live > .tool-group-list::before {
+    display: none;
+    animation: none;
+  }
 }
 
 /* The last lines a failed command printed, under its words. */

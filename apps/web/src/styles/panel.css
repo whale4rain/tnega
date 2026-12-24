@@ -15,6 +15,11 @@
   background: none;
   color: var(--text-2);
   font-size: var(--text-sm);
+  transition: color var(--duration-fast), border-color var(--duration-fast), transform 60ms var(--ease-out);
+}
+
+.app .wb-tab:active {
+  transform: scale(0.98);
 }
 
 .app .wb-tab:hover {
@@ -374,22 +379,25 @@ button.overview-row:focus-visible {
   color: var(--text-3);
 }
 
-/* --- Shared Suspense fallbacks (quiet, non-jumping, compositor-only pulse) --------------------- */
+/* --- Shared Suspense fallbacks (branded Paper sliced cloud + contextual label) ---------------- */
 
-.lazy-fallback {
-  display: grid;
-  place-items: center;
+.lazy-fallback,
+.panel-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
   flex: 1 1 auto;
   width: 100%;
-  min-height: 240px;
   background: var(--bg);
 }
 
+.lazy-fallback {
+  min-height: 240px;
+}
+
 .panel-loading {
-  display: grid;
-  place-items: center;
-  flex: 1 1 auto;
-  width: 100%;
   min-height: 160px;
   background: var(--surface);
 }
@@ -397,22 +405,52 @@ button.overview-row:focus-visible {
 .lazy-fallback::before,
 .panel-loading::before {
   content: "";
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-full);
+  width: 28px;
+  height: 28px;
   background: var(--text-3);
-  animation: lazy-pulse 1.4s ease-in-out infinite;
+  -webkit-mask: var(--brand-cloud-cuts) center / contain no-repeat, var(--brand-cloud) center / contain no-repeat;
+  -webkit-mask-composite: xor;
+  mask: var(--brand-cloud-cuts) center / contain no-repeat exclude, var(--brand-cloud) center / contain no-repeat;
+  animation: lazy-cloud 2.2s ease-in-out infinite;
 }
 
-@keyframes lazy-pulse {
-  0%, 100% { opacity: 0.25; }
-  50% { opacity: 0.65; }
+.lazy-fallback::after,
+.panel-loading::after {
+  content: attr(data-label);
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  letter-spacing: 0.01em;
+}
+
+.lazy-fallback:not([data-label])::after,
+.panel-loading:not([data-label])::after,
+.lazy-fallback[data-label=""]::after,
+.panel-loading[data-label=""]::after {
+  display: none;
+}
+
+@keyframes lazy-cloud {
+  0%, 100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 0.7;
+    transform: translateY(-2px);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .app .wb-tab {
+    transition: none;
+  }
+  .app .wb-tab:active {
+    transform: none;
+  }
   .lazy-fallback::before,
   .panel-loading::before {
     animation: none;
-    opacity: 0.45;
+    opacity: 0.5;
+    transform: none;
   }
 }

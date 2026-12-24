@@ -613,6 +613,33 @@ label,
     min-width: 44px;
     height: 44px;
   }
+
+  /* Crisp tactile tap feedback for mobile controls without hover flashes. */
+  .composer-bar .word-choice,
+  .pull-filter,
+  .home-row {
+    transition: background var(--duration-fast), color var(--duration-fast), transform 60ms var(--ease-out);
+  }
+
+  .composer-bar .word-choice:active:not(:disabled),
+  .pull-filter:active:not(:disabled),
+  .home-row:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-bar .word-choice,
+  .pull-filter,
+  .home-row {
+    transition: none;
+  }
+
+  .composer-bar .word-choice:active:not(:disabled),
+  .pull-filter:active:not(:disabled),
+  .home-row:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 /* A short phone (iPhone SE and the like): Settings gives its few rows to the settings themselves;

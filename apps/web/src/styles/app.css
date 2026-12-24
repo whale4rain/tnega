@@ -417,7 +417,11 @@ kbd {
   flex: none;
   border-radius: var(--radius-full);
   color: var(--text-2);
-  transition: background var(--duration-fast), color var(--duration-fast);
+  transition: background var(--duration-fast), color var(--duration-fast), transform 60ms var(--ease-out);
+}
+
+.icon-button:active:not(:disabled) {
+  transform: scale(0.96);
 }
 
 .icon-button:hover {
@@ -448,7 +452,7 @@ kbd {
   text-decoration: none;
   font-size: var(--text-md);
   white-space: nowrap;
-  transition: background var(--duration-fast), opacity var(--duration-fast), transform var(--duration-fast);
+  transition: background var(--duration-fast), opacity var(--duration-fast), transform 60ms var(--ease-out);
 }
 
 .button:focus-visible,
@@ -2645,12 +2649,19 @@ input[type="radio"]:focus-visible {
   contain-intrinsic-size: auto 240px;
 }
 
+@keyframes user-arrive {
+  from {
+    opacity: 0.78;
+    transform: translateY(4px);
+  }
+}
+
 .user-row {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 2px;
-  animation: fade-up 260ms var(--ease-out);
+  animation: user-arrive 140ms ease-out;
 }
 
 /* Your message: a sunken bubble on the right (Umbrella §5.1), the same shape as in a Project. It sits a
@@ -2795,7 +2806,7 @@ input[type="radio"]:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  animation: fade-up 260ms var(--ease-out);
+  animation: user-arrive 140ms ease-out;
 }
 
 .agent-avatar {
@@ -4121,7 +4132,7 @@ input[type="radio"]:focus-visible {
   border-radius: 50%;
   background: var(--accent);
   color: var(--text-inverse);
-  transition: background var(--duration-fast), opacity var(--duration-fast), transform var(--duration-fast);
+  transition: background var(--duration-fast), opacity var(--duration-fast), transform 60ms var(--ease-out);
 }
 
 .send-button:hover:not(:disabled) {
@@ -6950,5 +6961,15 @@ input[type="checkbox"].switch::after {
 @media (prefers-reduced-motion: reduce) {
   .voice-meter > span { transition: none; }
   .voice-meter.is-idle > span,
-  .voice-button.is-starting { animation: none; }
+  .voice-button.is-starting,
+  .user-row,
+  .agent-turn { animation: none; }
+  .button,
+  .icon-button,
+  .send-button,
+  .turn-action { transition: none; }
+  .button:active:not(:disabled),
+  .icon-button:active:not(:disabled),
+  .send-button:active:not(:disabled),
+  .turn-action:active { transform: none; }
 }
