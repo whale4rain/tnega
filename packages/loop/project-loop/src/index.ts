@@ -42,14 +42,19 @@ export interface ProjectLoopConfig {
   batch?: ReportBatching | false
   /**
    * Threads whose messages to the coordinator never wake it: every kind but
-   * a `request` (an approval the thread waits on), failures too, only joins its context, even the report that
-   * ends the last work it had out, and such a
-   * thread's work does not count as work still out for the others. For
+   * a `request` (an approval the thread waits on), failures too, only joins
+   * its context, even the report that ends the last work it had out, and such
+   * a thread's work does not count as work still out for the others. For
    * threads whose results reach the person another way (an extension's own
-   * screen).
+   * screen). `unread`: such a message does not even join the coordinator's
+   * context (it is delivered, sets the thread's state and is acknowledged),
+   * for an extension whose coordinator reads that work through its own tools.
    */
-  quietReports?: (thread: ThreadRecord) => boolean
+  quietReports?: (thread: ThreadRecord) => QuietReports
 }
+
+/** How a thread's messages reach the coordinator: `false` as usual, `true` quiet, `unread` quiet and kept out of its context. */
+export type QuietReports = boolean | 'unread'
 
 /** Timing of the coordinator's report batches. */
 export interface ReportBatching {
@@ -357,7 +362,7 @@ export class ProjectLoopRuntime {
   /** 子 Thread 最近一次发给父 Agent 的回报正文，用来避免重复补发。 */
   private readonly reported = new Map<string, string>()
   private known = new Map<string, ThreadRecord>()
-  private readonly quietReports: (thread: ThreadRecord) => boolean
+  private readonly quietReports: (thread: ThreadRecord) => QuietReports
   private dirty = false
   private running: Promise<void> | undefined
   private statusTail: Promise<void> = Promise.resolve()
@@ -723,7 +728,10 @@ export class ProjectLoopRuntime {
       if (this.disposed || this.isPaused()) return
       const events = await agent.session.read()
       if (this.disposed || this.isPaused()) return
-      const isNew = !admitted(events, envelope.messageId)
+      // A thread its extension keeps unread reaches the coordinator's state only, never its context.
+      const sender = envelope.sender.kind === 'agent' ? this.known.get(envelope.sender.id) : undefined
+      const unread = sender?.parentId === threadId && envelope.kind !== 'request' && this.quietReports(sender) === 'unread'
+      const isNew = !unread && !admitted(events, envelope.messageId)
       // 先把信封读出来的状态落定，再唤醒收件方。反过来的话，收件方可能在唤醒之后
       // 立刻跑完并回到 idle，随后到达的「开始工作」会把 idle 覆盖掉。
       await this.applyStateOnce(threadId, envelope)

@@ -26,7 +26,7 @@ import { toolJobs } from '@tnega/tool-jobs'
 import { ApprovalBroker, mountApprovalReview, mountThreadApprovals, permissionGuard, reviewAutomaticApproval, type PermissionMode } from '@tnega/approval-host'
 import { ptcCapability, runtimeCapabilities, type SandboxNetworkSource } from '@tnega/runtime'
 import type { SystemConfig } from '@tnega/config'
-import { projectLoop, type SettleRule } from '@tnega/project-loop'
+import { projectLoop, type QuietReports, type SettleRule } from '@tnega/project-loop'
 import { loopGuard } from '@tnega/loop-guard'
 import { projectLocal } from '@tnega/project-local'
 import type { ProjectKind, ProjectRecord, ProjectsService } from '@tnega/project'
@@ -140,10 +140,12 @@ export interface ProjectExtension {
   instructions?(record: ProjectRecord): ProjectInstructions | undefined
   /**
    * Threads of the projects it owns whose reports (all but approval
-   * requests) never wake the coordinator (see `quietReports` in `@tnega/project-loop`): their results
-   * reach the person through the extension's own screen.
+   * requests) never wake the coordinator (see `quietReports` in
+   * `@tnega/project-loop`): their results reach the person through the
+   * extension's own screen. `unread` also keeps them out of the
+   * coordinator's context.
    */
-  quietReports?(record: ProjectRecord, thread: ThreadRecord): boolean
+  quietReports?(record: ProjectRecord, thread: ThreadRecord): QuietReports
   /**
    * Tools that an agent of the projects it owns never sees or calls: the
    * coordinator (`thread.parentId` unset) when the extension routes work its
@@ -1393,7 +1395,10 @@ export class ProjectHost {
     const quiet = (this.options.extensions ?? []).flatMap(extension => extension.quietReports ? [extension.quietReports.bind(extension)] : [])
     await ctx.plugin(projectLoop, {
       projectId: record.id,
-      ...(quiet.length ? { quietReports: (thread: ThreadRecord) => quiet.some(rule => rule(record, thread)) } : {}),
+      ...(quiet.length ? { quietReports: (thread: ThreadRecord): QuietReports => {
+        const answers = quiet.map(rule => rule(record, thread))
+        return answers.includes('unread') ? 'unread' : answers.includes(true)
+      } } : {}),
       isPaused: () => record.paused === true,
       ...(extensionSettles.length ? { settles: ((call, input) => extensionSettles.some(rule => rule(call, input))) satisfies SettleRule } : {}),
     })

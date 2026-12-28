@@ -462,6 +462,35 @@ it('never wakes the coordinator for a thread it keeps quiet, and wakes on the la
   }
 })
 
+it('keeps an unread thread\'s reports out of the coordinator\'s context, and sets its state', async () => {
+  const root = await workspace()
+  const ctx = await mount(root, { quietReports: thread => thread.goal.startsWith('[unread]') ? 'unread' : false })
+  try {
+    const coordinator = await ctx.threads.ensureRoot(project)
+    const child = await ctx.threads.spawn({ parentId: coordinator.id, goal: '[unread] Fix it', label: 'Unread' })
+    await ctx.threads.setState(child.id, 'working')
+    const parent = await ctx.threads.activate(coordinator.id)
+    const report = await ctx.box.send({
+      sender: agentAddress(child.id),
+      recipients: [agentAddress(coordinator.id)],
+      placement: { kind: 'thread', threadId: child.id },
+      kind: 'complete',
+      text: 'Fixed in PR 12.',
+    })
+    await waitFor(
+      async () => (await ctx.box.delivery(report.messageId, agentAddress(coordinator.id)))?.status === 'acked' ? true : undefined,
+      'the report to be acknowledged',
+    )
+    await new Promise(resolve => setTimeout(resolve, 100))
+    const events = await parent.session.read()
+    expect(events.some(event => event.type === 'user/message' && event.payload.name === `box:${report.messageId}`)).toBe(false)
+    expect(events.some(event => event.type === 'turn/start')).toBe(false)
+    expect((await ctx.threads.get(child.id))?.state).not.toBe('working')
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
 it('answers the user in a thread in place without waking the coordinator', async () => {
   const root = await workspace()
   const ctx = await mount(root)
