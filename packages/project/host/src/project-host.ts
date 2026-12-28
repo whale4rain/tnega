@@ -144,6 +144,12 @@ export interface ProjectExtension {
    * reach the person through the extension's own screen.
    */
   quietReports?(record: ProjectRecord, thread: ThreadRecord): boolean
+  /**
+   * Tools that threads of the projects it owns never see or call, such as
+   * the coordination tools a thread whose results go elsewhere has no use
+   * for: a smaller request for each step.
+   */
+  hiddenThreadTools?(record: ProjectRecord, thread: ThreadRecord): readonly string[] | undefined
   apply(ctx: Context, project: ProjectExtensionTarget): void | Promise<void>
 }
 
@@ -1142,6 +1148,9 @@ export class ProjectHost {
     await ctx.plugin(runSummary)
     if (this.options.builtinTools !== false) await installBuiltinSkills()
     const maxDepth = this.options.maxDepth ?? DEFAULT_THREAD_LIMITS.maxDepth
+    const hiders = (this.options.extensions ?? []).flatMap(extension => extension.hiddenThreadTools ? [extension.hiddenThreadTools.bind(extension)] : [])
+    const roleOf = (thread: ThreadRecord) => projectAgentRole(thread, maxDepth, this.coordinatorExtra,
+      hiders.length ? new Set(hiders.flatMap(hide => hide(record, thread) ?? [])) : undefined)
     const forge = this.options.pullRequestForge
     const hostWorktrees = new ProjectWorktrees(this.workspace, directory, record.id, undefined, join(this.tnegaRoot, 'worktrees'), forge ? { forge } : {})
     // A thread in a box has its box from before its Agent exists: its branch is made in the box.
@@ -1182,7 +1191,7 @@ export class ProjectHost {
         catch (error) { return `Cannot verify code delivery: ${error instanceof Error ? error.message : String(error)}` }
       },
       setupAgent: async (agentCtx: Context, thread: ThreadRecord) => {
-        scopeAgentTools(agentCtx, projectAgentRole(thread, maxDepth, this.coordinatorExtra))
+        scopeAgentTools(agentCtx, roleOf(thread))
         const unattended = this.options.unattended
         if (unattended) {
           limitUnattendedTurns(agentCtx, unattended, {
@@ -1217,7 +1226,7 @@ export class ProjectHost {
         }
         if (!thread.parentId) return
         this.permissions.set(thread.id, thread.permission)
-        this.roles.set(thread.id, projectAgentRole(thread, maxDepth, this.coordinatorExtra))
+        this.roles.set(thread.id, roleOf(thread))
         const box = await boxFor(thread)
         if (box) {
           agentCtx.fiber.effect(() => () => {
@@ -1359,7 +1368,7 @@ export class ProjectHost {
     const permission: PermissionMode = this.options.permission
     const track = (entry: ThreadRecord): void => {
       this.permissions.set(entry.id, entry.permission)
-      this.roles.set(entry.id, projectAgentRole(entry, maxDepth, this.coordinatorExtra))
+      this.roles.set(entry.id, roleOf(entry))
     }
     await threads.ensureRoot(record)
     const threadApprovals = mountThreadApprovals(ctx, { projectId: record.id, approvals: this.options.approvals })

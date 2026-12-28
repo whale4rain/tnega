@@ -66,3 +66,41 @@ it('keeps the host prompt first and each extension\'s words as their own paragra
   expect(withExtensionInstructions(COORDINATOR_SYSTEM_PROMPT, [desk, blank], record, 'coordinator')).toBe(`${COORDINATOR_SYSTEM_PROMPT}\n\nYou run the Desk.`)
   expect(withExtensionInstructions(THREAD_SYSTEM_PROMPT, [], record, 'thread')).toBe(THREAD_SYSTEM_PROMPT)
 })
+
+it('keeps the tools an extension hides from its own projects\' threads', async () => {
+  const workspace = await mkdtemp(join(tmpdir(), 'tnega-hidden-tools-'))
+  cleanups.push(() => rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
+  cleanups.push(() => rm(workspaceProjectStateRoot(workspace), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
+  const offered: string[][] = []
+  const llm: LLMAdapter = {
+    complete: async (_messages, tools) => {
+      offered.push(tools.map(tool => tool.schema.name))
+      return { finishReason: 'stop', content: 'ok' }
+    },
+  }
+  const hider: ProjectExtension = {
+    name: 'hider',
+    hiddenThreadTools: (record, thread) => record.kind === 'desk' && thread.goal.startsWith('[work]') ? ['ask_user', 'spawn_thread'] : undefined,
+    apply: () => undefined,
+  }
+  const projects = new ProjectHost({
+    workspace, llm, systemConfig: { projectMemory: { enabled: false } }, builtinTools: false, permission: 'read-only', approvals: new ApprovalBroker(), extensions: [hider],
+  })
+  cleanups.push(() => projects.dispose())
+  const toolsOf = async (kind: string | undefined, goal: string): Promise<string[]> => {
+    offered.length = 0
+    const record = await projects.create({ name: `${kind ?? 'Plain'} ${goal}`, ...(kind ? { kind } : {}) })
+    const project = await projects.mount(record.id)
+    const child = await project.threads.spawn({ parentId: record.coordinatorId, goal })
+    const thread = await project.threads.activate(child.id)
+    await thread.followup({ text: 'Go' })
+    await thread.whenIdle()
+    return offered.at(-1) ?? []
+  }
+  const hidden = await toolsOf('desk', '[work] Fix it')
+  expect(hidden).not.toContain('ask_user')
+  expect(hidden).not.toContain('spawn_thread')
+  expect(hidden).toContain('send_project_message')
+  expect(await toolsOf('desk', 'Research it')).toContain('ask_user')
+  expect(await toolsOf(undefined, '[work] Fix it')).toContain('ask_user')
+})

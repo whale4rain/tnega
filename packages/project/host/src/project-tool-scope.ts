@@ -45,10 +45,15 @@ export type ProjectAgentRole =
   /** `hidden`: coordinator-only tools of project extensions. */
   | { kind: 'thread'; canSpawn: boolean; hidden?: ReadonlySet<string> }
 
-export function projectAgentRole(record: ThreadRecord, maxDepth: number, coordinatorExtra?: ReadonlySet<string>): ProjectAgentRole {
+/**
+ * `threadHidden`: tools a project extension keeps from this thread on top of
+ * its coordinator-only ones (a thread whose job never needs them).
+ */
+export function projectAgentRole(record: ThreadRecord, maxDepth: number, coordinatorExtra?: ReadonlySet<string>, threadHidden?: ReadonlySet<string>): ProjectAgentRole {
   if (record.parentId === undefined) return coordinatorExtra?.size ? { kind: 'coordinator', extra: coordinatorExtra } : { kind: 'coordinator' }
   const canSpawn = record.depth < maxDepth
-  return coordinatorExtra?.size ? { kind: 'thread', canSpawn, hidden: coordinatorExtra } : { kind: 'thread', canSpawn }
+  const hidden = new Set([...coordinatorExtra ?? [], ...threadHidden ?? []])
+  return hidden.size ? { kind: 'thread', canSpawn, hidden } : { kind: 'thread', canSpawn }
 }
 
 /** Whether a tool is part of this role's model-visible surface. */
