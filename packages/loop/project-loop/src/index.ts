@@ -48,7 +48,9 @@ export interface ProjectLoopConfig {
    * threads whose results reach the person another way (an extension's own
    * screen). `unread`: such a message does not even join the coordinator's
    * context (it is delivered, sets the thread's state and is acknowledged),
-   * for an extension whose coordinator reads that work through its own tools.
+   * for an extension whose coordinator reads that work through its own tools;
+   * `onReport` notes for such a thread are not shown either. Only the
+   * coordinator's direct children are read this way.
    */
   quietReports?: (thread: ThreadRecord) => QuietReports
 }
@@ -730,7 +732,8 @@ export class ProjectLoopRuntime {
       if (this.disposed || this.isPaused()) return
       // A thread its extension keeps unread reaches the coordinator's state only, never its context.
       const sender = envelope.sender.kind === 'agent' ? this.known.get(envelope.sender.id) : undefined
-      const unread = sender?.parentId === threadId && envelope.kind !== 'request' && this.quietReports(sender) === 'unread'
+      const unread = this.known.get(threadId)?.parentId === undefined && sender?.parentId === threadId
+        && envelope.kind !== 'request' && this.quietReports(sender) === 'unread'
       const isNew = !unread && !admitted(events, envelope.messageId)
       // 先把信封读出来的状态落定，再唤醒收件方。反过来的话，收件方可能在唤醒之后
       // 立刻跑完并回到 idle，随后到达的「开始工作」会把 idle 覆盖掉。

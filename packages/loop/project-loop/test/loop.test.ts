@@ -486,6 +486,18 @@ it('keeps an unread thread\'s reports out of the coordinator\'s context, and set
     expect(events.some(event => event.type === 'user/message' && event.payload.name === `box:${report.messageId}`)).toBe(false)
     expect(events.some(event => event.type === 'turn/start')).toBe(false)
     expect((await ctx.threads.get(child.id))?.state).not.toBe('working')
+    // An approval request still reaches the coordinator and wakes it.
+    const request = await ctx.box.send({
+      sender: agentAddress(child.id),
+      recipients: [agentAddress(coordinator.id)],
+      placement: { kind: 'thread', threadId: child.id },
+      kind: 'request',
+      text: 'May I run the tests?',
+    })
+    await waitFor(
+      async () => (await parent.session.read()).some(event => event.type === 'user/message' && event.payload.name === `box:${request.messageId}`) ? true : undefined,
+      'the request to reach the coordinator',
+    )
   } finally {
     await ctx.fiber.dispose()
   }
