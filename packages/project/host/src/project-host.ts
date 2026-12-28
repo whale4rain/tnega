@@ -138,6 +138,12 @@ export interface ProjectExtension {
    * every thread. Read when a project mounts; `undefined` adds nothing.
    */
   instructions?(record: ProjectRecord): ProjectInstructions | undefined
+  /**
+   * Threads of the projects it owns whose reports never wake the
+   * coordinator (see `quietReports` in `@tnega/project-loop`): their results
+   * reach the person through the extension's own screen.
+   */
+  quietReports?(record: ProjectRecord, thread: ThreadRecord): boolean
   apply(ctx: Context, project: ProjectExtensionTarget): void | Promise<void>
 }
 
@@ -1374,8 +1380,10 @@ export class ProjectHost {
       await ctx.plugin({ name: extension.name, apply: (scope: Context) => extension.apply(scope, { record, workspace: this.workspace }) })
     }
     const extensionSettles = (this.options.extensions ?? []).flatMap(extension => extension.settles ? [extension.settles] : [])
+    const quiet = (this.options.extensions ?? []).flatMap(extension => extension.quietReports ? [extension.quietReports.bind(extension)] : [])
     await ctx.plugin(projectLoop, {
       projectId: record.id,
+      ...(quiet.length ? { quietReports: (thread: ThreadRecord) => quiet.some(rule => rule(record, thread)) } : {}),
       isPaused: () => record.paused === true,
       ...(extensionSettles.length ? { settles: ((call, input) => extensionSettles.some(rule => rule(call, input))) satisfies SettleRule } : {}),
     })
