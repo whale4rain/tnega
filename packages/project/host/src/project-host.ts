@@ -139,8 +139,8 @@ export interface ProjectExtension {
    */
   instructions?(record: ProjectRecord): ProjectInstructions | undefined
   /**
-   * Threads of the projects it owns whose reports never wake the
-   * coordinator (see `quietReports` in `@tnega/project-loop`): their results
+   * Threads of the projects it owns whose reports (all but approval
+   * requests) never wake the coordinator (see `quietReports` in `@tnega/project-loop`): their results
    * reach the person through the extension's own screen.
    */
   quietReports?(record: ProjectRecord, thread: ThreadRecord): boolean

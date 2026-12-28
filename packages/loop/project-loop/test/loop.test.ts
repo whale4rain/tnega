@@ -429,14 +429,14 @@ it('never wakes the coordinator for a thread it keeps quiet, and wakes on the la
       async () => (await ctx.box.delivery(id, agentAddress(coordinator.id)))?.status === 'acked' ? true : undefined,
       what,
     )
-    const failure = await send(quiet, 'failed', 'The clone failed.')
-    await acked(failure.messageId, 'the quiet failure to reach the coordinator')
-    await new Promise(resolve => setTimeout(resolve, 100))
-    expect((await parent.session.read()).some(event => event.type === 'turn/start')).toBe(false)
-
     // The quiet thread still works, yet the other thread's report ends all the work the coordinator watches.
     const last = await send(loud, 'complete', 'Part 2 is in part2.md.')
     await coordinatorRead(ctx, coordinator.id, last.messageId)
+    expect((await parent.session.read()).filter(event => event.type === 'turn/start')).toHaveLength(1)
+
+    const failure = await send(quiet, 'failed', 'The clone failed.')
+    await acked(failure.messageId, 'the quiet failure to reach the coordinator')
+    await new Promise(resolve => setTimeout(resolve, 100))
     expect((await parent.session.read()).filter(event => event.type === 'turn/start')).toHaveLength(1)
 
     const done = await send(quiet, 'complete', 'The fix is in PR 12.')
@@ -446,6 +446,17 @@ it('never wakes the coordinator for a thread it keeps quiet, and wakes on the la
     const content = inputs.find(event => event.payload.name === `box:${done.messageId}`)
     expect(content?.type === 'user/message' && typeof content.payload.content === 'string' ? content.payload.content : '').not.toContain(ALL_DONE_NOTE)
     expect((await parent.session.read()).filter(event => event.type === 'turn/start')).toHaveLength(1)
+
+    // An approval the quiet thread waits on still needs the coordinator.
+    const request = await ctx.box.send({
+      sender: agentAddress(quiet.id),
+      recipients: [agentAddress(coordinator.id)],
+      placement: { kind: 'thread', threadId: quiet.id },
+      kind: 'request',
+      text: 'May I run git push?',
+    })
+    await coordinatorRead(ctx, coordinator.id, request.messageId)
+    expect((await parent.session.read()).filter(event => event.type === 'turn/start')).toHaveLength(2)
   } finally {
     await ctx.fiber.dispose()
   }

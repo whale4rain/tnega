@@ -41,8 +41,8 @@ export interface ProjectLoopConfig {
    */
   batch?: ReportBatching | false
   /**
-   * Threads whose messages to the coordinator never wake it: every kind,
-   * failures and questions too, only joins its context, even the report that
+   * Threads whose messages to the coordinator never wake it: every kind but
+   * a `request` (an approval the thread waits on), failures too, only joins its context, even the report that
    * ends the last work it had out, and such a
    * thread's work does not count as work still out for the others. For
    * threads whose results reach the person another way (an extension's own
@@ -616,7 +616,8 @@ export class ProjectLoopRuntime {
     // other report only joins its context.
     if (this.known.get(threadId)?.parentId !== undefined) return false
     const sender = envelope.sender.kind === 'agent' ? this.known.get(envelope.sender.id) : undefined
-    if (sender?.parentId === threadId && this.quietReports(sender)) return true
+    // A request (a tool approval the thread waits on) still needs the coordinator to act.
+    if (sender?.parentId === threadId && envelope.kind !== 'request' && this.quietReports(sender)) return true
     return QUIET_FOR_COORDINATOR.has(envelope.kind)
       && !this.lastReports.has(envelope.messageId)
       && !(envelope.kind === 'complete' && envelope.sender.kind === 'agent'
