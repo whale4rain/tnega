@@ -15,6 +15,10 @@ it('mounts an extension on the root scope with the server\'s hooks, and unmounts
   cleanup.push(() => rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
   let seen: ServerExtensionHost | undefined
   let disposed = false
+  // Remembered secrets go to this test's own home, not the machine's.
+  const home = process.env.TNEGA_HOME
+  process.env.TNEGA_HOME = join(workspace, 'home')
+  cleanup.push(async () => { if (home === undefined) delete process.env.TNEGA_HOME; else process.env.TNEGA_HOME = home })
   const server = await startWebServer({
     port: 0,
     browser: false,
@@ -49,6 +53,13 @@ it('mounts an extension on the root scope with the server\'s hooks, and unmounts
   expect(host.setting('ADDON_MODE')).toBe('file')
   expect(host.setting('ADDON_MISSING')).toBeUndefined()
   expect(await host.secret(workspace, 'NOTHING_SAVED')).toBeUndefined()
+  // It remembers a key a person typed into its own setup, and forgets it.
+  await host.rememberSecret(workspace, 'ADDON_TOKEN', 'xoxb-1')
+  expect(await host.secret(workspace, 'ADDON_TOKEN')).toBe('xoxb-1')
+  await expect(host.rememberSecret(workspace, 'bad name', 'x')).rejects.toThrow()
+  expect(await host.forgetSecret(workspace, 'ADDON_TOKEN')).toBe(true)
+  expect(await host.secret(workspace, 'ADDON_TOKEN')).toBeUndefined()
+  expect(await host.forgetSecret(workspace, 'ADDON_TOKEN')).toBe(false)
 
   // Its routes and features are the server's.
   const info = await (await fetch(`${server.url}/api/info`, { headers: { 'x-tnega-client': '1' } })).json() as { features: Record<string, boolean> }

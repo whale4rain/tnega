@@ -165,6 +165,9 @@ function ghAuthToken(): Promise<string | undefined> {
   })
 }
 
+/** The Session id an extension's own secret writes use: none holds session values under it. */
+const EXTENSION_SECRET_SCOPE = 'server-extension'
+
 /**
  * Folders that may have projects: those a Project host noted, the app's
  * folders, the scratch folder and, on a server, members' folders two levels
@@ -439,6 +442,11 @@ export async function startWebServer(
         return principal && membersRoot ? { accountId: principal.accountId, login: principal.login, workspace: join(membersRoot, principal.login) } : undefined
       },
       secret: async (workspace: string, name: string) => (await secretVault.vault.remembered(workspace))[name],
+      // No Session: the value is the folder's, remembered for every Session there.
+      rememberSecret: async (workspace: string, name: string, value: string) => {
+        await secretVault.vault.set({ workspace, sessionId: EXTENSION_SECRET_SCOPE }, name, value, { remember: true })
+      },
+      forgetSecret: (workspace: string, name: string) => secretVault.vault.remove({ workspace, sessionId: EXTENSION_SECRET_SCOPE }, name),
       setting: (name: string) => (options.settings ? options.settings[name] : process.env[name])?.trim() || undefined,
       addProjectExtensions: (extensions: readonly ProjectExtension[]) => {
         context.projectExtensions = [...(context.projectExtensions ?? []), ...extensions]
