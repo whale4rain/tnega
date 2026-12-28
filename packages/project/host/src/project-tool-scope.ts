@@ -86,6 +86,8 @@ export function projectToolGuard(roleOf: (agentId: string) => ProjectAgentRole |
     if (!agentId) return undefined
     const role = roleOf(agentId)
     if (!role || toolVisible(role, request.name)) return undefined
+    // A tool an extension hid from this coordinator: spawn_thread may be one of them.
+    if (role.kind === 'coordinator' && role.hidden?.has(request.name)) return `${request.name} is not available in this project.`
     return role.kind === 'coordinator'
       ? `${request.name} is not available to the coordinator; dispatch this work to a thread with spawn_thread.`
       : `${request.name} is not available in this thread.`
