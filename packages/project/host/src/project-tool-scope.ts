@@ -40,25 +40,32 @@ const THREAD_HIDDEN: ReadonlySet<string> = new Set([
 ])
 
 export type ProjectAgentRole =
-  /** `extra`: tools a project extension admits to the coordinator (a server extension's routing tools). */
-  | { kind: 'coordinator'; extra?: ReadonlySet<string> }
+  /** `extra`: tools a project extension admits to the coordinator (a server extension's routing tools); `hidden`: ones it keeps from it. */
+  | { kind: 'coordinator'; extra?: ReadonlySet<string>; hidden?: ReadonlySet<string> }
   /** `hidden`: coordinator-only tools of project extensions. */
   | { kind: 'thread'; canSpawn: boolean; hidden?: ReadonlySet<string> }
 
 /**
- * `threadHidden`: tools a project extension keeps from this thread on top of
- * its coordinator-only ones (a thread whose job never needs them).
+ * `hiddenHere`: tools a project extension keeps from this agent (a
+ * coordinator that routes through its own tools, a thread whose job never
+ * needs them), on top of a thread's coordinator-only ones.
  */
-export function projectAgentRole(record: ThreadRecord, maxDepth: number, coordinatorExtra?: ReadonlySet<string>, threadHidden?: ReadonlySet<string>): ProjectAgentRole {
-  if (record.parentId === undefined) return coordinatorExtra?.size ? { kind: 'coordinator', extra: coordinatorExtra } : { kind: 'coordinator' }
+export function projectAgentRole(record: ThreadRecord, maxDepth: number, coordinatorExtra?: ReadonlySet<string>, hiddenHere?: ReadonlySet<string>): ProjectAgentRole {
+  if (record.parentId === undefined) {
+    return {
+      kind: 'coordinator',
+      ...(coordinatorExtra?.size ? { extra: coordinatorExtra } : {}),
+      ...(hiddenHere?.size ? { hidden: hiddenHere } : {}),
+    }
+  }
   const canSpawn = record.depth < maxDepth
-  const hidden = new Set([...coordinatorExtra ?? [], ...threadHidden ?? []])
+  const hidden = new Set([...coordinatorExtra ?? [], ...hiddenHere ?? []])
   return hidden.size ? { kind: 'thread', canSpawn, hidden } : { kind: 'thread', canSpawn }
 }
 
 /** Whether a tool is part of this role's model-visible surface. */
 export function toolVisible(role: ProjectAgentRole, name: string): boolean {
-  if (role.kind === 'coordinator') return COORDINATOR_TOOLS.has(name) || role.extra?.has(name) === true
+  if (role.kind === 'coordinator') return (COORDINATOR_TOOLS.has(name) || role.extra?.has(name) === true) && role.hidden?.has(name) !== true
   if (THREAD_HIDDEN.has(name) || role.hidden?.has(name) === true) return false
   return role.canSpawn || name !== 'spawn_thread'
 }

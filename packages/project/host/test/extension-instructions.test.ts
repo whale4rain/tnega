@@ -67,7 +67,7 @@ it('keeps the host prompt first and each extension\'s words as their own paragra
   expect(withExtensionInstructions(THREAD_SYSTEM_PROMPT, [], record, 'thread')).toBe(THREAD_SYSTEM_PROMPT)
 })
 
-it('keeps the tools an extension hides from its own projects\' threads', async () => {
+it('keeps the tools an extension hides from its own projects\' agents', async () => {
   const workspace = await mkdtemp(join(tmpdir(), 'tnega-hidden-tools-'))
   cleanups.push(() => rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
   cleanups.push(() => rm(workspaceProjectStateRoot(workspace), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
@@ -80,7 +80,7 @@ it('keeps the tools an extension hides from its own projects\' threads', async (
   }
   const hider: ProjectExtension = {
     name: 'hider',
-    hiddenThreadTools: (record, thread) => record.kind === 'desk' && thread.goal.startsWith('[work]') ? ['ask_user', 'spawn_thread'] : undefined,
+    hiddenTools: (record, thread) => record.kind !== 'desk' ? undefined : thread.parentId === undefined ? ['spawn_thread'] : thread.goal.startsWith('[work]') ? ['ask_user', 'spawn_thread'] : undefined,
     apply: () => undefined,
   }
   const projects = new ProjectHost({
@@ -103,4 +103,16 @@ it('keeps the tools an extension hides from its own projects\' threads', async (
   expect(hidden).toContain('send_project_message')
   expect(await toolsOf('desk', 'Research it')).toContain('ask_user')
   expect(await toolsOf(undefined, '[work] Fix it')).toContain('ask_user')
+
+  // The coordinator of a project the extension owns loses only what it hides.
+  for (const [kind, spawns] of [['desk', false], [undefined, true]] as const) {
+    offered.length = 0
+    const record = await projects.create({ name: `${kind ?? 'Plain'} coordinator`, ...(kind ? { kind } : {}) })
+    const project = await projects.mount(record.id)
+    const coordinator = await project.threads.activate(record.coordinatorId)
+    await coordinator.followup({ text: 'Hello' })
+    await coordinator.whenIdle()
+    expect(offered.at(-1)?.includes('spawn_thread'), `${kind} coordinator`).toBe(spawns)
+    expect(offered.at(-1)).toContain('send_project_message')
+  }
 })

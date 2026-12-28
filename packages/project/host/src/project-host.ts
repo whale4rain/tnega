@@ -145,11 +145,12 @@ export interface ProjectExtension {
    */
   quietReports?(record: ProjectRecord, thread: ThreadRecord): boolean
   /**
-   * Tools that threads of the projects it owns never see or call, such as
-   * the coordination tools a thread whose results go elsewhere has no use
-   * for: a smaller request for each step.
+   * Tools that an agent of the projects it owns never sees or calls: the
+   * coordinator (`thread.parentId` unset) when the extension routes work its
+   * own way, or a thread whose results go elsewhere and has no use for the
+   * coordination tools (a smaller request for each step).
    */
-  hiddenThreadTools?(record: ProjectRecord, thread: ThreadRecord): readonly string[] | undefined
+  hiddenTools?(record: ProjectRecord, thread: ThreadRecord): readonly string[] | undefined
   apply(ctx: Context, project: ProjectExtensionTarget): void | Promise<void>
 }
 
@@ -1148,7 +1149,7 @@ export class ProjectHost {
     await ctx.plugin(runSummary)
     if (this.options.builtinTools !== false) await installBuiltinSkills()
     const maxDepth = this.options.maxDepth ?? DEFAULT_THREAD_LIMITS.maxDepth
-    const hiders = (this.options.extensions ?? []).flatMap(extension => extension.hiddenThreadTools ? [extension.hiddenThreadTools.bind(extension)] : [])
+    const hiders = (this.options.extensions ?? []).flatMap(extension => extension.hiddenTools ? [extension.hiddenTools.bind(extension)] : [])
     const roleOf = (thread: ThreadRecord) => projectAgentRole(thread, maxDepth, this.coordinatorExtra,
       hiders.length ? new Set(hiders.flatMap(hide => hide(record, thread) ?? [])) : undefined)
     const forge = this.options.pullRequestForge
