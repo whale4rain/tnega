@@ -132,7 +132,25 @@ export interface ProjectExtension {
    * then stay out of the main conversation.
    */
   settles?: SettleRule
+  /**
+   * Words this extension adds to the system prompts of the projects it owns,
+   * after the host's own: `coordinator` for the coordinator, `thread` for
+   * every thread. Read when a project mounts; `undefined` adds nothing.
+   */
+  instructions?(record: ProjectRecord): ProjectInstructions | undefined
   apply(ctx: Context, project: ProjectExtensionTarget): void | Promise<void>
+}
+
+/** What a {@link ProjectExtension} adds to a project's system prompts. */
+export interface ProjectInstructions {
+  coordinator?: string
+  thread?: string
+}
+
+/** A host prompt with the extensions' words for one role after it, each as its own paragraph. */
+export function withExtensionInstructions(base: string, extensions: readonly ProjectExtension[], record: ProjectRecord, role: keyof ProjectInstructions): string {
+  const added = extensions.map(extension => extension.instructions?.(record)?.[role]?.trim()).filter((text): text is string => Boolean(text))
+  return [base, ...added].join('\n\n')
 }
 
 export interface ProjectExtensionTarget {
@@ -1275,8 +1293,8 @@ export class ProjectHost {
       },
       // The skill index joins these personas when the agent assembles its
       // prompt frame (the skills plugin adds it), so it is not repeated here.
-      coordinatorPrompt: COORDINATOR_SYSTEM_PROMPT,
-      threadPrompt: THREAD_SYSTEM_PROMPT,
+      coordinatorPrompt: withExtensionInstructions(COORDINATOR_SYSTEM_PROMPT, this.options.extensions ?? [], record, 'coordinator'),
+      threadPrompt: withExtensionInstructions(THREAD_SYSTEM_PROMPT, this.options.extensions ?? [], record, 'thread'),
       projectId: record.id,
       root: directory,
       sessionRoot: projectSessionRoot(this.workspace, record.id),
