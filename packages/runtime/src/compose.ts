@@ -233,6 +233,12 @@ export interface RuntimeSpec {
   }
   /** Workspace whose user instructions feed the prompt; defaults to `workspace`. */
   promptWorkspace?: string
+  /**
+   * Where the scope keeps its own state and skills (spilled tool output,
+   * `.tnega/skills`) when `workspace` is a folder handed to it, such as a
+   * checkout of someone else's code; defaults to `workspace`.
+   */
+  stateWorkspace?: string
   /** Secrets the user gives this Session; without it, secret questions are refused. */
   secrets?: SecretsCapabilitySpec
   /** Let the agent see and use apps on this machine; only when the person turned it on. */
@@ -648,13 +654,13 @@ export const runtimeCapabilities: Plugin = {
     // on a daemon never mounts them. Spill stores the full result on this machine
     // where `read_file` (on the daemon) cannot reach it, so it is local only too.
     const local = !spec.machine
-    if (local && (spec.spill ?? builtinOn)) await ctx.plugin(spillCapability, { workspace: spec.workspace })
+    if (local && (spec.spill ?? builtinOn)) await ctx.plugin(spillCapability, { workspace: spec.stateWorkspace ?? spec.workspace })
     if (local && (office === true || (office === 'auto' && builtinOn && await hasOfficeFiles(spec.workspace)))) {
       // Optional by nature: a workspace with a spreadsheet should get the tools,
       // and a broken one of them must not cost the run every other tool.
       await mountOptional(ctx, 'office', () => ctx.plugin(officeCapability, { workspace: spec.workspace }))
     }
-    if (local && (spec.skills ?? builtinOn)) await ctx.plugin(skillsCapability, { workspace: spec.workspace })
+    if (local && (spec.skills ?? builtinOn)) await ctx.plugin(skillsCapability, { workspace: spec.stateWorkspace ?? spec.workspace })
     if (spec.memory) {
       const options = typeof spec.memory === 'object' ? spec.memory : {}
       const { shared, user } = options

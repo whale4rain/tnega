@@ -1,6 +1,6 @@
 import { installBuiltinSkills } from '@tnega/coding-agent'
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
 import { agents, continuationNudge, type AgentRegistry, type LiveAgent, type LLMAdapter } from '@tnega/agent'
@@ -1141,11 +1141,15 @@ export class ProjectHost {
     for (const extension of this.options.extensions ?? []) {
       const folder = extension.threadFolder?.(record, thread)
       if (folder === undefined) continue
-      const absolute = resolve(this.workspace, folder)
-      const inside = relative(this.workspace, absolute)
-      if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) return undefined
       // A folder that is not there yet (its checkout failed) leaves the thread in the workspace.
-      return existsSync(absolute) ? absolute : undefined
+      if (!existsSync(resolve(this.workspace, folder))) return undefined
+      // Compared with links followed, as the sandbox fixes its write root: a link inside the
+      // workspace that points outside it would otherwise widen the fence.
+      const root = realpathSync.native(this.workspace)
+      const absolute = realpathSync.native(resolve(this.workspace, folder))
+      const inside = relative(root, absolute)
+      if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) return undefined
+      return absolute
     }
     return undefined
   }
@@ -1259,7 +1263,8 @@ export class ProjectHost {
             box.close()
           }, 'thread box')
         }
-        const cwd = thread.workspace?.cwd ?? box?.cwd ?? this.extensionFolder(record, thread) ?? this.workspace
+        const folder = thread.workspace || box ? undefined : this.extensionFolder(record, thread)
+        const cwd = thread.workspace?.cwd ?? box?.cwd ?? folder ?? this.workspace
         const local = agentCtx.isolate('fs').isolate('process').isolate('search').isolate('spillStore').isolate('sandbox').isolate('skills').isolate('memory')
         const config = this.options.builtinTools
         await local.plugin(runtimeCapabilities, {
@@ -1270,6 +1275,8 @@ export class ProjectHost {
           ...(this.options.sandboxNetwork !== undefined ? { sandboxNetwork: this.options.sandboxNetwork } : {}),
           sessionId: thread.id,
           promptWorkspace: box ? box.cwd : this.workspace,
+          // A folder an extension hands the thread is code it works on: spill and skills stay the project's.
+          ...(folder ? { stateWorkspace: this.workspace } : {}),
           builtin: config === false ? false : { ...(config ?? {}) },
           // The PTC runtime is project-scoped; a thread mounts only its tool.
           ptc: false,

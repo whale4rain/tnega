@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
@@ -124,6 +124,11 @@ it('starts a thread\'s tools in the folder an extension gives it, only inside th
   await mkdir(join(workspace, 'works', 'w1'), { recursive: true })
   await writeFile(join(workspace, 'works', 'w1', 'inside-checkout.txt'), 'x')
   await writeFile(join(workspace, 'at-the-top.txt'), 'x')
+  // A link inside the workspace that points out of it is not a folder inside it.
+  const elsewhere = await mkdtemp(join(tmpdir(), 'tnega-elsewhere-'))
+  cleanups.push(() => rm(elsewhere, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
+  await writeFile(join(elsewhere, 'outside-the-workspace.txt'), 'x')
+  await symlink(elsewhere, join(workspace, 'works', 'linked'), 'junction')
   const listed: string[] = []
   const llm: LLMAdapter = {
     complete: async messages => {
@@ -137,7 +142,7 @@ it('starts a thread\'s tools in the folder an extension gives it, only inside th
   }
   const folders: ProjectExtension = {
     name: 'folders',
-    threadFolder: (record, thread) => record.kind !== 'desk' ? undefined : thread.goal === 'inside' ? 'works/w1' : thread.goal === 'outside' ? '..' : undefined,
+    threadFolder: (record, thread) => record.kind !== 'desk' ? undefined : thread.goal === 'inside' ? 'works/w1' : thread.goal === 'outside' ? '..' : thread.goal === 'linked' ? 'works/linked' : undefined,
     apply: () => undefined,
   }
   const projects = new ProjectHost({
@@ -146,7 +151,7 @@ it('starts a thread\'s tools in the folder an extension gives it, only inside th
   cleanups.push(() => projects.dispose())
   const record = await projects.create({ name: 'Desk', kind: 'desk' })
   const project = await projects.mount(record.id)
-  for (const goal of ['inside', 'outside']) {
+  for (const goal of ['inside', 'outside', 'linked']) {
     const child = await project.threads.spawn({ parentId: record.coordinatorId, goal })
     const thread = await project.threads.activate(child.id)
     await thread.followup({ text: 'Go' })
@@ -156,4 +161,6 @@ it('starts a thread\'s tools in the folder an extension gives it, only inside th
   expect(listed[0]).not.toContain('at-the-top.txt')
   // A folder outside the workspace is ignored: the thread stays in the workspace.
   expect(listed[1]).toContain('at-the-top.txt')
+  expect(listed[2]).toContain('at-the-top.txt')
+  expect(listed[2]).not.toContain('outside-the-workspace.txt')
 })
