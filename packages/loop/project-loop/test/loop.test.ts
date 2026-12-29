@@ -503,6 +503,30 @@ it('keeps an unread thread\'s reports out of the coordinator\'s context, and set
   }
 })
 
+it('reads unread only for the coordinator: a nested thread\'s report still reaches its parent thread', async () => {
+  const root = await workspace()
+  const ctx = await mount(root, { quietReports: thread => thread.goal.startsWith('[unread]') ? 'unread' : false })
+  try {
+    const coordinator = await ctx.threads.ensureRoot(project)
+    const child = await ctx.threads.spawn({ parentId: coordinator.id, goal: 'Plan it', label: 'Plan' })
+    const grandchild = await ctx.threads.spawn({ parentId: child.id, goal: '[unread] Part of it', label: 'Part' })
+    const parent = await ctx.threads.activate(child.id)
+    const report = await ctx.box.send({
+      sender: agentAddress(grandchild.id),
+      recipients: [agentAddress(child.id)],
+      placement: { kind: 'thread', threadId: grandchild.id },
+      kind: 'complete',
+      text: 'Part done.',
+    })
+    await waitFor(
+      async () => (await parent.session.read()).some(event => event.type === 'user/message' && event.payload.name === `box:${report.messageId}`) ? true : undefined,
+      'the report to reach the parent thread',
+    )
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
 it('answers the user in a thread in place without waking the coordinator', async () => {
   const root = await workspace()
   const ctx = await mount(root)
