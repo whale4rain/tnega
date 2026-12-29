@@ -161,6 +161,13 @@ export interface ProjectExtension {
    * workspace. `undefined` keeps the workspace.
    */
   threadFolder?(record: ProjectRecord, thread: ThreadRecord): string | undefined
+  /**
+   * How many threads of a project it owns may work at once, when it keeps
+   * its own count (slots of its own): read when the project mounts. The
+   * largest of the host's and the extensions' answers holds; `undefined`
+   * keeps the host's.
+   */
+  maxChildren?(record: ProjectRecord): number | undefined
   apply(ctx: Context, project: ProjectExtensionTarget): void | Promise<void>
 }
 
@@ -168,6 +175,16 @@ export interface ProjectExtension {
 export interface ProjectInstructions {
   coordinator?: string
   thread?: string
+}
+
+/** The host's thread limit, raised to the largest an extension asks for this project; `undefined` when neither says. */
+export function extensionMaxChildren(host: number | undefined, extensions: readonly ProjectExtension[], record: ProjectRecord): number | undefined {
+  const asked = extensions.flatMap(extension => {
+    const value = extension.maxChildren?.(record)
+    return value !== undefined && Number.isSafeInteger(value) && value >= 1 ? [value] : []
+  })
+  if (asked.length === 0) return host
+  return Math.max(host ?? DEFAULT_THREAD_LIMITS.maxChildren, ...asked)
 }
 
 /** A host prompt with the extensions' words for one role after it, each as its own paragraph. */
@@ -1352,7 +1369,10 @@ export class ProjectHost {
         : {}),
       permission: this.options.permission,
       ...(this.options.maxDepth !== undefined ? { maxDepth: this.options.maxDepth } : {}),
-      ...(this.options.maxChildren !== undefined ? { maxChildren: this.options.maxChildren } : {}),
+      ...(() => {
+        const maxChildren = extensionMaxChildren(this.options.maxChildren, this.options.extensions ?? [], record)
+        return maxChildren !== undefined ? { maxChildren } : {}
+      })(),
     })
 
     await ctx.plugin(toolBlackboard, { cwd: this.workspace })

@@ -6,7 +6,7 @@ import type { LLMAdapter } from '@tnega/agent'
 import { ApprovalBroker } from '@tnega/approval-host'
 import { workspaceProjectStateRoot } from '@tnega/home'
 import { COORDINATOR_SYSTEM_PROMPT, THREAD_SYSTEM_PROMPT } from '@tnega/thread-local'
-import { ProjectHost, withExtensionInstructions, type ProjectExtension } from '../src/index.js'
+import { extensionMaxChildren, ProjectHost, withExtensionInstructions, type ProjectExtension } from '../src/index.js'
 
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => {
@@ -163,4 +163,49 @@ it('starts a thread\'s tools in the folder an extension gives it, only inside th
   expect(listed[1]).toContain('at-the-top.txt')
   expect(listed[2]).toContain('at-the-top.txt')
   expect(listed[2]).not.toContain('outside-the-workspace.txt')
+})
+
+it('lets an extension that keeps its own count raise the thread limit of its projects', async () => {
+  const workspace = await mkdtemp(join(tmpdir(), 'tnega-max-children-'))
+  cleanups.push(() => rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
+  cleanups.push(() => rm(workspaceProjectStateRoot(workspace), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
+  // Answers only at the end, so every started thread stays working meanwhile.
+  let release: () => void = () => undefined
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const llm: LLMAdapter = { complete: async () => { await gate; return { finishReason: 'stop', content: 'ok' } } }
+  const slots: ProjectExtension = { name: 'slots', maxChildren: record => record.kind === 'desk' ? 5 : undefined, apply: () => undefined }
+  const projects = new ProjectHost({
+    workspace, llm, systemConfig: { projectMemory: { enabled: false } }, builtinTools: false, permission: 'read-only', approvals: new ApprovalBroker(), extensions: [slots],
+  })
+  cleanups.push(() => projects.dispose())
+  const spawned = async (kind: string | undefined): Promise<number> => {
+    const record = await projects.create({ name: kind ?? 'Plain', ...(kind ? { kind } : {}) })
+    const project = await projects.mount(record.id)
+    let count = 0
+    for (let n = 0; n < 6; n += 1) {
+      try {
+        const child = await project.threads.spawn({ parentId: record.coordinatorId, goal: `Thing ${n}` })
+        // Started, so it counts as working until its turn ends (never, here).
+        void (await project.threads.activate(child.id)).followup({ text: 'Go' })
+        await new Promise(resolve => setTimeout(resolve, 20))
+        count += 1
+      } catch {
+        break
+      }
+    }
+    return count
+  }
+  expect(await spawned('desk')).toBe(5)
+  expect(await spawned(undefined)).toBe(3)
+  release()
+})
+
+it('takes the largest thread limit, and keeps the host\'s when no extension says', () => {
+  const record = { id: 'p', name: 'Desk', kind: 'desk', coordinatorId: 'c', createdAt: 0, updatedAt: 0 }
+  const asks = (value: number | undefined): ProjectExtension => ({ name: `asks-${value}`, maxChildren: () => value, apply: () => undefined })
+  expect(extensionMaxChildren(undefined, [], record)).toBeUndefined()
+  expect(extensionMaxChildren(4, [asks(undefined)], record)).toBe(4)
+  expect(extensionMaxChildren(undefined, [asks(8), asks(2)], record)).toBe(8)
+  expect(extensionMaxChildren(10, [asks(8)], record)).toBe(10)
+  expect(extensionMaxChildren(undefined, [asks(0), asks(2.5)], record)).toBeUndefined()
 })
