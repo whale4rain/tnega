@@ -2,7 +2,7 @@ import { installBuiltinSkills } from '@tnega/coding-agent'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import { dirname, join, posix, resolve } from 'node:path'
+import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
 import { agents, continuationNudge, type AgentRegistry, type LiveAgent, type LLMAdapter } from '@tnega/agent'
 import { artifactLocal } from '@tnega/artifact-local'
 import type { ArtifactStore } from '@tnega/artifact-store'
@@ -153,6 +153,14 @@ export interface ProjectExtension {
    * coordination tools (a smaller request for each step).
    */
   hiddenTools?(record: ProjectRecord, thread: ThreadRecord): readonly string[] | undefined
+  /**
+   * A folder inside the project's workspace where a thread of the projects it
+   * owns works: its tools start there and write only there (a checkout the
+   * extension made for it). Read as the thread's agent starts; ignored for a
+   * thread with its own worktree or box, and for a folder outside the
+   * workspace. `undefined` keeps the workspace.
+   */
+  threadFolder?(record: ProjectRecord, thread: ThreadRecord): string | undefined
   apply(ctx: Context, project: ProjectExtensionTarget): void | Promise<void>
 }
 
@@ -1128,6 +1136,20 @@ export class ProjectHost {
     return (await this.indexScope).projects
   }
 
+  /** The first folder an extension gives this thread, when it is inside the workspace. */
+  private extensionFolder(record: ProjectRecord, thread: ThreadRecord): string | undefined {
+    for (const extension of this.options.extensions ?? []) {
+      const folder = extension.threadFolder?.(record, thread)
+      if (folder === undefined) continue
+      const absolute = resolve(this.workspace, folder)
+      const inside = relative(this.workspace, absolute)
+      if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) return undefined
+      // A folder that is not there yet (its checkout failed) leaves the thread in the workspace.
+      return existsSync(absolute) ? absolute : undefined
+    }
+    return undefined
+  }
+
   private async assemble(record: ProjectRecord, ctx: Context): Promise<OpenProject> {
     const directory = join(this.tnegaRoot, 'projects', record.id)
     const config = this.options.builtinTools
@@ -1237,7 +1259,7 @@ export class ProjectHost {
             box.close()
           }, 'thread box')
         }
-        const cwd = thread.workspace?.cwd ?? box?.cwd ?? this.workspace
+        const cwd = thread.workspace?.cwd ?? box?.cwd ?? this.extensionFolder(record, thread) ?? this.workspace
         const local = agentCtx.isolate('fs').isolate('process').isolate('search').isolate('spillStore').isolate('sandbox').isolate('skills').isolate('memory')
         const config = this.options.builtinTools
         await local.plugin(runtimeCapabilities, {

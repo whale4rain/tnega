@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
@@ -115,4 +115,45 @@ it('keeps the tools an extension hides from its own projects\' agents', async ()
     expect(offered.at(-1)?.includes('spawn_thread'), `${kind} coordinator`).toBe(spawns)
     expect(offered.at(-1)).toContain('send_project_message')
   }
+})
+
+it('starts a thread\'s tools in the folder an extension gives it, only inside the workspace', async () => {
+  const workspace = await mkdtemp(join(tmpdir(), 'tnega-thread-folder-'))
+  cleanups.push(() => rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
+  cleanups.push(() => rm(workspaceProjectStateRoot(workspace), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
+  await mkdir(join(workspace, 'works', 'w1'), { recursive: true })
+  await writeFile(join(workspace, 'works', 'w1', 'inside-checkout.txt'), 'x')
+  await writeFile(join(workspace, 'at-the-top.txt'), 'x')
+  const listed: string[] = []
+  const llm: LLMAdapter = {
+    complete: async messages => {
+      const last = messages.at(-1)
+      if (last?.role === 'tool') {
+        listed.push(typeof last.content === 'string' ? last.content : JSON.stringify(last.content))
+        return { finishReason: 'stop', content: 'ok' }
+      }
+      return { finishReason: 'tool_calls', toolCalls: [{ id: `call-${listed.length}`, name: 'list_dir', arguments: { path: '.' } }] }
+    },
+  }
+  const folders: ProjectExtension = {
+    name: 'folders',
+    threadFolder: (record, thread) => record.kind !== 'desk' ? undefined : thread.goal === 'inside' ? 'works/w1' : thread.goal === 'outside' ? '..' : undefined,
+    apply: () => undefined,
+  }
+  const projects = new ProjectHost({
+    workspace, llm, systemConfig: { projectMemory: { enabled: false } }, builtinTools: {}, permission: 'read-only', approvals: new ApprovalBroker(), extensions: [folders],
+  })
+  cleanups.push(() => projects.dispose())
+  const record = await projects.create({ name: 'Desk', kind: 'desk' })
+  const project = await projects.mount(record.id)
+  for (const goal of ['inside', 'outside']) {
+    const child = await project.threads.spawn({ parentId: record.coordinatorId, goal })
+    const thread = await project.threads.activate(child.id)
+    await thread.followup({ text: 'Go' })
+    await thread.whenIdle()
+  }
+  expect(listed[0]).toContain('inside-checkout.txt')
+  expect(listed[0]).not.toContain('at-the-top.txt')
+  // A folder outside the workspace is ignored: the thread stays in the workspace.
+  expect(listed[1]).toContain('at-the-top.txt')
 })
