@@ -41,6 +41,28 @@ interface Entry {
   listeners: Set<(event: TerminalEvent) => void>
 }
 
+const environmentFilters: Array<(env: Record<string, string>) => Record<string, string>> = []
+
+/**
+ * Install a host-specific filter for the environment a new terminal starts
+ * with (a server that keeps its own keys out of people's shells). The newest
+ * filter runs last. Returns the undo.
+ */
+export function configureTerminalEnvironment(filter: (env: Record<string, string>) => Record<string, string>): () => void {
+  // Keep each installation distinct, even if the same function is installed twice.
+  const installed = (env: Record<string, string>) => filter(env)
+  environmentFilters.push(installed)
+  return () => {
+    const index = environmentFilters.indexOf(installed)
+    if (index >= 0) environmentFilters.splice(index, 1)
+  }
+}
+
+/** The environment a new terminal starts with, after every installed filter. */
+export function terminalEnvironment(env: Record<string, string>): Record<string, string> {
+  return environmentFilters.reduce((current, filter) => filter(current), env)
+}
+
 /** The login shell for this platform: PowerShell 7, then Windows PowerShell; `$SHELL` elsewhere. */
 export function defaultShell(env: NodeJS.ProcessEnv = process.env, platform = process.platform): { shell: string; args: string[] } {
   if (platform === 'win32') {
@@ -80,7 +102,7 @@ export class TerminalManager {
     const cols = clamp(size.cols, 20, 500, 100)
     const rows = clamp(size.rows, 5, 200, 30)
     const cwd = resolve(workspace)
-    const env = Object.fromEntries(Object.entries(process.env).filter((pair): pair is [string, string] => typeof pair[1] === 'string'))
+    const env = terminalEnvironment(Object.fromEntries(Object.entries(process.env).filter((pair): pair is [string, string] => typeof pair[1] === 'string')))
     const pty = spawn(shell, args, { cols, rows, cwd, env: { ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor' }, name: 'xterm-256color' })
     const id = String(this.next++)
     const entry: Entry = {

@@ -35,7 +35,7 @@ async function workspace(): Promise<string> {
   return root
 }
 
-async function mount(root: string, options: { loop?: boolean; llm?: LLMAdapter; batch?: ProjectLoopConfig['batch'] } = {}): Promise<Context> {
+async function mount(root: string, options: { loop?: boolean; llm?: LLMAdapter; batch?: ProjectLoopConfig['batch']; quietReports?: ProjectLoopConfig['quietReports'] } = {}): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(tools)
   await ctx.plugin(blackboardLocal, { root: join(root, 'blackboard') })
@@ -43,7 +43,12 @@ async function mount(root: string, options: { loop?: boolean; llm?: LLMAdapter; 
   await ctx.plugin(agents)
   await ctx.plugin(threadLocal, { projectId: project.id, root, llm: options.llm ?? llm, permission: 'read-only' })
   if (options.loop !== false) {
-    await ctx.plugin(projectLoop, { projectId: project.id, sweepIntervalMs: 0, ...(options.batch !== undefined ? { batch: options.batch } : {}) })
+    await ctx.plugin(projectLoop, {
+      projectId: project.id,
+      sweepIntervalMs: 0,
+      ...(options.batch !== undefined ? { batch: options.batch } : {}),
+      ...(options.quietReports ? { quietReports: options.quietReports } : {}),
+    })
   }
   return ctx
 }
@@ -398,6 +403,125 @@ it('keeps reports quiet while other threads still work, then wakes the coordinat
     expect(content(early.messageId)).not.toContain(ALL_DONE_NOTE)
     expect(content(last.messageId)).toContain(ALL_DONE_NOTE)
     expect((await parent.session.read()).filter(event => event.type === 'turn/start')).toHaveLength(1)
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+it('never wakes the coordinator for a thread it keeps quiet, and wakes on the last other one', async () => {
+  const root = await workspace()
+  const ctx = await mount(root, { quietReports: thread => thread.goal.startsWith('[quiet]') })
+  try {
+    const coordinator = await ctx.threads.ensureRoot(project)
+    const quiet = await ctx.threads.spawn({ parentId: coordinator.id, goal: '[quiet] Fix the date bug', label: 'Quiet' })
+    const loud = await ctx.threads.spawn({ parentId: coordinator.id, goal: 'Write part 2', label: 'Part 2' })
+    await ctx.threads.setState(quiet.id, 'working')
+    await ctx.threads.setState(loud.id, 'working')
+    const parent = await ctx.threads.activate(coordinator.id)
+    const send = (thread: { id: string }, kind: 'complete' | 'failed', text: string) => ctx.box.send({
+      sender: agentAddress(thread.id),
+      recipients: [agentAddress(coordinator.id)],
+      placement: { kind: 'thread', threadId: thread.id },
+      kind,
+      text,
+    })
+    const acked = (id: string, what: string) => waitFor(
+      async () => (await ctx.box.delivery(id, agentAddress(coordinator.id)))?.status === 'acked' ? true : undefined,
+      what,
+    )
+    // The quiet thread still works, yet the other thread's report ends all the work the coordinator watches.
+    const last = await send(loud, 'complete', 'Part 2 is in part2.md.')
+    await coordinatorRead(ctx, coordinator.id, last.messageId)
+    expect((await parent.session.read()).filter(event => event.type === 'turn/start')).toHaveLength(1)
+
+    const failure = await send(quiet, 'failed', 'The clone failed.')
+    await acked(failure.messageId, 'the quiet failure to reach the coordinator')
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect((await parent.session.read()).filter(event => event.type === 'turn/start')).toHaveLength(1)
+
+    const done = await send(quiet, 'complete', 'The fix is in PR 12.')
+    await acked(done.messageId, 'the quiet report to reach the coordinator')
+    await new Promise(resolve => setTimeout(resolve, 100))
+    const inputs = (await parent.session.read()).filter(event => event.type === 'user/message')
+    const content = inputs.find(event => event.payload.name === `box:${done.messageId}`)
+    expect(content?.type === 'user/message' && typeof content.payload.content === 'string' ? content.payload.content : '').not.toContain(ALL_DONE_NOTE)
+    expect((await parent.session.read()).filter(event => event.type === 'turn/start')).toHaveLength(1)
+
+    // An approval the quiet thread waits on still needs the coordinator.
+    const request = await ctx.box.send({
+      sender: agentAddress(quiet.id),
+      recipients: [agentAddress(coordinator.id)],
+      placement: { kind: 'thread', threadId: quiet.id },
+      kind: 'request',
+      text: 'May I run git push?',
+    })
+    await coordinatorRead(ctx, coordinator.id, request.messageId)
+    expect((await parent.session.read()).filter(event => event.type === 'turn/start')).toHaveLength(2)
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+it('keeps an unread thread\'s reports out of the coordinator\'s context, and sets its state', async () => {
+  const root = await workspace()
+  const ctx = await mount(root, { quietReports: thread => thread.goal.startsWith('[unread]') ? 'unread' : false })
+  try {
+    const coordinator = await ctx.threads.ensureRoot(project)
+    const child = await ctx.threads.spawn({ parentId: coordinator.id, goal: '[unread] Fix it', label: 'Unread' })
+    await ctx.threads.setState(child.id, 'working')
+    const parent = await ctx.threads.activate(coordinator.id)
+    const report = await ctx.box.send({
+      sender: agentAddress(child.id),
+      recipients: [agentAddress(coordinator.id)],
+      placement: { kind: 'thread', threadId: child.id },
+      kind: 'complete',
+      text: 'Fixed in PR 12.',
+    })
+    await waitFor(
+      async () => (await ctx.box.delivery(report.messageId, agentAddress(coordinator.id)))?.status === 'acked' ? true : undefined,
+      'the report to be acknowledged',
+    )
+    await new Promise(resolve => setTimeout(resolve, 100))
+    const events = await parent.session.read()
+    expect(events.some(event => event.type === 'user/message' && event.payload.name === `box:${report.messageId}`)).toBe(false)
+    expect(events.some(event => event.type === 'turn/start')).toBe(false)
+    expect((await ctx.threads.get(child.id))?.state).not.toBe('working')
+    // An approval request still reaches the coordinator and wakes it.
+    const request = await ctx.box.send({
+      sender: agentAddress(child.id),
+      recipients: [agentAddress(coordinator.id)],
+      placement: { kind: 'thread', threadId: child.id },
+      kind: 'request',
+      text: 'May I run the tests?',
+    })
+    await waitFor(
+      async () => (await parent.session.read()).some(event => event.type === 'user/message' && event.payload.name === `box:${request.messageId}`) ? true : undefined,
+      'the request to reach the coordinator',
+    )
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+it('reads unread only for the coordinator: a nested thread\'s report still reaches its parent thread', async () => {
+  const root = await workspace()
+  const ctx = await mount(root, { quietReports: thread => thread.goal.startsWith('[unread]') ? 'unread' : false })
+  try {
+    const coordinator = await ctx.threads.ensureRoot(project)
+    const child = await ctx.threads.spawn({ parentId: coordinator.id, goal: 'Plan it', label: 'Plan' })
+    const grandchild = await ctx.threads.spawn({ parentId: child.id, goal: '[unread] Part of it', label: 'Part' })
+    const parent = await ctx.threads.activate(child.id)
+    const report = await ctx.box.send({
+      sender: agentAddress(grandchild.id),
+      recipients: [agentAddress(child.id)],
+      placement: { kind: 'thread', threadId: grandchild.id },
+      kind: 'complete',
+      text: 'Part done.',
+    })
+    await waitFor(
+      async () => (await parent.session.read()).some(event => event.type === 'user/message' && event.payload.name === `box:${report.messageId}`) ? true : undefined,
+      'the report to reach the parent thread',
+    )
   } finally {
     await ctx.fiber.dispose()
   }

@@ -1,8 +1,8 @@
 import { installBuiltinSkills } from '@tnega/coding-agent'
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import { dirname, join, posix, resolve } from 'node:path'
+import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
 import { agents, continuationNudge, type AgentRegistry, type LiveAgent, type LLMAdapter } from '@tnega/agent'
 import { artifactLocal } from '@tnega/artifact-local'
 import type { ArtifactStore } from '@tnega/artifact-store'
@@ -26,7 +26,7 @@ import { toolJobs } from '@tnega/tool-jobs'
 import { ApprovalBroker, mountApprovalReview, mountThreadApprovals, permissionGuard, reviewAutomaticApproval, type PermissionMode } from '@tnega/approval-host'
 import { ptcCapability, runtimeCapabilities, type SandboxNetworkSource } from '@tnega/runtime'
 import type { SystemConfig } from '@tnega/config'
-import { projectLoop, type SettleRule } from '@tnega/project-loop'
+import { projectLoop, type QuietReports, type SettleRule } from '@tnega/project-loop'
 import { loopGuard } from '@tnega/loop-guard'
 import { projectLocal } from '@tnega/project-local'
 import type { ProjectKind, ProjectRecord, ProjectsService } from '@tnega/project'
@@ -132,7 +132,65 @@ export interface ProjectExtension {
    * then stay out of the main conversation.
    */
   settles?: SettleRule
+  /**
+   * Words this extension adds to the system prompts of the projects it owns,
+   * after the host's own: `coordinator` for the coordinator, `thread` for
+   * every thread. Read when a project mounts; `undefined` adds nothing.
+   */
+  instructions?(record: ProjectRecord): ProjectInstructions | undefined
+  /**
+   * Threads of the projects it owns whose reports (all but approval
+   * requests) never wake the coordinator (see `quietReports` in
+   * `@tnega/project-loop`): their results reach the person through the
+   * extension's own screen. `unread` also keeps them out of the
+   * coordinator's context.
+   */
+  quietReports?(record: ProjectRecord, thread: ThreadRecord): QuietReports
+  /**
+   * Tools that an agent of the projects it owns never sees or calls: the
+   * coordinator (`thread.parentId` unset) when the extension routes work its
+   * own way, or a thread whose results go elsewhere and has no use for the
+   * coordination tools (a smaller request for each step).
+   */
+  hiddenTools?(record: ProjectRecord, thread: ThreadRecord): readonly string[] | undefined
+  /**
+   * A folder inside the project's workspace where a thread of the projects it
+   * owns works: its tools start there and write only there (a checkout the
+   * extension made for it). Read as the thread's agent starts; ignored for a
+   * thread with its own worktree or box, and for a folder outside the
+   * workspace. `undefined` keeps the workspace.
+   */
+  threadFolder?(record: ProjectRecord, thread: ThreadRecord): string | undefined
+  /**
+   * How many threads of a project it owns may work at once, when it keeps
+   * its own count (slots of its own): read when the project mounts. The
+   * largest of the host's and the extensions' answers holds; `undefined`
+   * keeps the host's.
+   */
+  maxChildren?(record: ProjectRecord): number | undefined
   apply(ctx: Context, project: ProjectExtensionTarget): void | Promise<void>
+}
+
+/** What a {@link ProjectExtension} adds to a project's system prompts. */
+export interface ProjectInstructions {
+  coordinator?: string
+  thread?: string
+}
+
+/** The host's thread limit, raised to the largest an extension asks for this project; `undefined` when neither says. */
+export function extensionMaxChildren(host: number | undefined, extensions: readonly ProjectExtension[], record: ProjectRecord): number | undefined {
+  const asked = extensions.flatMap(extension => {
+    const value = extension.maxChildren?.(record)
+    return value !== undefined && Number.isSafeInteger(value) && value >= 1 ? [value] : []
+  })
+  if (asked.length === 0) return host
+  return Math.max(host ?? DEFAULT_THREAD_LIMITS.maxChildren, ...asked)
+}
+
+/** A host prompt with the extensions' words for one role after it, each as its own paragraph. */
+export function withExtensionInstructions(base: string, extensions: readonly ProjectExtension[], record: ProjectRecord, role: keyof ProjectInstructions): string {
+  const added = extensions.map(extension => extension.instructions?.(record)?.[role]?.trim()).filter((text): text is string => Boolean(text))
+  return [base, ...added].join('\n\n')
 }
 
 export interface ProjectExtensionTarget {
@@ -1095,6 +1153,24 @@ export class ProjectHost {
     return (await this.indexScope).projects
   }
 
+  /** The first folder an extension gives this thread, when it is inside the workspace. */
+  private extensionFolder(record: ProjectRecord, thread: ThreadRecord): string | undefined {
+    for (const extension of this.options.extensions ?? []) {
+      const folder = extension.threadFolder?.(record, thread)
+      if (folder === undefined) continue
+      // A folder that is not there yet (its checkout failed) leaves the thread in the workspace.
+      if (!existsSync(resolve(this.workspace, folder))) return undefined
+      // Compared with links followed, as the sandbox fixes its write root: a link inside the
+      // workspace that points outside it would otherwise widen the fence.
+      const root = realpathSync.native(this.workspace)
+      const absolute = realpathSync.native(resolve(this.workspace, folder))
+      const inside = relative(root, absolute)
+      if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) return undefined
+      return absolute
+    }
+    return undefined
+  }
+
   private async assemble(record: ProjectRecord, ctx: Context): Promise<OpenProject> {
     const directory = join(this.tnegaRoot, 'projects', record.id)
     const config = this.options.builtinTools
@@ -1118,6 +1194,9 @@ export class ProjectHost {
     await ctx.plugin(runSummary)
     if (this.options.builtinTools !== false) await installBuiltinSkills()
     const maxDepth = this.options.maxDepth ?? DEFAULT_THREAD_LIMITS.maxDepth
+    const hiders = (this.options.extensions ?? []).flatMap(extension => extension.hiddenTools ? [extension.hiddenTools.bind(extension)] : [])
+    const roleOf = (thread: ThreadRecord) => projectAgentRole(thread, maxDepth, this.coordinatorExtra,
+      hiders.length ? new Set(hiders.flatMap(hide => hide(record, thread) ?? [])) : undefined)
     const forge = this.options.pullRequestForge
     const hostWorktrees = new ProjectWorktrees(this.workspace, directory, record.id, undefined, join(this.tnegaRoot, 'worktrees'), forge ? { forge } : {})
     // A thread in a box has its box from before its Agent exists: its branch is made in the box.
@@ -1158,7 +1237,7 @@ export class ProjectHost {
         catch (error) { return `Cannot verify code delivery: ${error instanceof Error ? error.message : String(error)}` }
       },
       setupAgent: async (agentCtx: Context, thread: ThreadRecord) => {
-        scopeAgentTools(agentCtx, projectAgentRole(thread, maxDepth, this.coordinatorExtra))
+        scopeAgentTools(agentCtx, roleOf(thread))
         const unattended = this.options.unattended
         if (unattended) {
           limitUnattendedTurns(agentCtx, unattended, {
@@ -1193,7 +1272,7 @@ export class ProjectHost {
         }
         if (!thread.parentId) return
         this.permissions.set(thread.id, thread.permission)
-        this.roles.set(thread.id, projectAgentRole(thread, maxDepth, this.coordinatorExtra))
+        this.roles.set(thread.id, roleOf(thread))
         const box = await boxFor(thread)
         if (box) {
           agentCtx.fiber.effect(() => () => {
@@ -1201,7 +1280,8 @@ export class ProjectHost {
             box.close()
           }, 'thread box')
         }
-        const cwd = thread.workspace?.cwd ?? box?.cwd ?? this.workspace
+        const folder = thread.workspace || box ? undefined : this.extensionFolder(record, thread)
+        const cwd = thread.workspace?.cwd ?? box?.cwd ?? folder ?? this.workspace
         const local = agentCtx.isolate('fs').isolate('process').isolate('search').isolate('spillStore').isolate('sandbox').isolate('skills').isolate('memory')
         const config = this.options.builtinTools
         await local.plugin(runtimeCapabilities, {
@@ -1212,6 +1292,8 @@ export class ProjectHost {
           ...(this.options.sandboxNetwork !== undefined ? { sandboxNetwork: this.options.sandboxNetwork } : {}),
           sessionId: thread.id,
           promptWorkspace: box ? box.cwd : this.workspace,
+          // A folder an extension hands the thread is code it works on: spill and skills stay the project's.
+          ...(folder ? { stateWorkspace: this.workspace } : {}),
           builtin: config === false ? false : { ...(config ?? {}) },
           // The PTC runtime is project-scoped; a thread mounts only its tool.
           ptc: false,
@@ -1275,8 +1357,8 @@ export class ProjectHost {
       },
       // The skill index joins these personas when the agent assembles its
       // prompt frame (the skills plugin adds it), so it is not repeated here.
-      coordinatorPrompt: COORDINATOR_SYSTEM_PROMPT,
-      threadPrompt: THREAD_SYSTEM_PROMPT,
+      coordinatorPrompt: withExtensionInstructions(COORDINATOR_SYSTEM_PROMPT, this.options.extensions ?? [], record, 'coordinator'),
+      threadPrompt: withExtensionInstructions(THREAD_SYSTEM_PROMPT, this.options.extensions ?? [], record, 'thread'),
       projectId: record.id,
       root: directory,
       sessionRoot: projectSessionRoot(this.workspace, record.id),
@@ -1287,7 +1369,10 @@ export class ProjectHost {
         : {}),
       permission: this.options.permission,
       ...(this.options.maxDepth !== undefined ? { maxDepth: this.options.maxDepth } : {}),
-      ...(this.options.maxChildren !== undefined ? { maxChildren: this.options.maxChildren } : {}),
+      ...(() => {
+        const maxChildren = extensionMaxChildren(this.options.maxChildren, this.options.extensions ?? [], record)
+        return maxChildren !== undefined ? { maxChildren } : {}
+      })(),
     })
 
     await ctx.plugin(toolBlackboard, { cwd: this.workspace })
@@ -1335,7 +1420,7 @@ export class ProjectHost {
     const permission: PermissionMode = this.options.permission
     const track = (entry: ThreadRecord): void => {
       this.permissions.set(entry.id, entry.permission)
-      this.roles.set(entry.id, projectAgentRole(entry, maxDepth, this.coordinatorExtra))
+      this.roles.set(entry.id, roleOf(entry))
     }
     await threads.ensureRoot(record)
     const threadApprovals = mountThreadApprovals(ctx, { projectId: record.id, approvals: this.options.approvals })
@@ -1356,8 +1441,13 @@ export class ProjectHost {
       await ctx.plugin({ name: extension.name, apply: (scope: Context) => extension.apply(scope, { record, workspace: this.workspace }) })
     }
     const extensionSettles = (this.options.extensions ?? []).flatMap(extension => extension.settles ? [extension.settles] : [])
+    const quiet = (this.options.extensions ?? []).flatMap(extension => extension.quietReports ? [extension.quietReports.bind(extension)] : [])
     await ctx.plugin(projectLoop, {
       projectId: record.id,
+      ...(quiet.length ? { quietReports: (thread: ThreadRecord): QuietReports => {
+        const answers = quiet.map(rule => rule(record, thread))
+        return answers.includes('unread') ? 'unread' : answers.includes(true)
+      } } : {}),
       isPaused: () => record.paused === true,
       ...(extensionSettles.length ? { settles: ((call, input) => extensionSettles.some(rule => rule(call, input))) satisfies SettleRule } : {}),
     })

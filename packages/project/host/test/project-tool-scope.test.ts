@@ -54,5 +54,8 @@ describe('project tool scope', () => {
     expect(await guard(call('publish_artifact', 'c'))).toMatch(/dispatch this work/u)
     expect(await guard(call('shell', 'subagent'))).toBeUndefined()
     expect(await guard(call('shell'))).toBeUndefined()
+    // A coordinator an extension took spawn_thread from is not sent back to it.
+    roles.set('d', projectAgentRole(base, 2, undefined, new Set(['spawn_thread'])))
+    expect(await guard(call('spawn_thread', 'd'))).toBe('spawn_thread is not available in this project.')
   })
 })

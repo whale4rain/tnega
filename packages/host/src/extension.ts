@@ -23,6 +23,14 @@ export interface ServerExtensionHost {
   /** A secret remembered in a folder (Settings → Secrets), read when asked so a key saved later counts. */
   secret(workspace: string, name: string): Promise<string | undefined>
   /**
+   * Remembers a secret in a folder, as Settings → Secrets would: a key a
+   * person typed into the extension's own setup form. Commands in that folder
+   * see it from their next start; the name follows the usual secret rules.
+   */
+  rememberSecret(workspace: string, name: string, value: string): Promise<void>
+  /** Forgets a remembered secret; resolves whether there was one. */
+  forgetSecret(workspace: string, name: string): Promise<boolean>
+  /**
    * A server setting: with `startWebServer({ settings })` (the CLI passes
    * `server.env` with the environment on top) only those, else the process
    * environment. Blank is absent.

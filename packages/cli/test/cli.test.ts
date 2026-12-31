@@ -11,6 +11,7 @@ import {
   resolveLlmEnv,
   runAgentCommand,
 } from '../src/index.js'
+import { effectiveLlmConfig } from '@tnega/config'
 import { defaultRunSessionFile } from '@tnega/home'
 import { SESSION_FORMAT_VERSION } from '@tnega/session'
 import { main as runExecutable } from '../src/entry.js'
@@ -82,6 +83,16 @@ describe('agent run command', () => {
       baseUrl: 'https://example.test/v1',
       model: 'deepseek-v4-pro',
     })
+  })
+
+  it('sends a key given only as DEEPSEEK_API_KEY to DeepSeek, unless a base URL is named', () => {
+    expect(effectiveLlmConfig({}, { DEEPSEEK_API_KEY: 'c' }).baseUrl).toBe('https://api.deepseek.com/v1')
+    expect(effectiveLlmConfig({ baseUrl: 'https://mine.test/v1' }, { DEEPSEEK_API_KEY: 'c' }).baseUrl).toBe('https://mine.test/v1')
+    expect(effectiveLlmConfig({}, { DEEPSEEK_API_KEY: 'c', OPENCODE_GO_BASE_URL: 'https://gw.test/v1' }).baseUrl).toBe('https://gw.test/v1')
+    expect(effectiveLlmConfig({}, { DEEPSEEK_API_KEY: 'c', OPENCODE_GO_API_KEY: 'a' }).baseUrl).toBe('https://opencode.ai/zen/go/v1')
+    // A key from the config file is the one in use: DEEPSEEK_API_KEY beside it (for search) changes nothing.
+    expect(effectiveLlmConfig({ apiKey: 'from-config', protocol: 'openai' }, { DEEPSEEK_API_KEY: 'c' }).baseUrl).toBe('https://opencode.ai/zen/go/v1')
+    expect(effectiveLlmConfig({ models: [{ id: 'm', model: 'm', apiKey: 'k' }], model: 'm' }, { DEEPSEEK_API_KEY: 'c' }).baseUrl).toBe('https://opencode.ai/zen/go/v1')
   })
 
   it('keeps an explicit Anthropic config key ahead of unrelated provider keys', () => {

@@ -666,7 +666,7 @@ export function effectiveLlmConfig(
   const profile = config.models?.find(entry => entry.id === modelId)
   const apiKey = effectiveApiKey(config, env, modelId)
   const baseUrl = profile?.baseUrl ?? (profile?.auth === 'chatgpt' ? CHATGPT_CODEX_BASE_URL : undefined)
-    ?? envConfig.baseUrl ?? config.baseUrl ?? DEFAULT_OPENCODE_GO_BASE_URL
+    ?? envConfig.baseUrl ?? config.baseUrl ?? defaultBaseUrl(apiKey, env)
   const model = profile?.model ?? modelId
   const result: EffectiveLlmConfig = {
     apiKeySet: Boolean(apiKey),
@@ -740,6 +740,19 @@ export function effectiveApiKey(
   if (env.TNEGA_API_KEY) return env.TNEGA_API_KEY
   if (config.protocol && config.apiKey) return config.apiKey
   return resolveLlmEnv(env).apiKey ?? config.apiKey
+}
+
+/** DeepSeek's OpenAI-compatible API, for a key given only as `DEEPSEEK_API_KEY`. */
+export const DEEPSEEK_BASE_URL = 'https://api.deepseek.com/v1'
+
+/**
+ * Where requests go when nothing names a base URL: DeepSeek's own API when
+ * its key is the only one set (sending it to the default gateway fails every
+ * turn), else the default gateway.
+ */
+function defaultBaseUrl(apiKey: string | undefined, env: NodeJS.ProcessEnv): string {
+  // Only when the key in use is that one: a config or model key beside DEEPSEEK_API_KEY (kept for search) keeps the gateway.
+  return apiKey && apiKey === env.DEEPSEEK_API_KEY ? DEEPSEEK_BASE_URL : DEFAULT_OPENCODE_GO_BASE_URL
 }
 
 export function resolveLlmEnv(env: NodeJS.ProcessEnv = process.env): LlmEnvConfig {
