@@ -48,13 +48,15 @@ export interface TnegaDesktopBrowserState {
   loading: boolean
   canGoBack: boolean
   canGoForward: boolean
+  /** Page zoom factor of the visible tab, 1 = 100%. */
+  zoom: number
 }
 
 export interface TnegaDesktopBrowserApi {
   /** Where the native view sits, in CSS pixels of the window; `null` hides it. */
   setBounds(rect: { x: number, y: number, width: number, height: number } | null): void
   navigate(url: string): void
-  command(command: 'back' | 'forward' | 'reload' | 'stop' | 'state'): void
+  command(command: 'back' | 'forward' | 'reload' | 'stop' | 'state' | 'zoom-in' | 'zoom-out' | 'zoom-reset'): void
   onState(listener: (state: TnegaDesktopBrowserState) => void): () => void
   /** The agent is about to use the browser: show the panel. */
   onReveal(listener: () => void): () => void

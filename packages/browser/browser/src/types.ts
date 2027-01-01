@@ -38,6 +38,20 @@ export interface BrowserPageState {
 export interface BrowserTab extends BrowserPageState {
   id: string
   active: boolean
+  /** Set while the agent shows the page at a fixed size (`browser_resize`), until the user fits it back to the panel. */
+  size?: { width: number; height: number }
+}
+
+/** Page zoom steps, the same as Chrome's, so the in-app browser zooms like a browser. */
+export const BROWSER_ZOOM_LEVELS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3] as const
+
+/** The zoom after one step in or out (or back to 100%), from any current factor. */
+export function stepBrowserZoom(current: number, step: 'in' | 'out' | 'reset'): number {
+  if (step === 'reset') return 1
+  const levels: readonly number[] = BROWSER_ZOOM_LEVELS
+  const value = Number.isFinite(current) && current > 0 ? current : 1
+  if (step === 'in') return levels.find(level => level > value + 0.001) ?? levels.at(-1)!
+  return [...levels].reverse().find(level => level < value - 0.001) ?? levels[0]!
 }
 
 export interface BrowserActionResult extends BrowserPageState {

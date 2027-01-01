@@ -127,6 +127,10 @@ interface Tab {
   id: string
   page: Page
   title: string
+  /** The fixed size the agent asked for (`browser_resize`), until the user fits the page back. */
+  size?: { width: number; height: number }
+  /** The page's own viewport before that, for sources without `resize`. */
+  before?: { width: number; height: number } | null
 }
 
 /**
@@ -168,7 +172,13 @@ export class PlaywrightBrowserHost {
   // Tabs
 
   tabs(): BrowserTab[] {
-    return this._tabs.map(tab => ({ id: tab.id, url: tab.page.url(), title: tab.title, active: tab.id === this._active }))
+    return this._tabs.map(tab => ({
+      id: tab.id,
+      url: tab.page.url(),
+      title: tab.title,
+      active: tab.id === this._active,
+      ...(tab.size ? { size: tab.size } : {}),
+    }))
   }
 
   /** The active page, starting the browser if nothing is open yet. */
@@ -244,13 +254,34 @@ export class PlaywrightBrowserHost {
 
   /**
    * Make every tab render at the size the UI shows it, so the page fills the
-   * panel. The desktop view sizes itself; only screencast UIs call this.
+   * panel. A source whose views size themselves (the desktop app's native
+   * view) is left alone, and so is a tab the agent set to a fixed size.
    */
   async setViewport(width: number, height: number): Promise<void> {
+    if (this._source.resize) return
     const size = { width: Math.max(200, Math.round(width)), height: Math.max(150, Math.round(height)) }
     if (this._viewport && this._viewport.width === size.width && this._viewport.height === size.height) return
     this._viewport = size
-    await Promise.all(this._tabs.filter(tab => !tab.page.isClosed()).map(tab => tab.page.setViewportSize(size).catch(() => {})))
+    await Promise.all(this._tabs.filter(tab => !tab.page.isClosed() && !tab.size).map(tab => tab.page.setViewportSize(size).catch(() => {})))
+  }
+
+  /**
+   * The user asked to see the active page at the panel's size again, after
+   * the agent set a fixed one. Without this the page stays at the agent's
+   * size: in the desktop view that cuts off the part past the panel's edge.
+   */
+  async fitPage(): Promise<void> {
+    const tab = this._tabs.find(entry => entry.id === this._active)
+    if (!tab?.size) return
+    const before = tab.before
+    delete tab.size
+    delete tab.before
+    if (this._source.resize) await this._source.resize(tab.page, null)
+    else {
+      const size = this._viewport ?? before
+      if (size) await tab.page.setViewportSize(size).catch(() => {})
+    }
+    this._announce()
   }
 
   /** Let the user point at an element; resolves when they click it, or undefined if cancelled. */
@@ -467,9 +498,16 @@ export class PlaywrightBrowserHost {
           await page.waitForTimeout(Math.min(Math.max(action.ms ?? 1_000, 0), WAIT_MS_CAP))
         }
         return undefined
-      case 'resize':
-        await page.setViewportSize({ width: Math.round(action.width), height: Math.round(action.height) })
-        return `viewport ${Math.round(action.width)}x${Math.round(action.height)}`
+      case 'resize': {
+        const size = { width: Math.round(action.width), height: Math.round(action.height) }
+        const tab = this._tabs.find(entry => entry.page === page)
+        if (tab && !tab.size) tab.before = page.viewportSize()
+        if (this._source.resize) await this._source.resize(page, size)
+        else await page.setViewportSize(size)
+        if (tab) tab.size = size
+        this._announce()
+        return `viewport ${size.width}x${size.height}; the user can fit it back to the panel`
+      }
     }
   }
 
