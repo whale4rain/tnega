@@ -6,10 +6,10 @@ import { projectSky, skySummary, type Sky } from '../../lib/sky'
 import { EmptyState } from '../EmptyState'
 import { Bead } from '../Signal'
 import { SkyList } from './Sky'
+import { ShowSidebarButton } from '../ShowSidebarButton'
 
 /** How often each project's state is read again while the page is open. */
 const REFRESH_MS = 4000
-const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent || navigator.platform) ? '⌘' : 'Ctrl+'
 
 /**
  * All skies (`#skies`, docs/design/app.md, "Sky"): every open project's sky at once, so several
@@ -67,10 +67,7 @@ export function SkiesPage({ workspace, projects, sidebarOpen, onToggleSidebar, o
   return (
     <main className="conversation skies-page" aria-label="All skies">
       <header className="conv-header">
-        <button type="button" className="text-button header-sidebar-toggle" onClick={onToggleSidebar} aria-label="Show sidebar" title={`Show sidebar (${MOD}B)`}
-          aria-hidden={sidebarOpen || undefined} tabIndex={sidebarOpen ? -1 : undefined}>
-          Sidebar
-        </button>
+        <ShowSidebarButton sidebarOpen={sidebarOpen} onToggle={onToggleSidebar} />
         <div className="conv-title-wrap">
           <div className="conv-title-row">
             <span className="conv-title">Skies</span>

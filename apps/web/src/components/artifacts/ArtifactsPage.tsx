@@ -5,8 +5,8 @@ import { Menu } from '../Menu'
 import { artifactKind, type ArtifactKind } from '../project/Artifacts'
 import { ArtifactThumb } from './ArtifactThumb'
 import { kindLabel } from './use-artifact'
+import { ShowSidebarButton } from '../ShowSidebarButton'
 
-const MOD = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'
 
 type KindFilter = 'all' | 'page' | 'doc' | 'slides' | 'sheet' | 'image'
 
@@ -68,10 +68,7 @@ export function ArtifactsPage({ workspaces, folderName, taskTitle, sidebarOpen, 
   return (
     <main className="conversation art-page" aria-label="Artifacts">
       <header className="conv-header">
-        <button type="button" className="text-button header-sidebar-toggle" onClick={onToggleSidebar} aria-label="Show sidebar" title={`Show sidebar (${MOD}B)`}
-          aria-hidden={sidebarOpen || undefined} tabIndex={sidebarOpen ? -1 : undefined}>
-          Sidebar
-        </button>
+        <ShowSidebarButton sidebarOpen={sidebarOpen} onToggle={onToggleSidebar} />
       </header>
       <div className="art-library">
         <div className="art-library-head">

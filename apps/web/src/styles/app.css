@@ -1985,25 +1985,24 @@ input[type="radio"]:focus-visible {
   z-index: 1;
 }
 
-/* The header's Show sidebar button folds to nothing (and gives back the 12px gap) while the sidebar
-   is open; during a fold it grows or shrinks with the sidebar so the title glides. */
+/* The header's Show sidebar button (the sidebar's own panel icon) folds to nothing, and gives back
+   the header's gap, while the sidebar is open; during a fold it grows or shrinks with the sidebar so
+   the title glides. */
 .header-sidebar-toggle {
   overflow: hidden;
   flex: none;
-  max-width: 120px;
+  max-width: var(--toolbar-h);
 }
 
-/* A word button has no fixed width, so the fold animates max-width and the side padding instead. */
 .app.sidebar-open .header-sidebar-toggle {
   max-width: 0;
-  padding-inline: 0;
   margin-right: -12px;
   opacity: 0;
   visibility: hidden;
 }
 
 .app.panels-moving .header-sidebar-toggle {
-  transition: max-width var(--duration-panel) var(--ease-out), padding var(--duration-panel) var(--ease-out), margin var(--duration-panel) var(--ease-out),
+  transition: max-width var(--duration-panel) var(--ease-out), margin var(--duration-panel) var(--ease-out),
     opacity var(--duration-panel) var(--ease-out), visibility var(--duration-panel);
 }
 

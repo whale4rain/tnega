@@ -102,9 +102,8 @@ label,
     padding: 0 4px 0 6px;
   }
 
-  .app.sidebar-open .header-sidebar-toggle {
-    max-width: 120px;
-    padding-inline: 6px;
+  .app.sidebar-open .conv-header .header-sidebar-toggle {
+    max-width: var(--toolbar-h);
     margin-right: 0;
     opacity: 1;
     visibility: visible;
