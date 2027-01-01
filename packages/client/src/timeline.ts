@@ -56,7 +56,17 @@ export type Block =
   | { kind: 'setting'; id: string; text: string }
 
 export type Entry =
-  | { kind: 'user'; id: string; text: string; images?: ImageAttachment[]; local?: boolean }
+  | {
+      kind: 'user'
+      id: string
+      text: string
+      images?: ImageAttachment[]
+      local?: boolean
+      /** Sent into a running turn (a steer) rather than starting one. */
+      steered?: boolean
+      /** A steer the agent has not read yet; it reads it when its next step begins. */
+      pending?: boolean
+    }
   | {
       kind: 'agent'
       id: string
@@ -278,7 +288,9 @@ export function fromEvents(
         }
         const agentId = name?.match(AGENT_NAME)?.[1] ?? content.match(TERMINAL_REPLY)?.[1]
         if (agentId && addSubagentReply(entries, agentId, content)) break
-        entries.push({ kind: 'user', id: event.id, text: content, ...(attachments?.length ? { images: attachments } : {}) })
+        // A message read in the middle of a turn was steered in while the agent worked.
+        const steered = turn !== undefined && byTurn.has(turn) && !closed.has(turn)
+        entries.push({ kind: 'user', id: event.id, text: content, ...(attachments?.length ? { images: attachments } : {}), ...(steered ? { steered: true } : {}) })
         break
       }
       case 'assistant/message': {
@@ -646,7 +658,10 @@ const STEER_PREFIX = 'local-steer-'
  * agent read it.
  */
 export function noteSteer(entries: readonly Entry[], text: string, now = Date.now(), images: readonly ImageAttachment[] = []): Entry[] {
-  const user: Entry = { kind: 'user', id: `${STEER_PREFIX}${now}`, text, ...(images.length ? { images: [...images] } : {}), local: true }
+  const user: Entry = {
+    kind: 'user', id: `${STEER_PREFIX}${now}`, text, ...(images.length ? { images: [...images] } : {}),
+    local: true, steered: true, pending: true,
+  }
   const last = entries.at(-1)
   if (last?.kind !== 'agent' || last.status !== 'running') return [...entries, user]
   return [
@@ -673,6 +688,17 @@ export function keepPendingSteers(previous: readonly Entry[], next: readonly Ent
   return kept.length ? [...next, ...kept] : next
 }
 
+/** The agent's next step has begun, so it has read every steer sent before it. */
+function markSteersRead(entries: readonly Entry[]): readonly Entry[] {
+  if (!entries.some(entry => entry.kind === 'user' && entry.pending)) return entries
+  return entries.map(entry => {
+    if (entry.kind !== 'user' || !entry.pending) return entry
+    const read: Entry = { ...entry }
+    delete read.pending
+    return read
+  })
+}
+
 /** The block id a Stream Event updates in place, when it updates one. */
 function targetBlockOf(event: StreamEvent): ((block: Block) => boolean) | undefined {
   switch (event.type) {
@@ -690,7 +716,8 @@ function targetBlockOf(event: StreamEvent): ((block: Block) => boolean) | undefi
 }
 
 /** Advance the running turn with one Stream Event. Returns the same array when nothing changed. */
-export function applyStream(entries: readonly Entry[], event: StreamEvent): readonly Entry[] {
+export function applyStream(current: readonly Entry[], event: StreamEvent): readonly Entry[] {
+  const entries = event.type === 'message_start' ? markSteersRead(current) : current
   const last = entries.at(-1)
   const target = targetBlockOf(event)
   if (target && last?.kind === 'agent' && !last.blocks.some(target)) {

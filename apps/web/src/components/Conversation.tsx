@@ -683,8 +683,8 @@ export const Conversation = memo(function Conversation({
     setError(undefined)
     try {
       await api.steer(workspace, id, text, images)
+      // The bubble itself says it is waiting for the agent, then fills in once read.
       if (shown.current.sessionId === id) setEntries(current => noteSteer(current, text, Date.now(), images))
-      showNotice('Steering sent. The agent will read it at the next step.')
       return true
     } catch (reason) {
       setError(errorText(reason))
@@ -1175,11 +1175,6 @@ export const Conversation = memo(function Conversation({
           {overview?.pullRequest && onOpenPullRequest && (
             <PullRequestCard workspace={workspace} url={overview.pullRequest} onOpen={onOpenPullRequest} />
           )}
-          {remoteRunning && !streamingHere && (
-            <div className="notice notice-info remote-run">
-              <span>This session is running elsewhere<span className="status-dots" aria-hidden /> Updates appear automatically.</span>
-            </div>
-          )}
         </div>
       </div>
 
@@ -1247,6 +1242,7 @@ export const Conversation = memo(function Conversation({
             onSubmit={onComposerSubmit}
             onSteerSubmit={onComposerSteer}
             onStop={onComposerStop}
+            status={remoteRunning && !streamingHere ? 'Running in the background · updates appear here' : undefined}
             placeholder={live ? `Queue a message for after this run… (${MOD}Enter steers now)` : sessionId ? 'Reply… (/ for commands, @ for files)' : PLACEHOLDERS[settings.agentType]}
             autoFocusKey={sessionId ?? 'draft'}
             resetKey={`${workspace}:${sessionId ?? 'draft'}`}

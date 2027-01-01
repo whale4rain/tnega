@@ -9,6 +9,7 @@ import { insertDictation } from '@tnega/voice-client'
 import { continueList, indentList, markdownTokens, type InputEdit } from '../lib/markdown-input'
 import type { ImageAttachment } from '../lib/types'
 import { Menu } from './Menu'
+import { Bead } from './Signal'
 
 /** One argument suggestion for a command, e.g. a model id or a skill name. */
 export interface ArgumentSuggestion {
@@ -69,6 +70,7 @@ export function PromptBox({
   onSteerSubmit,
   onStop,
   placeholder,
+  status,
   toolbar,
   stacked = false,
   leading,
@@ -99,6 +101,8 @@ export function PromptBox({
   /** While running, Ctrl/Cmd+Enter hands the message to the running agent now instead of `onSubmit`. */
   onSteerSubmit?: ((text: string, images: ImageAttachment[]) => Promise<boolean> | boolean) | undefined
   placeholder: string
+  /** A run this box does not stream, shown as the box's own state: one grey line with a working bead. */
+  status?: string | undefined
   toolbar?: ReactNode
   /**
    * Two rows: the text gets the whole width, and a bar under it holds attach and `leading` on
@@ -658,7 +662,7 @@ export function PromptBox({
           </div>
   )
   return (
-    <div className={`composer${running ? ' is-running' : ''}${compact ? ' compact' : ''}${inline ? ' inline' : ''}`}>
+    <div className={`composer${running ? ' is-running' : ''}${status ? ' has-status' : ''}${compact ? ' compact' : ''}${inline ? ' inline' : ''}`}>
       {completion && (
         <div className="slash-menu" role="listbox" aria-label={completion.title} ref={menu}>
           <div className="slash-menu-title">
@@ -742,6 +746,12 @@ export function PromptBox({
             ))}
             {reading > 0 && <div className="composer-thumb is-loading" aria-label="Reading image" />}
             {imageNotice && images.length > 0 && <span className="composer-attachment-note">{imageNotice}</span>}
+          </div>
+        )}
+        {status && (
+          <div className="composer-status signal-working" role="status">
+            <Bead />
+            <span>{status}</span>
           </div>
         )}
         {stacked ? (

@@ -224,7 +224,12 @@ const UserMessage = memo(function UserMessage({
   }
 
   return (
-    <div className="user-row">
+    <div className={`user-row${entry.pending ? ' is-pending' : ''}`}>
+      {entry.steered && (
+        <span className="user-steer-note" role={entry.pending ? 'status' : undefined}>
+          {entry.pending ? 'Steering · the agent reads it at its next step' : 'Steered in'}
+        </span>
+      )}
       {entry.images?.length ? <ImageStrip images={entry.images} className="user-images" /> : null}
       {picked.contexts.length > 0 && (
         <div className="user-contexts">

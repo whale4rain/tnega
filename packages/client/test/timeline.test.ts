@@ -558,7 +558,7 @@ describe('noteSteer', () => {
   it('shows the steered message in the running turn and keeps streaming below it', () => {
     const steered = noteSteer(running(), 'also check the docs', 10)
     expect(steered.map(entry => entry.kind)).toEqual(['user', 'agent', 'user', 'agent'])
-    expect(steered[2]).toMatchObject({ kind: 'user', text: 'also check the docs', local: true })
+    expect(steered[2]).toMatchObject({ kind: 'user', text: 'also check the docs', local: true, steered: true, pending: true })
     expect(steered[3]).toMatchObject({ kind: 'agent', status: 'running', blocks: [] })
 
     // The tool that was running above the bubble still finishes in place.
@@ -566,14 +566,18 @@ describe('noteSteer', () => {
     const above = next[1]
     expect(above?.kind === 'agent' && above.blocks[0]?.kind === 'tool' && above.blocks[0].tool.status).toBe('ok')
 
+    // The tool finishing does not mean the agent read it; its next step starting does.
+    expect(next[2]).toMatchObject({ pending: true })
     next = applyStream(next, { type: 'message_start', id: 'm2' })
+    expect(next[2]).not.toHaveProperty('pending')
+    expect(next[2]).toMatchObject({ steered: true })
     next = applyStream(next, { type: 'message_delta', id: 'm2', delta: 'Reading the docs too.' })
     const below = next[3]
     expect(below?.kind === 'agent' && below.blocks[0]).toMatchObject({ kind: 'text', text: 'Reading the docs too.' })
   })
 
   it('adds a plain bubble when no turn is streaming here', () => {
-    expect(noteSteer([], 'hello', 5)).toEqual([{ kind: 'user', id: 'local-steer-5', text: 'hello', local: true }])
+    expect(noteSteer([], 'hello', 5)).toEqual([{ kind: 'user', id: 'local-steer-5', text: 'hello', local: true, steered: true, pending: true }])
   })
 
   it('keeps a steer the history has not recorded yet across a reload', () => {
@@ -582,5 +586,21 @@ describe('noteSteer', () => {
     expect(keepPendingSteers(steered, reloaded).at(-1)).toMatchObject({ kind: 'user', text: 'also check the docs' })
     const read: Entry[] = [...reloaded, { kind: 'user', id: 'u2', text: 'also check the docs' }]
     expect(keepPendingSteers(steered, read)).toBe(read)
+  })
+})
+
+describe('steered messages in the history', () => {
+  it('marks a message read in the middle of a turn as steered in', () => {
+    const entries = fromEvents([
+      ev('turn/start', { turn: 1 }),
+      ev('user/message', { content: 'go' }),
+      ev('assistant/message', { content: 'Working.' }),
+      ev('user/message', { content: 'also the docs' }),
+      ev('assistant/message', { content: 'Done.' }),
+      ev('turn/end', { turn: 1 }),
+    ])
+    const users = entries.filter(entry => entry.kind === 'user')
+    expect(users[0]).not.toHaveProperty('steered')
+    expect(users[1]).toMatchObject({ text: 'also the docs', steered: true })
   })
 })
