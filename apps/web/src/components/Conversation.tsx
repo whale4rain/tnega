@@ -17,7 +17,7 @@ import { inTitleBar } from '../lib/desktop-chrome'
 import { confirmDialog } from '../lib/dialogs'
 import { MAX_IMAGES_PER_MESSAGE } from '../lib/attachments'
 import { base64FromFile } from '../lib/attached-files'
-import { applyStream, beginRun, fromEvents, keepUnchanged, noteSettingChange, settingChangeText, type Entry } from '../lib/timeline'
+import { applyStream, beginRun, fromEvents, keepUnchanged, keepPendingSteers, noteSettingChange, noteSteer, settingChangeText, type Entry } from '../lib/timeline'
 import type {
   AgentType,
   ConfigSnapshot,
@@ -236,7 +236,9 @@ export const Conversation = memo(function Conversation({
     setSummary(detail.summary)
     // Unchanged turns keep their objects, so only what the reload changed re-renders.
     const next = toEntries(detail.events)
-    setEntries(current => sameSession ? keepUnchanged(current, next) : next)
+    setEntries(current => sameSession
+      ? keepUnchanged(current, detail.running ? keepPendingSteers(current, next) : next)
+      : next)
     setPage(detail.page)
     setContext(detail.context)
     setPlan(latestPlan(detail.events))
@@ -680,6 +682,7 @@ export const Conversation = memo(function Conversation({
     setError(undefined)
     try {
       await api.steer(workspace, id, text, images)
+      if (shown.current.sessionId === id) setEntries(current => noteSteer(current, text, Date.now(), images))
       showNotice('Steering sent. The agent will read it at the next step.')
       return true
     } catch (reason) {

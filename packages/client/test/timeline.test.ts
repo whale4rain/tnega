@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseSseFrame } from '../src/api.js'
-import { applyStream, beginRun, fromEvents, keepUnchanged, noteSettingChange, presentOutcome, presentRun, settingChangeText, type Entry } from '../src/timeline.js'
+import { applyStream, beginRun, fromEvents, keepPendingSteers, keepUnchanged, noteSettingChange, noteSteer, presentOutcome, presentRun, settingChangeText, type Entry } from '../src/timeline.js'
 import { presentTool, readableOutput } from '../src/tools.js'
 import type { SessionEvent, StreamEvent } from '../src/types.js'
 
@@ -548,5 +548,39 @@ describe('keepUnchanged', () => {
     expect(merged.slice(0, 3)).toEqual(before.slice(0, 3))
     merged.slice(0, 3).forEach((entry, index) => expect(entry).toBe(before[index]))
     expect(merged[3]).toBe(after[3])
+  })
+})
+
+describe('noteSteer', () => {
+  const call = { id: 'c1', name: 'shell', arguments: { command: 'sleep 5' } }
+  const running = (): readonly Entry[] => applyStream(beginRun([], 'go', 1), { type: 'tool/start', index: 0, call })
+
+  it('shows the steered message in the running turn and keeps streaming below it', () => {
+    const steered = noteSteer(running(), 'also check the docs', 10)
+    expect(steered.map(entry => entry.kind)).toEqual(['user', 'agent', 'user', 'agent'])
+    expect(steered[2]).toMatchObject({ kind: 'user', text: 'also check the docs', local: true })
+    expect(steered[3]).toMatchObject({ kind: 'agent', status: 'running', blocks: [] })
+
+    // The tool that was running above the bubble still finishes in place.
+    let next = applyStream(steered, { type: 'tool/end', index: 0, call, result: { callId: 'c1', name: 'shell', ok: true, output: 'done' } })
+    const above = next[1]
+    expect(above?.kind === 'agent' && above.blocks[0]?.kind === 'tool' && above.blocks[0].tool.status).toBe('ok')
+
+    next = applyStream(next, { type: 'message_start', id: 'm2' })
+    next = applyStream(next, { type: 'message_delta', id: 'm2', delta: 'Reading the docs too.' })
+    const below = next[3]
+    expect(below?.kind === 'agent' && below.blocks[0]).toMatchObject({ kind: 'text', text: 'Reading the docs too.' })
+  })
+
+  it('adds a plain bubble when no turn is streaming here', () => {
+    expect(noteSteer([], 'hello', 5)).toEqual([{ kind: 'user', id: 'local-steer-5', text: 'hello', local: true }])
+  })
+
+  it('keeps a steer the history has not recorded yet across a reload', () => {
+    const steered = noteSteer(running(), 'also check the docs', 10)
+    const reloaded: Entry[] = [{ kind: 'user', id: 'u1', text: 'go' }, { kind: 'agent', id: 'a1', blocks: [], status: 'running' }]
+    expect(keepPendingSteers(steered, reloaded).at(-1)).toMatchObject({ kind: 'user', text: 'also check the docs' })
+    const read: Entry[] = [...reloaded, { kind: 'user', id: 'u2', text: 'also check the docs' }]
+    expect(keepPendingSteers(steered, read)).toBe(read)
   })
 })
