@@ -6147,6 +6147,32 @@ input[type="radio"]:focus-visible {
   object-position: top left;
   user-select: none;
   -webkit-user-drag: none;
+  /* Fingers scroll and pinch the page in the picture, not the app around it. */
+  touch-action: none;
+  transform-origin: top left;
+}
+
+.browser-zoom {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
+.browser-zoom .text-button {
+  padding-inline: 6px;
+}
+
+.browser-zoom-level {
+  min-width: 4.5ch;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.browser-size-note {
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  padding: 4px 4px 4px 12px;
 }
 
 .composer-context {

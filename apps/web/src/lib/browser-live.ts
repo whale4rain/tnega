@@ -10,6 +10,8 @@ export interface LiveTab {
   url: string
   title: string
   active: boolean
+  /** Set while the agent shows the page at a fixed size, until the user fits it back. */
+  size?: { width: number; height: number }
 }
 
 export type LiveEvent =
@@ -56,6 +58,8 @@ export const sendBrowserInput = (input: LiveInput) => post('/api/browser/input',
 export const navigateBrowser = (url: string) => post('/api/browser/navigate', { url })
 export const browserCommand = (command: 'back' | 'forward' | 'reload') => post('/api/browser/command', { command })
 export const setBrowserViewport = (width: number, height: number) => post('/api/browser/viewport', { width, height })
+/** Show the active page at the panel's size again after the agent set a fixed one. */
+export const fitBrowserPage = () => post('/api/browser/fit', {})
 export const browserTab = (action: 'new' | 'select' | 'close', id?: string) => post('/api/browser/tabs', { action, ...(id ? { id } : {}) })
 export const cancelPick = () => post('/api/browser/pick/cancel', {})
 
@@ -144,7 +148,7 @@ export function parseLiveFrame(frame: string): LiveEvent | undefined {
     }
     if (type === 'tabs') {
       const tabs = Reflect.get(parsed, 'tabs')
-      return { type, tabs: Array.isArray(tabs) ? tabs.map((tab: Record<string, unknown>) => ({ id: String(tab.id), url: String(tab.url ?? ''), title: String(tab.title ?? ''), active: tab.active === true })) : [] }
+      return { type, tabs: Array.isArray(tabs) ? tabs.map((tab: Record<string, unknown>) => ({ id: String(tab.id), url: String(tab.url ?? ''), title: String(tab.title ?? ''), active: tab.active === true, ...parseSize(tab.size) })) : [] }
     }
     if (type === 'state') {
       return { type, url: String(Reflect.get(parsed, 'url') ?? ''), title: String(Reflect.get(parsed, 'title') ?? '') }
@@ -153,6 +157,13 @@ export function parseLiveFrame(frame: string): LiveEvent | undefined {
   } catch {
     return undefined
   }
+}
+
+function parseSize(value: unknown): { size?: { width: number; height: number } } {
+  if (!value || typeof value !== 'object') return {}
+  const width = Number(Reflect.get(value, 'width'))
+  const height = Number(Reflect.get(value, 'height'))
+  return width > 0 && height > 0 ? { size: { width, height } } : {}
 }
 
 /** Follow the live stream until `signal` aborts; reconnects are the caller's job. */
@@ -174,13 +185,63 @@ export async function streamBrowserLive(onEvent: (event: LiveEvent) => void, sig
   }
 }
 
+type Box = { left: number; top: number; width: number; height: number }
+
+/**
+ * Where the frame is drawn inside the image element: the picture keeps its
+ * shape (`object-fit: contain`, top left), so a page the agent set to a phone
+ * size leaves empty space beside it.
+ */
+export function drawnRect(element: Box, natural: { width: number; height: number }): Box {
+  if (!natural.width || !natural.height || !element.width || !element.height) return element
+  const scale = Math.min(element.width / natural.width, element.height / natural.height)
+  return { left: element.left, top: element.top, width: natural.width * scale, height: natural.height * scale }
+}
+
 /** Where a pointer event lands on the page, as fractions of the frame. */
-export function pointAt(event: { clientX: number; clientY: number }, rect: { left: number; top: number; width: number; height: number }): { x: number; y: number } {
+export function pointAt(event: { clientX: number; clientY: number }, rect: Box): { x: number; y: number } {
   const clamp = (value: number) => Math.min(1, Math.max(0, value))
   return {
     x: rect.width ? clamp((event.clientX - rect.left) / rect.width) : 0,
     y: rect.height ? clamp((event.clientY - rect.top) / rect.height) : 0,
   }
+}
+
+/**
+ * A wheel event as page input. A mouse wheel with Shift held scrolls
+ * sideways, as it does in a browser; the page never sees the modifier.
+ */
+export function wheelDelta(event: { deltaX: number; deltaY: number; deltaMode: number; shiftKey: boolean }): { deltaX: number; deltaY: number } {
+  // Lines and pages (Firefox, some mice) become pixels, as Chromium counts them.
+  const unit = event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? 800 : 1
+  const deltaX = event.deltaX * unit
+  const deltaY = event.deltaY * unit
+  return event.shiftKey && deltaX === 0 ? { deltaX: deltaY, deltaY: 0 } : { deltaX, deltaY }
+}
+
+/** Page zoom steps, the same as `BROWSER_ZOOM_LEVELS` in `@tnega/browser` (and Chrome's). */
+export const ZOOM_LEVELS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3] as const
+
+export function stepZoom(current: number, step: 'in' | 'out' | 'reset'): number {
+  if (step === 'reset') return 1
+  const levels: readonly number[] = ZOOM_LEVELS
+  const value = Number.isFinite(current) && current > 0 ? current : 1
+  if (step === 'in') return levels.find(level => level > value + 0.001) ?? levels.at(-1)!
+  return [...levels].reverse().find(level => level < value - 0.001) ?? levels[0]!
+}
+
+/** The zoom level closest to a free factor, e.g. at the end of a pinch. */
+export function nearestZoom(value: number): number {
+  return ZOOM_LEVELS.reduce<number>((best, level) => Math.abs(level - value) < Math.abs(best - value) ? level : best, 1)
+}
+
+/** Ctrl / Cmd with `=` `+` `-` `0` zooms the page, as in a browser. */
+export function zoomKey(event: { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean }): 'in' | 'out' | 'reset' | undefined {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) return undefined
+  if (event.key === '=' || event.key === '+') return 'in'
+  if (event.key === '-' || event.key === '_') return 'out'
+  if (event.key === '0') return 'reset'
+  return undefined
 }
 
 const NAMED_KEYS = new Set([

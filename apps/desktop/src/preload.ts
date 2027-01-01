@@ -29,7 +29,7 @@ const desktopApi = Object.freeze({
   browser: Object.freeze({
     setBounds: (rect: { x: number, y: number, width: number, height: number } | null): void => ipcRenderer.send('tnega:browser-bounds', rect),
     navigate: (url: string): void => ipcRenderer.send('tnega:browser-navigate', url),
-    command: (command: 'back' | 'forward' | 'reload' | 'stop' | 'state'): void => ipcRenderer.send('tnega:browser-command', command),
+    command: (command: 'back' | 'forward' | 'reload' | 'stop' | 'state' | 'zoom-in' | 'zoom-out' | 'zoom-reset'): void => ipcRenderer.send('tnega:browser-command', command),
     onState: (listener: (state: unknown) => void): (() => void) => {
       const handler = (_event: unknown, state: unknown) => listener(state)
       ipcRenderer.on('tnega:browser-state', handler)
