@@ -76,9 +76,27 @@ export interface WorkbenchProject {
   slot: (element: HTMLDivElement | null) => void
 }
 
-/** Narrowest and widest the panel may be dragged, in CSS pixels. */
+/** Narrowest the panel may be dragged, in CSS pixels. */
 export const WORKBENCH_MIN_WIDTH = 320
-export const WORKBENCH_MAX_SHARE = 0.5
+/** The conversation keeps at least this much beside the panel (`--chat-min-width` in workbench.css). */
+export const CHAT_MIN_WIDTH = 400
+
+/**
+ * Widest the panel may be dragged: as far as the conversation can still be
+ * read beside it, and never less than half the window (where the panel
+ * floats over a narrow window, half stays the limit).
+ */
+export function workbenchMaxWidth(windowWidth: number, sidebarWidth: number): number {
+  return Math.max(WORKBENCH_MIN_WIDTH, windowWidth / 2, windowWidth - sidebarWidth - CHAT_MIN_WIDTH)
+}
+
+/** The sidebar column's width as laid out now: 0 while it is folded. */
+function sidebarColumn(element: Element): number {
+  const frame = element.closest('.app')
+  if (!frame) return 0
+  const width = Number.parseFloat(getComputedStyle(frame).getPropertyValue('--sidebar-col'))
+  return Number.isFinite(width) ? width : 0
+}
 
 /** The tools a tab can show, in the order the launcher and the `+` menu list them. */
 const TOOL_ORDER = ['overview', 'changes', 'pull', 'files', 'terminal', 'browser', 'memory'] as const satisfies readonly ToolId[]
@@ -537,8 +555,7 @@ function ResizeHandle({ onResize, onResizePreview }: { onResize: (width: number)
       }}
       onPointerMove={event => {
         if (!dragging) return
-        const max = window.innerWidth * WORKBENCH_MAX_SHARE
-        // Below 640 px half the window is narrower than the minimum; the minimum wins there.
+        const max = workbenchMaxWidth(window.innerWidth, sidebarColumn(event.currentTarget))
         const next = Math.round(Math.max(WORKBENCH_MIN_WIDTH, Math.min(max, window.innerWidth - event.clientX)))
         pendingWidth.current = next
         if (onResizePreview) onResizePreview(next)

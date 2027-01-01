@@ -178,6 +178,12 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
   and a "Back to Overview" word.
 - The chat title bar no longer carries a meter or a work pill; a closed panel leaves one
   panel icon there, the same icon the open panel's toggle shows.
+- **Its left edge drags** from 320px up to whatever leaves the conversation 400px beside it (never
+  less than half the window), so a page or a diff can take most of a wide window (Ocean Rain, 2027-01-01).
+- **The Browser tab zooms like a browser**: Ctrl/⌘ with + − 0, Ctrl+wheel, a pinch, and the
+  "− 100% +" words in its toolbar (the percentage resets). A finger drags the page in any
+  direction. When the agent set the page to a fixed size (`browser_resize`), a notice above the
+  page says so and offers "Fit to panel".
 
 ## Project
 

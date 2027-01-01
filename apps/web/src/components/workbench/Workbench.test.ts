@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { createElement, useState } from 'react'
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { api } from '../../lib/api'
 import { HostContext, LEGACY_LOCAL_HOST, type Host } from '../../lib/host'
 import { INITIAL_WORKBENCH, type WorkbenchState } from '../../lib/workbench'
-import { Workbench } from './Workbench'
+import { CHAT_MIN_WIDTH, Workbench, workbenchMaxWidth } from './Workbench'
 
 beforeAll(() => {
   vi.spyOn(api, 'fileTree').mockResolvedValue({ path: '', entries: [] })
@@ -99,4 +99,14 @@ it('tracks horizontal overflow edge attributes on .wb-rail', () => {
   fireEvent.scroll(rail)
   expect(rail.dataset.scrollLeft).toBe('true')
   expect(rail.dataset.scrollRight).toBeUndefined()
+})
+
+describe('how wide the panel may be dragged', () => {
+  it('leaves the conversation its minimum instead of stopping at half the window', () => {
+    expect(workbenchMaxWidth(1920, 248)).toBe(1920 - 248 - CHAT_MIN_WIDTH)
+    expect(workbenchMaxWidth(1920, 0)).toBe(1920 - CHAT_MIN_WIDTH)
+    // A narrow window (the panel floats over it) keeps half, and never below the minimum.
+    expect(workbenchMaxWidth(1000, 248)).toBe(500)
+    expect(workbenchMaxWidth(500, 0)).toBe(320)
+  })
 })
