@@ -46,6 +46,7 @@ import { BackgroundJobs } from './BackgroundJobs'
 import { LinkContext, type LinkHandlers } from '../lib/links'
 import { insertIntoComposer, navigateBrowser } from '../lib/browser-live'
 import { overviewOf, publishOverview } from '../lib/run-overview'
+import { ShowSidebarButton } from './ShowSidebarButton'
 
 /** Transcript messages per history page; one page opens a long session. */
 const HISTORY_PAGE = 50
@@ -1080,11 +1081,7 @@ export const Conversation = memo(function Conversation({
   return (
     <main className={empty ? 'conversation is-welcome' : 'conversation'}>
       <header className="conv-header">
-        {/* Always rendered: it folds away while the sidebar is open, so the title glides instead of jumping. */}
-        <button type="button" className="text-button header-sidebar-toggle" onClick={onToggleSidebar} aria-label="Show sidebar" title={`Show sidebar (${MOD}B)`}
-          aria-hidden={sidebarOpen || undefined} tabIndex={sidebarOpen ? -1 : undefined}>
-          Sidebar
-        </button>
+        <ShowSidebarButton sidebarOpen={sidebarOpen} onToggle={onToggleSidebar} />
         {/* The frame (app.md): the title, then the session's own menu right after it; the tools at the end. */}
         <div className="conv-title-wrap">
           <div className="conv-title-row" title={workspace}>

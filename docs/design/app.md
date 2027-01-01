@@ -85,7 +85,9 @@ keeps one signal: a rust bead if anything in it needs you, else an ink bead and 
 
 One sidebar for everything; there is no separate project page and no folder tree.
 
-1. The title bar row: hide sidebar, search.
+1. The title bar row: hide sidebar, search. Hide sidebar is the lucide panel-left icon; with the
+   sidebar closed the page header shows the same icon, at the same spot, to bring it back
+   (`ShowSidebarButton`). Folding and unfolding is one control that stays an icon.
 2. The kind of work: Code / Docs / Chat, three words in a sunken track (`role="radio"`). It picks
    what a new task is and which loose tasks are listed. Opening a task switches to its kind.
 3. New task: the one boxed button.
