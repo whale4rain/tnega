@@ -9,9 +9,10 @@
 
 /* The app frame's third column (app.css): the panel's width while open, 0 while folded. */
 .app {
-  /* Never more than half the window, even when the window shrinks after the width was saved
-     (WORKBENCH_MAX_SHARE in Workbench.tsx). */
-  --workbench-panel: min(var(--workbench-width, var(--workbench-default)), 50vw);
+  /* As wide as leaves the conversation its minimum, or half the window if that is more; also when
+     the window shrinks after the width was saved (workbenchMaxWidth in Workbench.tsx). */
+  --chat-min-width: 400px;
+  --workbench-panel: min(var(--workbench-width, var(--workbench-default)), max(50vw, calc(100vw - var(--sidebar-col) - var(--chat-min-width))));
 }
 
 .app.workbench-open {

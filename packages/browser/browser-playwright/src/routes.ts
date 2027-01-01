@@ -105,6 +105,11 @@ async function handleBrowser(
     sendJson(res, 200, { ok: true })
     return
   }
+  if (url.pathname === '/api/browser/fit' && req.method === 'POST') {
+    await browser.fitPage()
+    sendJson(res, 200, { tabs: browser.tabs() })
+    return
+  }
   if (url.pathname === '/api/browser/tabs' && req.method === 'POST') {
     const body = await readJsonBody(req)
     const id = typeof body.id === 'string' ? body.id : undefined

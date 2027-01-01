@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { Context } from '@tnega/core'
 
 import {
+  stepBrowserZoom,
   BrowserError,
   BrowserService,
   isLocalUrl,
@@ -109,5 +110,17 @@ describe('url helpers', () => {
     expect(normalizeBrowserUrl('example.com')).toBe('https://example.com')
     expect(normalizeBrowserUrl('https://example.com')).toBe('https://example.com')
     expect(normalizeBrowserUrl('about:blank')).toBe('about:blank')
+  })
+})
+
+describe('page zoom steps', () => {
+  it('steps like Chrome and stops at the ends', () => {
+    expect(stepBrowserZoom(1, 'in')).toBe(1.1)
+    expect(stepBrowserZoom(1, 'out')).toBe(0.9)
+    expect(stepBrowserZoom(1.2, 'out')).toBe(1.1)
+    expect(stepBrowserZoom(3, 'in')).toBe(3)
+    expect(stepBrowserZoom(0.25, 'out')).toBe(0.25)
+    expect(stepBrowserZoom(2, 'reset')).toBe(1)
+    expect(stepBrowserZoom(Number.NaN, 'in')).toBe(1.1)
   })
 })

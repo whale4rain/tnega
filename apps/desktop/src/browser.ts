@@ -1,7 +1,7 @@
-import { app, ipcMain, WebContentsView, type BrowserWindow, type IpcMainEvent } from 'electron'
+import { app, ipcMain, WebContentsView, type BrowserWindow, type IpcMainEvent, type WebContents } from 'electron'
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { normalizeBrowserUrl } from '@tnega/browser'
+import { normalizeBrowserUrl, stepBrowserZoom } from '@tnega/browser'
 import { cdpPageSource, PlaywrightBrowserHost } from '@tnega/browser-playwright'
 
 /**
@@ -32,7 +32,20 @@ export interface BrowserViewState {
   loading: boolean
   canGoBack: boolean
   canGoForward: boolean
+  /** Page zoom factor of the visible tab, 1 = 100%. */
+  zoom: number
 }
+
+/** The zoom commands the renderer's toolbar may send. */
+export function zoomCommand(value: unknown): 'in' | 'out' | 'reset' | undefined {
+  if (value === 'zoom-in') return 'in'
+  if (value === 'zoom-out') return 'out'
+  if (value === 'zoom-reset') return 'reset'
+  return undefined
+}
+
+/** Pinch zoom on a trackpad or touch screen, as in Chrome; Electron turns it off by default. */
+const MAX_PINCH_ZOOM = 3
 
 /** Must run before `app` is ready: Chromium reads the switch at startup. */
 export function enableBrowserDebugging(): void {
@@ -119,6 +132,8 @@ export class DesktopBrowser {
       if (value === 'reload') contents.reload()
       if (value === 'stop') contents.stop()
       if (value === 'state') this._publish()
+      const zoom = zoomCommand(value)
+      if (zoom) this._zoom(contents, zoom)
     })
   }
 
@@ -187,6 +202,17 @@ export class DesktopBrowser {
     for (const event of ['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-start-loading', 'did-stop-loading'] as const) {
       contents.on(event as 'did-navigate', () => { if (this._active?.view === view) this._publish() })
     }
+    // Zoom like a browser. Electron only reports Ctrl+wheel and leaves the
+    // page as it is, and has no zoom keys without a View menu.
+    contents.on('zoom-changed', (_event, direction) => this._zoom(contents, direction))
+    contents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown' || !(input.control || input.meta) || input.alt) return
+      const step = input.key === '=' || input.key === '+' ? 'in' : input.key === '-' || input.key === '_' ? 'out' : input.key === '0' ? 'reset' : undefined
+      if (!step) return
+      event.preventDefault()
+      this._zoom(contents, step)
+    })
+    void contents.setVisualZoomLevelLimits(1, MAX_PINCH_ZOOM).catch(() => {})
     await contents.loadURL('about:blank').catch(() => {})
     const tab = { view, targetId: await targetIdOf(view) }
     this._views.set(tab.targetId, tab)
@@ -236,6 +262,11 @@ export class DesktopBrowser {
     for (const resolve of this._waiters.splice(0)) resolve()
   }
 
+  private _zoom(contents: WebContents, step: 'in' | 'out' | 'reset'): void {
+    contents.setZoomFactor(stepBrowserZoom(contents.getZoomFactor(), step))
+    if (this._active?.view.webContents === contents) this._publish()
+  }
+
   private _publish(): void {
     if (this._window.isDestroyed() || !this._active) return
     const contents = this._active.view.webContents
@@ -245,6 +276,7 @@ export class DesktopBrowser {
       loading: contents.isLoading(),
       canGoBack: contents.navigationHistory.canGoBack(),
       canGoForward: contents.navigationHistory.canGoForward(),
+      zoom: contents.getZoomFactor(),
     }
     this._window.webContents.send('tnega:browser-state', state)
   }

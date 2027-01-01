@@ -5,21 +5,27 @@ import {
   RotateCw,
   X,
 } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react'
 import {
   browserCommand,
   browserTab,
   cancelPick,
   describePicked,
+  drawnRect,
+  fitBrowserPage,
   insertIntoComposer,
   keyInput,
   navigateBrowser,
+  nearestZoom,
   pickElement,
   pickedLabel,
   pointAt,
   sendBrowserInput,
   setBrowserViewport,
+  stepZoom,
   streamBrowserLive,
+  wheelDelta,
+  zoomKey,
   type LiveInput,
   type LiveTab,
 } from '../../lib/browser-live'
@@ -32,7 +38,11 @@ interface PageState {
   canGoForward: boolean
   /** The desktop view reports loading; the headless page only reports where it is. */
   loading?: boolean
+  /** The desktop view's page zoom; the web app keeps its own. */
+  zoom?: number
 }
+
+type ZoomStep = 'in' | 'out' | 'reset'
 
 /** A navigation the user asked for that has not shown up in the page state yet. */
 interface Pending {
@@ -60,6 +70,17 @@ export function BrowserView({ width }: { width?: number | undefined }) {
   const [tabs, setTabs] = useState<LiveTab[]>([])
   const [error, setError] = useState<string | undefined>()
   const [picking, setPicking] = useState(false)
+  // The web app zooms by rendering the page smaller and showing it larger,
+  // which reflows it like a browser's zoom; the desktop view zooms itself.
+  const [webZoom, setWebZoom] = useState(1)
+  const zoom = bridge ? state.zoom ?? 1 : webZoom
+  const changeZoom = useCallback((step: ZoomStep | number) => {
+    if (bridge) {
+      if (typeof step === 'string') bridge.command(step === 'in' ? 'zoom-in' : step === 'out' ? 'zoom-out' : 'zoom-reset')
+      return
+    }
+    setWebZoom(current => typeof step === 'number' ? step : stepZoom(current, step))
+  }, [bridge])
   const history = useRef<{ urls: string[]; index: number }>({ urls: [], index: -1 })
   // The screencast is written straight into the image element: a frame every
   // 66 ms through React state would re-render the tabs and toolbar on every
@@ -169,11 +190,12 @@ export function BrowserView({ width }: { width?: number | undefined }) {
         onClose={id => void browserTab('close', id).catch(() => {})}
         onNew={() => void browserTab('new').catch(() => {})}
       />
-      <Toolbar state={state} pending={pending?.address} loading={loading} picking={picking} onNavigate={navigate} onCommand={command} onPick={() => void togglePick()} />
+      <Toolbar state={state} pending={pending?.address} loading={loading} picking={picking} zoom={zoom} onZoom={changeZoom} onNavigate={navigate} onCommand={command} onPick={() => void togglePick()} />
+      <FixedSizeNote size={tabs.find(tab => tab.active)?.size} />
       <div className="browser-card">
         {bridge
           ? <NativeViewport bridge={bridge} url={state.url} />
-          : <LiveViewport image={frameImage} hasFrame={hasFrame} error={error} width={width} />}
+          : <LiveViewport image={frameImage} hasFrame={hasFrame} error={error} width={width} zoom={webZoom} onZoom={changeZoom} />}
         {picking && <div className="browser-pick-hint">Click an element to add it to your message · Esc to cancel</div>}
       </div>
     </div>
@@ -207,12 +229,29 @@ function TabStrip({ tabs, onSelect, onClose, onNew }: {
   )
 }
 
-function Toolbar({ state, pending, loading, picking, onNavigate, onCommand, onPick }: {
+/**
+ * The agent set the page to a fixed size (to check a phone layout, say). The
+ * page stays that size until someone fits it back, and in the desktop view a
+ * page wider than the panel is cut off at its edge, so say so and offer the way back.
+ */
+function FixedSizeNote({ size }: { size: { width: number; height: number } | undefined }) {
+  if (!size) return null
+  return (
+    <div className="notice notice-info browser-size-note">
+      <span>The agent set this page to {size.width} × {size.height}.</span>
+      <button type="button" className="text-button" onClick={() => void fitBrowserPage().catch(() => {})}>Fit to panel</button>
+    </div>
+  )
+}
+
+function Toolbar({ state, pending, loading, picking, zoom, onZoom, onNavigate, onCommand, onPick }: {
   state: PageState
   /** The address the user just entered, shown until the page gets there. */
   pending: string | undefined
   loading: boolean
   picking: boolean
+  zoom: number
+  onZoom: (step: ZoomStep) => void
   onNavigate: (url: string) => void
   onCommand: (command: 'back' | 'forward' | 'reload') => void
   onPick: () => void
@@ -220,6 +259,7 @@ function Toolbar({ state, pending, loading, picking, onNavigate, onCommand, onPi
   const [address, setAddress] = useState('')
   const [editing, setEditing] = useState(false)
   const shown = pending ?? displayUrl(state.url)
+  const percent = Math.round(zoom * 100)
   useEffect(() => {
     if (!editing) setAddress(shown)
   }, [shown, editing])
@@ -259,6 +299,17 @@ function Toolbar({ state, pending, loading, picking, onNavigate, onCommand, onPi
           }}
         />
       </form>
+      <div className="browser-zoom" role="group" aria-label="Page zoom">
+        <button type="button" className="text-button" aria-label="Zoom out" title="Zoom out (Ctrl −)" onClick={() => onZoom('out')}>−</button>
+        <button
+          type="button"
+          className="text-button browser-zoom-level"
+          aria-label={`Zoom ${percent}%, reset to 100%`}
+          title="Reset zoom (Ctrl 0)"
+          onClick={() => onZoom('reset')}
+        >{percent}%</button>
+        <button type="button" className="text-button" aria-label="Zoom in" title="Zoom in (Ctrl +)" onClick={() => onZoom('in')}>+</button>
+      </div>
       <button
         type="button"
         className={`text-button${picking ? ' active' : ''}`}
@@ -318,12 +369,21 @@ function NativeViewport({ bridge, url }: { bridge: DesktopBrowserBridge; url: st
   )
 }
 
+/** A finger has to move this far before a touch is a scroll rather than a tap. */
+const DRAG_SLOP_PX = 8
+/** Ctrl+wheel and trackpad pinches arrive as many small deltas; this much is one zoom step. */
+const WHEEL_ZOOM_STEP = 60
+
+interface Touch { x: number; y: number }
+
 /** Web: render the page at the card's size and send the user's input back. */
-function LiveViewport({ image, hasFrame, error, width }: {
+function LiveViewport({ image, hasFrame, error, width, zoom, onZoom }: {
   image: RefObject<HTMLImageElement | null>
   hasFrame: boolean
   error: string | undefined
   width?: number | undefined
+  zoom: number
+  onZoom: (step: ZoomStep | number) => void
 }) {
   const viewport = useRef<HTMLDivElement>(null)
   const lastMove = useRef(0)
@@ -331,8 +391,9 @@ function LiveViewport({ image, hasFrame, error, width }: {
   const fit = useCallback(() => {
     const element = viewport.current
     if (!element || element.clientWidth < 10 || element.clientHeight < 10) return
-    void setBrowserViewport(element.clientWidth, element.clientHeight).catch(() => {})
-  }, [])
+    // Zoomed in, the page gets a smaller window and the picture is shown larger.
+    void setBrowserViewport(element.clientWidth / zoom, element.clientHeight / zoom).catch(() => {})
+  }, [zoom])
 
   // The page renders at exactly the card's size, so the picture fills it without scaling.
   useEffect(() => {
@@ -352,10 +413,93 @@ function LiveViewport({ image, hasFrame, error, width }: {
     }
   }, [fit, width])
 
-  const send = (input: LiveInput) => {
+  const send = useCallback((input: LiveInput) => {
     void sendBrowserInput(input).catch(() => {})
+  }, [])
+  const at = useCallback((event: { clientX: number; clientY: number }) => {
+    const element = image.current
+    if (!element) return { x: 0, y: 0 }
+    return pointAt(event, drawnRect(element.getBoundingClientRect(), { width: element.naturalWidth, height: element.naturalHeight }))
+  }, [image])
+
+  // Wheel is a native listener: React's is passive, and Ctrl+wheel (or a
+  // trackpad pinch, which browsers report the same way) must not zoom the app.
+  const onZoomRef = useRef(onZoom)
+  useEffect(() => { onZoomRef.current = onZoom }, [onZoom])
+  useEffect(() => {
+    const element = image.current
+    if (!element) return
+    let pinched = 0
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault()
+      if (event.ctrlKey || event.metaKey) {
+        pinched += event.deltaY * (event.deltaMode === 1 ? 20 : 1)
+        if (Math.abs(pinched) < WHEEL_ZOOM_STEP && Math.abs(event.deltaY) < WHEEL_ZOOM_STEP) return
+        onZoomRef.current(pinched < 0 ? 'in' : 'out')
+        pinched = 0
+        return
+      }
+      send({ kind: 'wheel', ...at(event), ...wheelDelta(event) })
+    }
+    element.addEventListener('wheel', wheel, { passive: false })
+    return () => element.removeEventListener('wheel', wheel)
+  }, [image, at, send])
+
+  // Touch: one finger scrolls the page in any direction, two fingers pinch to
+  // zoom; a touch that does not move is a tap, handled as a click.
+  const touches = useRef(new Map<number, Touch>())
+  const gesture = useRef<{ dragged: boolean; pinch?: { start: number; scale: number } }>({ dragged: false })
+  const distance = () => {
+    const [a, b] = [...touches.current.values()]
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0
   }
-  const at = (event: { clientX: number; clientY: number }) => pointAt(event, image.current?.getBoundingClientRect() ?? { left: 0, top: 0, width: 0, height: 0 })
+  const [pinchScale, setPinchScale] = useState<number | undefined>()
+  const touchStart = (event: ReactPointerEvent<HTMLImageElement>) => {
+    if (event.pointerType !== 'touch') return
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    if (touches.current.size === 0) gesture.current = { dragged: false }
+    touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    if (touches.current.size === 2) gesture.current = { dragged: true, pinch: { start: distance(), scale: 1 } }
+  }
+  const touchMove = (event: ReactPointerEvent<HTMLImageElement>) => {
+    const last = touches.current.get(event.pointerId)
+    if (event.pointerType !== 'touch' || !last) return
+    const next = { x: event.clientX, y: event.clientY }
+    touches.current.set(event.pointerId, next)
+    const pinch = gesture.current.pinch
+    if (pinch) {
+      if (pinch.start > 0) {
+        pinch.scale = distance() / pinch.start
+        setPinchScale(pinch.scale)
+      }
+      return
+    }
+    const dx = last.x - next.x
+    const dy = last.y - next.y
+    if (!gesture.current.dragged) {
+      // Until the finger has moved this far from where it went down, it may still be a tap.
+      if (Math.hypot(dx, dy) < DRAG_SLOP_PX) {
+        touches.current.set(event.pointerId, last)
+        return
+      }
+      gesture.current.dragged = true
+    }
+    // The finger moves the page under it, so the page scrolls the other way,
+    // by as many page pixels as the finger moved over the picture.
+    const element = image.current
+    const drawn = element ? drawnRect(element.getBoundingClientRect(), { width: element.naturalWidth, height: element.naturalHeight }) : undefined
+    const perPixel = element?.naturalWidth && drawn?.width ? element.naturalWidth / drawn.width : 1
+    send({ kind: 'wheel', ...at({ clientX: next.x, clientY: next.y }), deltaX: dx * perPixel, deltaY: dy * perPixel })
+  }
+  const touchEnd = (event: ReactPointerEvent<HTMLImageElement>) => {
+    if (event.pointerType !== 'touch' || !touches.current.delete(event.pointerId)) return
+    const pinch = gesture.current.pinch
+    if (pinch && touches.current.size < 2) {
+      gesture.current.pinch = undefined
+      setPinchScale(undefined)
+      if (Math.abs(pinch.scale - 1) > 0.05) onZoomRef.current(nearestZoom(zoom * pinch.scale))
+    }
+  }
 
   return (
     <div
@@ -364,6 +508,12 @@ function LiveViewport({ image, hasFrame, error, width }: {
       tabIndex={0}
       aria-label="Agent browser page"
       onKeyDown={event => {
+        const step = zoomKey(event)
+        if (step) {
+          event.preventDefault()
+          onZoom(step)
+          return
+        }
         const input = keyInput(event)
         if (!input) return
         event.preventDefault()
@@ -380,10 +530,22 @@ function LiveViewport({ image, hasFrame, error, width }: {
         ref={image}
         alt="Agent browser page"
         draggable={false}
-        style={hasFrame ? undefined : { visibility: 'hidden' }}
+        style={{
+          ...(hasFrame ? {} : { visibility: 'hidden' as const }),
+          ...(pinchScale ? { transform: `scale(${pinchScale})` } : {}),
+        }}
         onMouseDown={event => event.preventDefault()}
+        onPointerDown={touchStart}
+        onPointerMove={touchMove}
+        onPointerUp={touchEnd}
+        onPointerCancel={touchEnd}
         onClick={event => {
           event.currentTarget.parentElement?.focus()
+          // A finger that scrolled or pinched was not a tap.
+          if (gesture.current.dragged) {
+            gesture.current.dragged = false
+            return
+          }
           send({ kind: 'click', ...at(event), clickCount: event.detail >= 2 ? 2 : 1 })
         }}
         onContextMenu={event => {
@@ -396,7 +558,6 @@ function LiveViewport({ image, hasFrame, error, width }: {
           lastMove.current = now
           send({ kind: 'move', ...at(event) })
         }}
-        onWheel={event => send({ kind: 'wheel', ...at(event), deltaX: event.deltaX, deltaY: event.deltaY })}
       />
       {!hasFrame && <EmptyPage>{error ? `Connecting to the browser… (${error})` : undefined}</EmptyPage>}
     </div>

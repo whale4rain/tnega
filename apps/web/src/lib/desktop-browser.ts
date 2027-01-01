@@ -9,12 +9,14 @@ export interface DesktopBrowserState {
   loading: boolean
   canGoBack: boolean
   canGoForward: boolean
+  /** Page zoom of the visible tab, 1 = 100%; older desktop apps leave it out. */
+  zoom?: number
 }
 
 export interface DesktopBrowserBridge {
   setBounds(rect: { x: number, y: number, width: number, height: number } | null): void
   navigate(url: string): void
-  command(command: 'back' | 'forward' | 'reload' | 'stop' | 'state'): void
+  command(command: 'back' | 'forward' | 'reload' | 'stop' | 'state' | 'zoom-in' | 'zoom-out' | 'zoom-reset'): void
   onState(listener: (state: DesktopBrowserState) => void): () => void
   onReveal(listener: () => void): () => void
 }

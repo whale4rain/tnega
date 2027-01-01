@@ -1,4 +1,4 @@
-import type { Browser, BrowserContext, BrowserType, Page } from 'playwright-core'
+import type { Browser, BrowserContext, BrowserType, CDPSession, Page } from 'playwright-core'
 import { BrowserError } from '@tnega/browser'
 
 /**
@@ -31,6 +31,12 @@ export interface PageSource {
   onPopup?(listener: (page: Page) => void): void
   /** Called before anything that needs the page to paint (actions, screenshots). */
   prepare?(page: Page): Promise<void>
+  /**
+   * For pages whose views size themselves (the desktop app): render at this
+   * size, or at the view's own size again with `null`. Without it the host
+   * uses Playwright's viewport, which has no way back to "the view's size".
+   */
+  resize?(page: Page, size: { width: number; height: number } | null): Promise<void>
   release(): Promise<void>
 }
 
@@ -158,6 +164,9 @@ async function targetIdOf(page: Page): Promise<string | undefined> {
 export function cdpPageSource(options: CdpSourceOptions): PageSource {
   let browser: Browser | undefined
   const targets = new WeakMap<Page, string>()
+  // A size override lives as long as the CDP session that set it, so each
+  // resized page keeps one open until it is fitted back.
+  const overrides = new WeakMap<Page, CDPSession>()
 
   const connect = async (): Promise<Browser> => {
     if (browser?.isConnected()) return browser
@@ -204,6 +213,22 @@ export function cdpPageSource(options: CdpSourceOptions): PageSource {
     },
     async prepare() {
       await options.prepare?.()
+    },
+    async resize(page, size) {
+      let session = overrides.get(page)
+      if (!size) {
+        if (!session) return
+        overrides.delete(page)
+        await session.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
+        await session.detach().catch(() => {})
+        return
+      }
+      if (!session) {
+        session = await page.context().newCDPSession(page)
+        overrides.set(page, session)
+      }
+      // deviceScaleFactor 0 keeps the screen's own, so the page stays sharp.
+      await session.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 0, mobile: false })
     },
     async release() {
       const current = browser

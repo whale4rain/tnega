@@ -49,6 +49,7 @@ import { GitCard } from './GitCard'
 import { ChatRun as Run } from './ChatRun'
 import { Reactions } from './Reactions'
 import { Bead, Signal } from '../Signal'
+import { ShowSidebarButton } from '../ShowSidebarButton'
 
 /**
  * The last state of recently opened projects. Coming back to one shows it at
@@ -441,11 +442,7 @@ export function ProjectView({
         onThread={thread => setState(current => current && ({ ...current, threads: { ...current.threads, [thread.id]: thread } }))} />}
       <main className="conversation project-main">
         <header className="conv-header">
-          {/* Always rendered: it folds away while the sidebar is open, so the title glides instead of jumping. */}
-          <button type="button" className="text-button header-sidebar-toggle" onClick={onToggleSidebar} aria-label="Show sidebar" title={`Show sidebar (${MOD}B)`}
-            aria-hidden={sidebarOpen || undefined} tabIndex={sidebarOpen ? -1 : undefined}>
-            Sidebar
-          </button>
+          <ShowSidebarButton sidebarOpen={sidebarOpen} onToggle={onToggleSidebar} />
           <div className="conv-title-wrap">
             <div className="conv-title-row">
               <h1 className="conv-title">

@@ -29,6 +29,18 @@
   gap: 8px;
 }
 
+/* Show sidebar is the same icon, at the same size, as the sidebar's Hide sidebar. Folded, it gives
+   back exactly this header's gap. */
+.app .conv-header .header-sidebar-toggle {
+  width: var(--toolbar-h);
+  height: var(--toolbar-h);
+  color: var(--text-2);
+}
+
+.app.sidebar-open .conv-header .header-sidebar-toggle {
+  margin-right: -8px;
+}
+
 .app .conv-title {
   font-size: var(--text-sm);
   font-weight: 500;

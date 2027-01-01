@@ -6,8 +6,8 @@ import { Menu, SHEET_QUERY } from '../Menu'
 import { isTextArtifact, type BodyView } from './ArtifactBody'
 import { CommentStage } from './CommentStage'
 import { exportMenu, kindLabel, useArtifact, versionMenu } from './use-artifact'
+import { ShowSidebarButton } from '../ShowSidebarButton'
 
-const MOD = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'
 
 /** What "Ask for a change" hands back to the task: the artifact it is about and the words. */
 export interface ChangeRequest {
@@ -120,10 +120,7 @@ export function ArtifactFull({ workspace, id, taskTitle, sidebarOpen, onToggleSi
   return (
     <main className="conversation art-page" aria-label={artifact.title}>
       <header className="conv-header">
-        <button type="button" className="text-button header-sidebar-toggle" onClick={onToggleSidebar} aria-label="Show sidebar" title={`Show sidebar (${MOD}B)`}
-          aria-hidden={sidebarOpen || undefined} tabIndex={sidebarOpen ? -1 : undefined}>
-          Sidebar
-        </button>
+        <ShowSidebarButton sidebarOpen={sidebarOpen} onToggle={onToggleSidebar} />
         <div className="conv-title-wrap">
           <div className="conv-title-row art-crumb">
             {made && artifact.sessionId && <><button type="button" className="text-button art-crumb-task" onClick={() => onOpenTask?.(artifact.sessionId ?? '')}>{made}</button><span aria-hidden>/</span></>}

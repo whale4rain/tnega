@@ -25,6 +25,8 @@ vi.mock('electron', () => ({
       },
       loadURL: vi.fn(async (url: string) => { fixture.urls.push(url) }),
       setWindowOpenHandler: () => {},
+      setVisualZoomLevelLimits: async () => {},
+      getZoomFactor: () => 1, setZoomFactor: () => {},
       close: () => { fixture.targets.delete(this.id) },
       getURL: () => 'about:blank', getTitle: () => '', isLoading: () => false,
       navigationHistory: { canGoBack: () => false, canGoForward: () => false },

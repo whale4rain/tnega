@@ -85,7 +85,9 @@ keeps one signal: a rust bead if anything in it needs you, else an ink bead and 
 
 One sidebar for everything; there is no separate project page and no folder tree.
 
-1. The title bar row: hide sidebar, search.
+1. The title bar row: hide sidebar, search. Hide sidebar is the lucide panel-left icon; with the
+   sidebar closed the page header shows the same icon, at the same spot, to bring it back
+   (`ShowSidebarButton`). Folding and unfolding is one control that stays an icon.
 2. The kind of work: Code / Docs / Chat, three words in a sunken track (`role="radio"`). It picks
    what a new task is and which loose tasks are listed. Opening a task switches to its kind.
 3. New task: the one boxed button.
@@ -178,6 +180,12 @@ Boards Thread, LiveTool, LiveStream, Run and Failures. Styles in `styles/chat.cs
   and a "Back to Overview" word.
 - The chat title bar no longer carries a meter or a work pill; a closed panel leaves one
   panel icon there, the same icon the open panel's toggle shows.
+- **Its left edge drags** from 320px up to whatever leaves the conversation 400px beside it (never
+  less than half the window), so a page or a diff can take most of a wide window (Ocean Rain, 2027-01-01).
+- **The Browser tab zooms like a browser**: Ctrl/⌘ with + − 0, Ctrl+wheel, a pinch, and the
+  "− 100% +" words in its toolbar (the percentage resets). A finger drags the page in any
+  direction. When the agent set the page to a fixed size (`browser_resize`), a notice above the
+  page says so and offers "Fit to panel".
 
 ## Project
 
