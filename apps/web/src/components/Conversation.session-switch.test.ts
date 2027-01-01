@@ -12,7 +12,7 @@ vi.mock('../lib/api', async importOriginal => ({
 }))
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
-const BANNER = 'This session is running elsewhere. Updates appear automatically.'
+const BANNER = 'Running in the background · updates appear here'
 
 function detailFor(id: string, title: string, running = false, events: SessionDetail['events'] = []): SessionDetail {
   return {

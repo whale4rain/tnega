@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render } from '@testing-library/react'
 import { createElement } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { api, streamRun } from '../lib/api'
@@ -10,9 +10,9 @@ vi.mock('../lib/api', async importOriginal => ({
   ...await importOriginal<typeof import('../lib/api')>(),
   streamRun: vi.fn(),
 }))
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers() })
+afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
-const STEERING = 'Steering sent. The agent will read it at the next step.'
+const PENDING = 'Steering · the agent reads it at its next step'
 
 function detail(running: boolean): SessionDetail {
   return {
@@ -22,8 +22,7 @@ function detail(running: boolean): SessionDetail {
   }
 }
 
-it('dismisses the steering confirmation instead of leaving it under the transcript', async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true })
+it('shows a steer as a waiting bubble, with no notice, and a background run inside the box', async () => {
   vi.spyOn(api, 'session').mockResolvedValue(detail(true))
   vi.spyOn(api, 'questions').mockResolvedValue({ questions: [] })
   vi.spyOn(api, 'steer').mockResolvedValue({ accepted: true })
@@ -36,11 +35,14 @@ it('dismisses the steering confirmation instead of leaving it under the transcri
     sidebarOpen: true, onToggleSidebar: vi.fn(),
   }))
   await view.findByText('Test session')
+  // Running without this view streaming it: the composer says so, no notice in the transcript.
+  expect((await view.findByText('Running in the background · updates appear here')).closest('.composer')).toBeTruthy()
+
   const input = view.getByRole('textbox')
   fireEvent.change(input, { target: { value: 'change direction' } })
   fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true })
-  expect(await view.findByText(STEERING)).toBeTruthy()
-
-  act(() => { vi.advanceTimersByTime(5000) })
-  await waitFor(() => expect(view.queryByText(STEERING)).toBeNull())
+  const note = await view.findByText(PENDING)
+  expect(note.closest('.user-row')?.classList.contains('is-pending')).toBe(true)
+  expect(view.queryByText('Steering sent. The agent will read it at the next step.')).toBeNull()
+  expect(view.container.querySelector('.notice')).toBeNull()
 })

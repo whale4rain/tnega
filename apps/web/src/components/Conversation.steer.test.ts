@@ -55,13 +55,16 @@ it.each([true, false])('queues a message sent while running, and steers it on re
 
   fireEvent.click(view.getByRole('button', { name: 'Steer now' }))
   await waitFor(() => expect(steer).toHaveBeenCalledWith('/work', 'session', 'change direction', []))
-  expect(await view.findByText('Steering sent. The agent will read it at the next step.')).toBeTruthy()
+  await view.findByText('change direction')
   expect(view.queryByRole('region', { name: 'Queued messages' })).toBeNull()
+  // The steered message shows in the conversation right away.
+  expect(view.getByText('change direction')).toBeTruthy()
 
   // Ctrl+Enter skips the queue.
   type(view, 'and check the docs', true)
   await waitFor(() => expect(steer).toHaveBeenCalledWith('/work', 'session', 'and check the docs', []))
   expect(view.queryByRole('region', { name: 'Queued messages' })).toBeNull()
+  expect(await view.findByText('and check the docs')).toBeTruthy()
 
   expect(stream).toHaveBeenCalledTimes(remote ? 0 : 1)
   expect(stop).not.toHaveBeenCalled()

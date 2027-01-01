@@ -56,7 +56,17 @@ export type Block =
   | { kind: 'setting'; id: string; text: string }
 
 export type Entry =
-  | { kind: 'user'; id: string; text: string; images?: ImageAttachment[]; local?: boolean }
+  | {
+      kind: 'user'
+      id: string
+      text: string
+      images?: ImageAttachment[]
+      local?: boolean
+      /** Sent into a running turn (a steer) rather than starting one. */
+      steered?: boolean
+      /** A steer the agent has not read yet; it reads it when its next step begins. */
+      pending?: boolean
+    }
   | {
       kind: 'agent'
       id: string
@@ -278,7 +288,9 @@ export function fromEvents(
         }
         const agentId = name?.match(AGENT_NAME)?.[1] ?? content.match(TERMINAL_REPLY)?.[1]
         if (agentId && addSubagentReply(entries, agentId, content)) break
-        entries.push({ kind: 'user', id: event.id, text: content, ...(attachments?.length ? { images: attachments } : {}) })
+        // A message read in the middle of a turn was steered in while the agent worked.
+        const steered = turn !== undefined && byTurn.has(turn) && !closed.has(turn)
+        entries.push({ kind: 'user', id: event.id, text: content, ...(attachments?.length ? { images: attachments } : {}), ...(steered ? { steered: true } : {}) })
         break
       }
       case 'assistant/message': {
@@ -636,9 +648,89 @@ export function beginRun(entries: readonly Entry[], prompt: string, now = Date.n
   ]
 }
 
-/** Advance the running turn with one Stream Event. Returns the same array when nothing changed. */
-export function applyStream(entries: readonly Entry[], event: StreamEvent): readonly Entry[] {
+const STEER_PREFIX = 'local-steer-'
+
+/**
+ * Show a message steered into the running turn where it was sent: the user's
+ * bubble, then a fresh part of the same turn that later stream frames go to.
+ * Work already under way above it (a running tool, a message still streaming)
+ * keeps updating in place; the reload after the run puts the bubble where the
+ * agent read it.
+ */
+export function noteSteer(entries: readonly Entry[], text: string, now = Date.now(), images: readonly ImageAttachment[] = []): Entry[] {
+  const user: Entry = {
+    kind: 'user', id: `${STEER_PREFIX}${now}`, text, ...(images.length ? { images: [...images] } : {}),
+    local: true, steered: true, pending: true,
+  }
   const last = entries.at(-1)
+  if (last?.kind !== 'agent' || last.status !== 'running') return [...entries, user]
+  return [
+    ...entries.slice(0, -1),
+    { ...last, status: 'done', endedAt: now },
+    user,
+    {
+      kind: 'agent', id: `local-agent-steer-${now}`, blocks: [], status: 'running', startedAt: now,
+      ...(last.turn !== undefined ? { turn: last.turn } : {}),
+    },
+  ]
+}
+
+/**
+ * While a run still goes, a reload must not drop a steered message that the
+ * agent has not read yet: it stays last until the history shows it.
+ */
+export function keepPendingSteers(previous: readonly Entry[], next: readonly Entry[]): readonly Entry[] {
+  const pending = previous.filter(entry => entry.kind === 'user' && entry.id.startsWith(STEER_PREFIX))
+  if (!pending.length) return next
+  const count = (list: readonly Entry[], text: string) => list.filter(entry => entry.kind === 'user' && entry.text === text).length
+  const kept = pending.filter(entry => entry.kind === 'user'
+    && count(next, entry.text) < count(previous.filter(each => !each.id.startsWith(STEER_PREFIX)), entry.text) + 1)
+  return kept.length ? [...next, ...kept] : next
+}
+
+/** The agent's next step has begun, so it has read every steer sent before it. */
+function markSteersRead(entries: readonly Entry[]): readonly Entry[] {
+  if (!entries.some(entry => entry.kind === 'user' && entry.pending)) return entries
+  return entries.map(entry => {
+    if (entry.kind !== 'user' || !entry.pending) return entry
+    const read: Entry = { ...entry }
+    delete read.pending
+    return read
+  })
+}
+
+/** The block id a Stream Event updates in place, when it updates one. */
+function targetBlockOf(event: StreamEvent): ((block: Block) => boolean) | undefined {
+  switch (event.type) {
+    case 'message_delta':
+    case 'message_stop':
+      return block => block.id === `live-${event.id}` || block.id === `live-reasoning-${event.id}`
+    case 'reasoning_delta':
+      return block => block.id === `live-reasoning-${event.id}`
+    case 'tool/end':
+      return block => (block.kind === 'tool' && block.tool.callId === event.call.id)
+        || (block.kind === 'subagent' && block.agent.callId === event.call.id)
+    default:
+      return undefined
+  }
+}
+
+/** Advance the running turn with one Stream Event. Returns the same array when nothing changed. */
+export function applyStream(current: readonly Entry[], event: StreamEvent): readonly Entry[] {
+  const entries = event.type === 'message_start' ? markSteersRead(current) : current
+  const last = entries.at(-1)
+  const target = targetBlockOf(event)
+  if (target && last?.kind === 'agent' && !last.blocks.some(target)) {
+    // A steer split the turn while this block was still going: it lives above the bubble.
+    for (let index = entries.length - 2; index >= 0; index -= 1) {
+      const entry = entries[index]
+      if (entry?.kind === 'user' && entry.id.startsWith(STEER_PREFIX)) continue
+      if (entry?.kind !== 'agent') break
+      if (!entry.blocks.some(target)) continue
+      const next = applyToAgent(entry, event)
+      return next === entry ? entries : replaceAt(entries, index, next)
+    }
+  }
   if (event.type === 'session/compaction') {
     if (entries.some(entry => entry.kind === 'compaction' && entry.id === event.id)) return entries
     const marker: Entry = {

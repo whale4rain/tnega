@@ -100,6 +100,7 @@ export const Composer = memo(function Composer({
   onSteerSubmit,
   onStop,
   placeholder,
+  status,
   autoFocusKey,
   resetKey,
   workspace,
@@ -135,6 +136,8 @@ export const Composer = memo(function Composer({
   onSteerSubmit?: ((text: string, images: ImageAttachment[]) => Promise<boolean> | boolean) | undefined
   onStop: () => void
   placeholder: string
+  /** A run this view does not stream (running in the background), shown inside the box. */
+  status?: string | undefined
   autoFocusKey?: string | undefined
   /** Clears an unsent draft when the conversation changes. */
   resetKey?: string | undefined
@@ -169,6 +172,7 @@ export const Composer = memo(function Composer({
       onSteerSubmit={onSteerSubmit}
       onStop={onStop}
       placeholder={placeholder}
+      status={status}
       autoFocusKey={autoFocusKey}
       resetKey={resetKey}
       {...(dictation && workspace ? { voice: (insert: (text: string) => void) => (

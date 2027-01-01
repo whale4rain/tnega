@@ -2390,10 +2390,6 @@ input[type="radio"]:focus-visible {
   overflow-wrap: anywhere;
 }
 
-.remote-run {
-  margin-top: 12px;
-}
-
 /* --- empty state --------------------------------------------------------- */
 
 .empty-state {
@@ -2678,6 +2674,29 @@ input[type="radio"]:focus-visible {
   background: var(--surface-sunken);
   color: var(--text);
   overflow-wrap: anywhere;
+}
+
+/* A steer (app.md, "Surfaces"): a small grey word above the bubble. Until the agent reads it, the
+   bubble is only a dashed edge, the one dashed outline besides a file drop; read, it fills in. */
+.user-steer-note {
+  padding: 0 6px;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+
+.user-row.is-pending .user-bubble {
+  background: transparent;
+  color: var(--text-2);
+  outline: 1.5px dashed var(--border-strong);
+  outline-offset: -1.5px;
+}
+
+.user-row .user-bubble {
+  transition: background var(--duration-med) var(--ease-out), color var(--duration-med) var(--ease-out), outline-color var(--duration-med) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .user-row .user-bubble { transition: none; }
 }
 
 .user-bubble .prose a,
@@ -3893,6 +3912,21 @@ input[type="radio"]:focus-visible {
 
 .composer-trail {
   gap: 4px;
+}
+
+/* A run going on without this view streaming it: the box says so itself, no notice above it. */
+.composer-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 0;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  cursor: default;
+}
+
+.composer-status .bead {
+  flex: none;
 }
 
 .composer-hint {

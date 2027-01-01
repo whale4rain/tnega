@@ -17,7 +17,7 @@ import { inTitleBar } from '../lib/desktop-chrome'
 import { confirmDialog } from '../lib/dialogs'
 import { MAX_IMAGES_PER_MESSAGE } from '../lib/attachments'
 import { base64FromFile } from '../lib/attached-files'
-import { applyStream, beginRun, fromEvents, keepUnchanged, noteSettingChange, settingChangeText, type Entry } from '../lib/timeline'
+import { applyStream, beginRun, fromEvents, keepUnchanged, keepPendingSteers, noteSettingChange, noteSteer, settingChangeText, type Entry } from '../lib/timeline'
 import type {
   AgentType,
   ConfigSnapshot,
@@ -237,7 +237,9 @@ export const Conversation = memo(function Conversation({
     setSummary(detail.summary)
     // Unchanged turns keep their objects, so only what the reload changed re-renders.
     const next = toEntries(detail.events)
-    setEntries(current => sameSession ? keepUnchanged(current, next) : next)
+    setEntries(current => sameSession
+      ? keepUnchanged(current, detail.running ? keepPendingSteers(current, next) : next)
+      : next)
     setPage(detail.page)
     setContext(detail.context)
     setPlan(latestPlan(detail.events))
@@ -681,7 +683,8 @@ export const Conversation = memo(function Conversation({
     setError(undefined)
     try {
       await api.steer(workspace, id, text, images)
-      showNotice('Steering sent. The agent will read it at the next step.')
+      // The bubble itself says it is waiting for the agent, then fills in once read.
+      if (shown.current.sessionId === id) setEntries(current => noteSteer(current, text, Date.now(), images))
       return true
     } catch (reason) {
       setError(errorText(reason))
@@ -1172,11 +1175,6 @@ export const Conversation = memo(function Conversation({
           {overview?.pullRequest && onOpenPullRequest && (
             <PullRequestCard workspace={workspace} url={overview.pullRequest} onOpen={onOpenPullRequest} />
           )}
-          {remoteRunning && !streamingHere && (
-            <div className="notice notice-info remote-run">
-              <span>This session is running elsewhere<span className="status-dots" aria-hidden /> Updates appear automatically.</span>
-            </div>
-          )}
         </div>
       </div>
 
@@ -1244,6 +1242,7 @@ export const Conversation = memo(function Conversation({
             onSubmit={onComposerSubmit}
             onSteerSubmit={onComposerSteer}
             onStop={onComposerStop}
+            status={remoteRunning && !streamingHere ? 'Running in the background · updates appear here' : undefined}
             placeholder={live ? `Queue a message for after this run… (${MOD}Enter steers now)` : sessionId ? 'Reply… (/ for commands, @ for files)' : PLACEHOLDERS[settings.agentType]}
             autoFocusKey={sessionId ?? 'draft'}
             resetKey={`${workspace}:${sessionId ?? 'draft'}`}

@@ -49,6 +49,13 @@ surfaces sit white on the warm frame with no border. Inline cards are filled til
 filled. The composer and menus are raised shells on a soft layered shadow. In dark, lift comes
 from a lighter surface plus shadow. Dividers between list rows and the step rail stay.
 
+Two dashed edges are the only outlines (Ocean Rain, 2027-01-01): the composer while a file is
+dropped on it, and a steered message the agent has not read yet. A steer is your bubble with a small
+grey word above it: "Steering · the agent reads it at its next step" over a dashed, unfilled bubble,
+then "Steered in" over the normal filled bubble once the agent's next step begins. A steer shows no
+notice. A run this view does not stream (running in the background) is the composer's own state, a
+grey line with a working bead inside the box, never a notice in the transcript.
+
 ## Layers
 
 Every part has four layers. The first two show without doing anything; the third on hover or
